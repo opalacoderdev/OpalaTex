@@ -1,5 +1,5 @@
 """OpalaTex – AI coding agent with session management and modular execution."""
-__version__ = "0.2.49"
+__version__ = "0.2.50"
 
 import sys
 import os
