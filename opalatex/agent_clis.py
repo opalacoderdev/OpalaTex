@@ -142,29 +142,28 @@ CLAUDE_HOOK_EVENTS = {
 CLAUDE_HOOK_TIMEOUTS = {"UserPromptSubmit": 30, "Stop": 60, "SessionEnd": 30}
 
 
-def claude_hook_command_line(argv: list[str], *, windows: bool | None = None) -> str:
-    """*argv* as the ``command`` string of a Claude Code hook (a shell line)."""
-    windows = sys.platform == "win32" if windows is None else windows
-    if windows:
-        return subprocess.list2cmdline([str(arg) for arg in argv])
-    import shlex
-
-    return shlex.join(str(arg) for arg in argv)
-
-
 def claude_hook_settings(hook_command) -> dict:
     """The ``--settings`` document of a Claude Code session: hooks that open and
     close OpalaTex checkpoints of its turns. *hook_command(event)* is the argv
     of ``opalatex agent-hook <event> --agent claude``. Claude Code merges these
-    hooks with the user's own; nothing of the user's configuration changes."""
-    return {"hooks": {
-        claude_event: [{"hooks": [{
+    hooks with the user's own; nothing of the user's configuration changes.
+
+    Each hook is in exec form (``command`` plus ``args``): Claude Code spawns
+    the program directly, without a shell. A shell line would be read by a
+    different shell per platform (``sh`` on Linux and macOS, Git Bash on
+    Windows, PowerShell when Git Bash is missing), and no single quoting suits
+    them all: Git Bash took the backslashes of an unquoted Windows path as
+    escapes and ran ``C:UsersAppData...OpalaTex.exe``."""
+    hooks = {}
+    for claude_event, event in CLAUDE_HOOK_EVENTS.items():
+        program, *args = (str(arg) for arg in hook_command(event))
+        hooks[claude_event] = [{"hooks": [{
             "type": "command",
-            "command": claude_hook_command_line(hook_command(event)),
+            "command": program,
+            "args": args,
             "timeout": CLAUDE_HOOK_TIMEOUTS[claude_event],
         }]}]
-        for claude_event, event in CLAUDE_HOOK_EVENTS.items()
-    }}
+    return {"hooks": hooks}
 
 
 def write_claude_settings(hook_command) -> Path:

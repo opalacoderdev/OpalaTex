@@ -59,7 +59,7 @@ IDE's terminal already connected to that server is a convenience on top
 | "Always Allow" | Per tool and project, in memory, until external access is turned off or the application restarts. "No" is not remembered: the next call asks again. |
 | An unanswered approval | A refusal. The dialog closes itself after 5 minutes (`APPROVAL_TIMEOUT`) and the call fails with "did not approve"; requests wait one at a time, in order. `opalatex mcp` waits up to 30 minutes for a call (an approval and a first compile). |
 | An external compile | `compile_latex` itself (Tectonic, the same messages); its `latex_compiled` event goes to the window's own stream (`ide_control.publish_ide_event`, through the call's channel, from the tool's worker thread), so the PDF pane reloads and Problems fills as for the built-in agent. The main file is the one stored for the call's project (`project.stored_main_file`, what the Compile button reads), not the built-in agent's last session's. |
-| Checkpoints of an external agent's turns | Only where the agent runs a command at each turn boundary and OpalaTex starts the session: **Claude Code opened from the bot button**. Its `--settings` file (`<opalatex home>/external_access/claude-settings.json`, `agent_clis.claude_hook_settings`, for that session only, merged by Claude Code with the user's own hooks) runs `opalatex agent-hook turn-start` on `UserPromptSubmit`, `turn-end` on `Stop` and `session-end` on `SessionEnd`. The command reads the hook's JSON (`session_id`, `cwd`; `CLAUDE_PROJECT_DIR` first), finds the instance as `opalatex mcp` does and posts `POST /api/external/turn` with the token. `external_turns.ExternalTurns` keeps one `vcs.AsyncAgentTurnCheckpoint` open per (project, session), labelled "Claude Code", and on its end publishes `checkpoint_finalized` to the window's stream (Review refreshes, open tabs of the changed files reload). Review shows the label next to "Agent checkpoint". |
+| Checkpoints of an external agent's turns | Only where the agent runs a command at each turn boundary and OpalaTex starts the session: **Claude Code opened from the bot button**. Its `--settings` file (`<opalatex home>/external_access/claude-settings.json`, `agent_clis.claude_hook_settings`, for that session only, merged by Claude Code with the user's own hooks) runs, in exec form (`command` plus `args`, no shell), `opalatex agent-hook turn-start` on `UserPromptSubmit`, `turn-end` on `Stop` and `session-end` on `SessionEnd`. The command reads the hook's JSON (`session_id`, `cwd`; `CLAUDE_PROJECT_DIR` first), finds the instance as `opalatex mcp` does and posts `POST /api/external/turn` with the token. `external_turns.ExternalTurns` keeps one `vcs.AsyncAgentTurnCheckpoint` open per (project, session), labelled "Claude Code", and on its end publishes `checkpoint_finalized` to the window's stream (Review refreshes, open tabs of the changed files reload). Review shows the label next to "Agent checkpoint". |
 | An interrupted external turn | Claude Code runs no `Stop` hook when the user interrupts; the next `turn-start` of the session closes the open turn first, so its changes keep a row of their own. `SessionEnd`, turning the access off and the server stopping close open turns too. |
 | The hook never blocks the agent | Nothing on stdout (a `UserPromptSubmit` hook's stdout is added to the prompt); a failure is a line on stderr and exit code 1, a non-blocking hook error; never exit code 2, which blocks the prompt. Timeouts: 30 s (`UserPromptSubmit`'s own limit), 60 s, and 30 s for `SessionEnd`, whose hooks otherwise share 1.5 s. |
 | Which turns are taken | Only on a project open in a window that listens for external agents (409 otherwise), and none under the `none` Git strategy, as for the built-in agent. Agents other than Claude Code (`external_turns.AGENT_LABELS`) are refused. |
@@ -110,8 +110,14 @@ IDE's terminal already connected to that server is a convenience on top
   response; exit code 2 blocks a `UserPromptSubmit` prompt, other non-zero
   codes are non-blocking errors; hook entries merge across settings sources;
   `CLAUDE_PROJECT_DIR` is exported to the command; hooks of a settings file
-  run only once the folder is trusted. Whether hooks in a `--settings` file
-  load is not stated on the page: to verify by hand.
+  run only once the folder is trusted. A hook's `command` string is a shell
+  line run by `sh -c` on Linux and macOS, by Git Bash on Windows, or by
+  PowerShell when Git Bash is not installed; with `args` (exec form, re-read
+  2026-11-29) the `command` is spawned directly and "no shell tokenization
+  happens on any platform". Whether hooks in a `--settings` file load is not
+  stated on the page; verified 2026-11-29 with Claude Code 2.1.332 on Linux
+  (`claude -p --settings`, an exec-form `UserPromptSubmit` hook under a path
+  with a space received `a\b c` and `$HOME` literally).
 - Closing a terminal tab's session (`TerminalSession.close`) also ends a
   foreground program started in it (verified with `sleep`).
 
@@ -146,9 +152,14 @@ IDE's terminal already connected to that server is a convenience on top
   `agy --settings` takes per-session settings, but whether it accepts hooks
   there, in which shape, and which event ends a response is unverified; its
   turns are not checkpointed.
-- **Claude Code's hooks from the button's `--settings`**: covered by tests up
-  to the command Claude Code would run; not yet seen running in a real
-  Claude Code session.
+- **Claude Code's hooks from the button's `--settings`**: they were shell
+  lines, and on Windows Git Bash dropped the backslashes of the unquoted
+  executable path (`C:UsersPichauAppDataLocalOpalaTexOpalaTex.exe: command
+  not found` on `UserPromptSubmit` and `Stop`, reported 2026-11-29). They are
+  now in exec form (`command` = the program, `args` = the rest), so no shell
+  reads them on any platform. Exec form verified in a real Claude Code
+  session on Linux; not yet re-run on Windows. A Claude Code release older
+  than `args` support would run the program without its arguments.
 - The tool descriptions are the built-in agent's and name some of its other
   tools (`read_file`, `get_project_overview`); an external agent uses its own
   equivalents.

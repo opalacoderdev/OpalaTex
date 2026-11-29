@@ -182,17 +182,23 @@ def test_claude_code_hooks_run_agent_hook_at_each_turn_boundary():
         [hook] = group["hooks"]
         assert hook == {
             "type": "command",
-            "command": f"/opt/OpalaTex agent-hook {event} --agent claude",
+            "command": "/opt/OpalaTex",
+            "args": ["agent-hook", event, "--agent", "claude"],
             "timeout": agent_clis.CLAUDE_HOOK_TIMEOUTS[claude_event],
         }
 
 
-def test_a_hook_command_is_quoted_for_its_shell():
-    argv = ["/home/me/My Apps/OpalaTex", "agent-hook", "turn-start"]
-    assert agent_clis.claude_hook_command_line(argv, windows=False) == "'/home/me/My Apps/OpalaTex' agent-hook turn-start"
-    assert agent_clis.claude_hook_command_line(
-        ["C:\\Program Files\\OpalaTex\\OpalaTex.exe", "agent-hook"], windows=True,
-    ) == '"C:\\Program Files\\OpalaTex\\OpalaTex.exe" agent-hook'
+def test_a_hook_runs_its_program_without_a_shell_so_windows_paths_survive():
+    # Git Bash, which runs a Claude Code hook's shell line on Windows, read the
+    # backslashes of an unquoted path as escapes ("C:UsersPichau...: command
+    # not found"). In exec form no shell tokenizes the path or the arguments.
+    exe = "C:\\Users\\Pichau\\AppData\\Local\\OpalaTex\\OpalaTex.exe"
+    settings = agent_clis.claude_hook_settings(
+        lambda event: [exe, "C:\\Program Files\\x y\\main.py", "agent-hook", event, "--agent", "claude"])
+    [hook] = settings["hooks"]["Stop"][0]["hooks"]
+    assert hook["command"] == exe
+    assert hook["args"] == ["C:\\Program Files\\x y\\main.py", "agent-hook", "turn-end", "--agent", "claude"]
+    assert "shell" not in hook  # ignored with args, and not needed
 
 
 def test_claude_code_is_started_with_the_hooks_for_its_session_only(home):
@@ -203,8 +209,8 @@ def test_claude_code_is_started_with_the_hooks_for_its_session_only(home):
     assert argv[:2] == ["/usr/bin/claude", "--mcp-config"]
     assert argv[3] == "--settings"
     written = json.loads(open(argv[4], encoding="utf-8").read())
-    command = written["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"]
-    assert command.endswith("agent-hook turn-start --agent claude")
+    [hook] = written["hooks"]["UserPromptSubmit"][0]["hooks"]
+    assert [hook["command"], *hook["args"]] == external_access.agent_hook_command("turn-start", "claude")
     assert argv[4] == str(agent_clis.claude_settings_path())
 
 

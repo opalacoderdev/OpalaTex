@@ -210,7 +210,8 @@ def test_launching_claude_types_its_session_command_into_a_new_tab(home, tmp_pat
     assert servers["opalatex"]["args"][-1] == "mcp"
     # The session's hooks checkpoint its turns (opalatex/external_turns.py).
     hooks = json.loads(settings.read_text(encoding="utf-8"))["hooks"]
-    assert hooks["Stop"][0]["hooks"][0]["command"].endswith("agent-hook turn-end --agent claude")
+    [stop] = hooks["Stop"][0]["hooks"]
+    assert stop["args"][-4:] == ["agent-hook", "turn-end", "--agent", "claude"]
 
 
 def test_launching_antigravity_asks_before_registering(home, tmp_path, monkeypatch):
