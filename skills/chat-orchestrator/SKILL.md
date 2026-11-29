@@ -233,6 +233,7 @@ Recognized commands:
 * `/remove-provider` or `/remove_provider` `<id>`, `/remove-model` or `/remove_model` `<id>`: remove a connection (only when no model uses it) or a catalog model
 * `/set-main-model <id>`: set primary model
 * `/set-worker-model <id>`: set the model helpers run on (the worker model)
+* `/set-team-model <id | none>`: set the model every agent of a team runs on (`none`: the worker model)
 * `/set-model-param <name> <value>`: set a per-project model parameter
 * `/undo`: revert the last change made by the agent
 * `/commit <msg>`: create manual shadow commit

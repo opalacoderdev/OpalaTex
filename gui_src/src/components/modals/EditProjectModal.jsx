@@ -101,6 +101,9 @@ export default function EditProjectModal({
       if (target === 'worker') {
         return { ...p, worker_model: value };
       }
+      if (target === 'team') {
+        return { ...p, team_model: value };
+      }
 
       return { ...p, model: value };
     });
@@ -538,6 +541,23 @@ export default function EditProjectModal({
                     <span style={{ fontSize: '11px', color: 'var(--vscode-text-muted)' }}>{t('editProjectModal.detectingHardware')}</span>
                   )}
                 </div>
+              </div>
+
+              {/* Team model: every agent of a team runs on it (PROJECT_DESIGN 2.35) */}
+              <div className="flex flex-col" style={{ gap: '4px' }}>
+                <label className="vscode-sidebar-section-title" style={{ padding: 0 }}>{t('editProjectModal.teamModel', 'Team Model')}</label>
+                <ModelSelect
+                  value={editingProject.team_model || ''}
+                  onChange={value => setProjectModel(value, 'team')}
+                  globalModels={globalModels}
+                  showActions={false}
+                  className=""
+                  placeholder={t('editProjectModal.teamModelPlaceholder', 'Same as worker model')}
+                  style={{ flex: 1 }}
+                />
+                <span style={{ fontSize: '11px', color: 'var(--vscode-text-muted)' }}>
+                  {t('editProjectModal.teamModelHint', 'The model every agent of a team (coordinator and members) runs on.')}
+                </span>
               </div>
 
               {/* Advanced params for Worker (collapsible) */}

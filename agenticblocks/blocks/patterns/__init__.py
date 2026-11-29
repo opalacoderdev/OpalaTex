@@ -1,5 +1,15 @@
 from .plan_executor import PlanExecutorBlock, PlanExecutorInput, PlanExecutorOutput
 from .planner_chat import PlannerChatBlock, PlannerChatInput, PlannerChatOutput
+from .team import (
+    Assignment,
+    Board,
+    BoardPost,
+    CoordinatedTeamBlock,
+    TeamCharter,
+    TeamInput,
+    TeamMember,
+    TeamResult,
+)
 from .sandbox import (
     BindMount,
     CommandExecutorBlock,
@@ -20,4 +30,12 @@ __all__ = [
     "CommandExecutorInput",
     "CommandExecutorOutput",
     "DockerContainerManager",
+    "Assignment",
+    "Board",
+    "BoardPost",
+    "CoordinatedTeamBlock",
+    "TeamCharter",
+    "TeamInput",
+    "TeamMember",
+    "TeamResult",
 ]

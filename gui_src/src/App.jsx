@@ -69,6 +69,16 @@ import EditProjectModal from './components/modals/EditProjectModal';
 import SettingsModal from './components/modals/SettingsModal';
 import ConfirmModal from './components/modals/ConfirmModal';
 import PlanReviewWindow from './components/PlanReviewWindow';
+import TeamBoardWindow from './components/TeamBoardWindow';
+import {
+  TERMINAL_STATUSES,
+  agentActivityFromSnapshot,
+  applyAgentActivity,
+  applyTeamEvent,
+  createAgentActivity,
+  createTeams,
+  teamsFromSnapshot,
+} from './utils/agentActivity.js';
 import AlertModal from './components/modals/AlertModal';
 import SlashCommandOutputModal from './components/modals/SlashCommandOutputModal';
 import InteractiveTerminalModal from './components/modals/InteractiveTerminalModal';
@@ -450,6 +460,10 @@ export default function App() {
   const [queuedMessages, setQueuedMessages] = useState([]);
   const [isInterruptPending, setIsInterruptPending] = useState(false);
   const [agentStepInfo, setAgentStepInfo] = useState({ step: 0, maxSteps: null });
+  // The live agent panel and the turn's teams (PROJECT_DESIGN 2.35).
+  const [agentActivity, setAgentActivity] = useState(createAgentActivity);
+  const [teams, setTeams] = useState(createTeams);
+  const [openTeamBoardId, setOpenTeamBoardId] = useState(null);
   // The provider has sent nothing past the backend's threshold (`provider_wait`).
   const [providerWait, setProviderWait] = useState(null);
   // Whatever ended the turn (answer, error, interruption) also ended the wait.
@@ -3330,7 +3344,7 @@ export default function App() {
     setEditProjError('');
     const compileOnSaveFull = fresh.compile_on_save_full === true;
     const compileOnSavePartial = !compileOnSaveFull && fresh.compile_on_save_partial !== false;
-    const newState = { user_prompt_prefix: fresh.user_prompt_prefix || '', name: fresh.name, project_name: fresh.project_name || fresh.name, project_path: fresh.project_path || '', main_file: fresh.main_file || '', git_root_path: fresh.git_root_path || '', compile_on_save_partial: compileOnSavePartial, compile_on_save_full: compileOnSaveFull, model: fresh.model || '', worker_model: fresh.worker_model || '', mode: fresh.mode || 'auto', description: fresh.description || '', model_params: fresh.model_params || {}, worker_model_params: fresh.worker_model_params || {}, api_key: fresh.api_key || '', api_base: fresh.api_base || '', worker_api_key: fresh.worker_api_key || '', worker_api_base: fresh.worker_api_base || '', use_shared_memory: fresh.use_shared_memory ?? false };
+    const newState = { user_prompt_prefix: fresh.user_prompt_prefix || '', name: fresh.name, project_name: fresh.project_name || fresh.name, project_path: fresh.project_path || '', main_file: fresh.main_file || '', git_root_path: fresh.git_root_path || '', compile_on_save_partial: compileOnSavePartial, compile_on_save_full: compileOnSaveFull, model: fresh.model || '', worker_model: fresh.worker_model || '', team_model: fresh.team_model || '', mode: fresh.mode || 'auto', description: fresh.description || '', model_params: fresh.model_params || {}, worker_model_params: fresh.worker_model_params || {}, api_key: fresh.api_key || '', api_base: fresh.api_base || '', worker_api_key: fresh.worker_api_key || '', worker_api_base: fresh.worker_api_base || '', use_shared_memory: fresh.use_shared_memory ?? false };
     setEditingProject(newState);
   };
 
@@ -3342,7 +3356,7 @@ export default function App() {
     try {
       const res = await fetch('/api/opalatex/update-project', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ project_name: editingProject.name, user_prompt_prefix: editingProject.user_prompt_prefix, display_name: editingProject.project_name, project_path: editingProject.project_path, main_file: editingProject.main_file, git_root_path: editingProject.git_root_path || '', compile_on_save_partial: editingProject.compile_on_save_partial === true && editingProject.compile_on_save_full !== true, compile_on_save_full: editingProject.compile_on_save_full === true, model: editingProject.model, worker_model: editingProject.worker_model, mode: editingProject.mode, description: editingProject.description, model_params: editingProject.model_params, worker_model_params: editingProject.worker_model_params, use_shared_memory: editingProject.use_shared_memory, chat_id: activeChatId }),
+        body: JSON.stringify({ project_name: editingProject.name, user_prompt_prefix: editingProject.user_prompt_prefix, display_name: editingProject.project_name, project_path: editingProject.project_path, main_file: editingProject.main_file, git_root_path: editingProject.git_root_path || '', compile_on_save_partial: editingProject.compile_on_save_partial === true && editingProject.compile_on_save_full !== true, compile_on_save_full: editingProject.compile_on_save_full === true, model: editingProject.model, worker_model: editingProject.worker_model, team_model: editingProject.team_model || '', mode: editingProject.mode, description: editingProject.description, model_params: editingProject.model_params, worker_model_params: editingProject.worker_model_params, use_shared_memory: editingProject.use_shared_memory, chat_id: activeChatId }),
       });
       if (res.ok) {
         const updated = await res.json();
@@ -3634,6 +3648,55 @@ export default function App() {
     });
   };
 
+  // "End team, use partial result": the team stops, and its coordinator hands
+  // the main agent what the board supports (opalatex/teams.py).
+  const handleEndTeam = async (teamId) => {
+    setTeams(prev => applyTeamEvent(prev, 'team_end_requested', { team_id: teamId }));
+    try {
+      const res = await fetch('/api/team/end', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ team_id: teamId }),
+      });
+      if (!res.ok) addLog('warning', t('app.teamEndFailed', 'The team was not running any more.'), 'team');
+    } catch (err) {
+      addLog('error', t('app.teamEndError', 'Could not end the team: {{error}}', { error: err.message }), 'team');
+    }
+  };
+
+  // A window opened (or reloaded) while a turn runs receives none of that
+  // turn's events: it reads the panel's state from the backend and follows it
+  // until the agents end.
+  useEffect(() => {
+    if (isAgentRunning) return undefined;
+    let cancelled = false;
+    let timer = null;
+    let following = false;
+    const poll = async () => {
+      try {
+        const res = await fetch('/api/agents/activity');
+        if (!res.ok || cancelled) return;
+        const body = await res.json();
+        if (cancelled) return;
+        const agents = Array.isArray(body.agents) ? body.agents : [];
+        const running = agents.some(agent => !TERMINAL_STATUSES.has(agent.status));
+        if (!running && !following) return;
+        following = true;
+        setAgentActivity(agentActivityFromSnapshot(agents));
+        setTeams(prev => {
+          const next = teamsFromSnapshot(body.teams);
+          // Keep what this window already knew about a team (goal, model).
+          for (const id of Object.keys(next)) {
+            if (prev[id]) next[id] = { ...prev[id], posts: next[id].posts, status: next[id].status };
+          }
+          return Object.keys(next).length ? next : prev;
+        });
+        if (running) timer = setTimeout(poll, 2000);
+      } catch (_) { /* the panel simply stays as it was */ }
+    };
+    poll();
+    return () => { cancelled = true; if (timer) clearTimeout(timer); };
+  }, [isAgentRunning]);
+
   const handleAgentEvent = (eventObj) => {
     const { event, ...data } = eventObj;
     switch (event) {
@@ -3646,6 +3709,24 @@ export default function App() {
         // stream instead of leaving it on text that no longer moves.
         setThinkingFocus(null);
         addLog('info', t('app.agentStarted', { agent: data.agent }), data.agent);
+        break;
+      case 'agent_activity':
+        if (data.op === 'reset') {
+          setTeams(createTeams());
+          setOpenTeamBoardId(null);
+        }
+        setAgentActivity(prev => applyAgentActivity(prev, data));
+        break;
+      case 'team_started':
+      case 'team_round':
+      case 'team_post':
+      case 'team_finished':
+        setTeams(prev => applyTeamEvent(prev, event, data));
+        if (event === 'team_started') {
+          addLog('info', t('app.teamStarted', 'Team "{{title}}" started on {{model}}', { title: data.title, model: data.model }), 'team');
+        } else if (event === 'team_finished') {
+          addLog('info', t('app.teamFinished', 'Team "{{title}}" ended: {{outcome}}', { title: data.title, outcome: t(`agentPanel.outcome.${data.outcome}`, data.outcome) }), 'team');
+        }
         break;
       case 'agent_step':
         setAgentStepInfo({
@@ -5716,6 +5797,10 @@ export default function App() {
               isAgentRunning={isAgentRunning}
               isLiveTurnOnScreen={isLiveTurnOnScreen}
               agentStepInfo={agentStepInfo}
+              agentActivity={agentActivity}
+              teams={teams}
+              onEndTeam={handleEndTeam}
+              onOpenTeamBoard={setOpenTeamBoardId}
               providerWait={providerWait}
               heartbeatMode={heartbeatMode}
               setHeartbeatMode={setHeartbeatMode}
@@ -5817,6 +5902,10 @@ export default function App() {
               isAgentRunning={isAgentRunning}
               isLiveTurnOnScreen={isLiveTurnOnScreen}
               agentStepInfo={agentStepInfo}
+              agentActivity={agentActivity}
+              teams={teams}
+              onEndTeam={handleEndTeam}
+              onOpenTeamBoard={setOpenTeamBoardId}
               providerWait={providerWait}
               heartbeatMode={heartbeatMode}
               setHeartbeatMode={setHeartbeatMode}
@@ -5910,6 +5999,15 @@ export default function App() {
           leaks from one request into the next. */}
       {planRequest && (
         <PlanReviewWindow key={planRequest.id} planRequest={planRequest} onConfirm={sendPlanResponse} />
+      )}
+      {openTeamBoardId && teams[openTeamBoardId] && (
+        <TeamBoardWindow
+          key={openTeamBoardId}
+          team={teams[openTeamBoardId]}
+          projectPath={activeProject?.project_path || null}
+          onClose={() => setOpenTeamBoardId(null)}
+          onEndTeam={handleEndTeam}
+        />
       )}
       {askRequest && (
         <AskModal key={askRequest.id} askRequest={askRequest} onConfirm={sendAskResponse} />

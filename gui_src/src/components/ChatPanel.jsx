@@ -29,6 +29,8 @@ import { chatModelChoice, resolveChatModels, withChatModel } from '../utils/chat
 import { isDefaultNewChatName } from '../utils/chatAutoTitle.js';
 import TutorialMenu from './TutorialMenu.jsx';
 import SlashCommandMenu from './SlashCommandMenu.jsx';
+import AgentActivityPanel from './AgentActivityPanel.jsx';
+import { agentCounts } from '../utils/agentActivity.js';
 import { applySlashCompletion, filterSlashCommands, moveSelection, requiresArguments, slashTokenAt } from '../utils/slashCommands.js';
 import { getPreference, setPreference } from '../utils/preferences.js';
 import {
@@ -140,6 +142,11 @@ export default function ChatPanel({
   // False while the running turn belongs to another chat than this one.
   isLiveTurnOnScreen = true,
   agentStepInfo = { step: 0, maxSteps: null },
+  // The live agent panel and the turn's teams (PROJECT_DESIGN 2.35).
+  agentActivity = null,
+  teams = null,
+  onEndTeam,
+  onOpenTeamBoard,
   // Set while the model's provider has been silent past the backend threshold.
   providerWait = null,
   heartbeatMode = 'low',
@@ -1898,6 +1905,22 @@ export default function ChatPanel({
               </span>
             </span>
           )}
+          {isAgentRunning && agentCounts(agentActivity).active > 1 && (() => {
+            const counts = agentCounts(agentActivity);
+            const breakdown = Object.entries(counts.byKind)
+              .map(([kind, count]) => `${count} ${t(`agentPanel.kindPlural.${kind}`, kind)}`)
+              .join(', ');
+            return (
+              <span
+                className="chat-msg-badge chat-msg-badge-step-running"
+                title={t('chatPanel.agentsWorkingTooltip', 'Agents working now: {{breakdown}}', { breakdown })}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', padding: '2px 7px', borderRadius: '8px', flexShrink: 0 }}
+              >
+                <Activity size={11} className="spin-slow" />
+                <span>{t('chatPanel.agentsCount', 'Agents: {{count}}', { count: counts.active })}</span>
+              </span>
+            );
+          })()}
           <div
             className="vscode-chat-context-badge"
             title={t(
@@ -3314,6 +3337,15 @@ export default function ChatPanel({
               )}
             </span>
           </div>
+        )}
+        {isLiveTurnOnScreen && (
+          <AgentActivityPanel
+            activity={agentActivity}
+            teams={teams}
+            isAgentRunning={isAgentRunning}
+            onEndTeam={onEndTeam}
+            onOpenBoard={onOpenTeamBoard}
+          />
         )}
         {/* Delivery status for messages sent into a running turn. The bubble
             badges alone are not enough: when the user presses Enter their eyes

@@ -109,6 +109,8 @@ class TerminalEventRenderer:
         self._at_line_start = True
         self._thought_open = False
         self._pending_reflection = ""
+        self._agent_status: dict[str, str] = {}
+        self._team_titles: dict[str, str] = {}
 
     # ── turn lifecycle ───────────────────────────────────────────────────────
 
@@ -118,6 +120,8 @@ class TerminalEventRenderer:
         self._at_line_start = True
         self._thought_open = False
         self._pending_reflection = ""
+        self._agent_status = {}
+        self._team_titles = {}
 
     # ── low-level writing ────────────────────────────────────────────────────
 
@@ -329,6 +333,87 @@ class TerminalEventRenderer:
         agent = str(data.get("agent") or "")
         label = f"[dim]{escape(agent)}:[/dim] " if agent else ""
         T.console.print(f"  {label}[{style}]{escape(message)}[/{style}]")
+
+    # ── agents and teams (PROJECT_DESIGN 2.35) ───────────────────────────────
+
+    def _on_agent_activity(self, data: dict) -> None:
+        """Print when an auxiliary agent starts and when it ends.
+
+        Only transitions: a line per tool call is already printed by
+        ``_on_tool_call``, and a live block redrawn above the streamed answer
+        would fight with it for the same lines.
+        """
+        from rich.markup import escape
+
+        if data.get("op") == "reset":
+            self._agent_status = {}
+            return
+        state = data.get("agent_state") or {}
+        agent_id = str(state.get("id") or "")
+        kind = str(state.get("kind") or "")
+        if not agent_id or kind == "main":
+            return
+        status = str(state.get("status") or "")
+        previous = self._agent_status.get(agent_id)
+        self._agent_status[agent_id] = status
+        kind_label = _(f"agent_kind_{kind}")
+        label = str(state.get("label") or agent_id)
+        if previous is None:
+            self._close_visible_run()
+            T.console.print("  [magenta]▸[/magenta] [dim]" + escape(_(
+                "cli_agent_started", kind=kind_label, label=label, model=str(state.get("model") or "?"),
+            )) + "[/dim]")
+        elif status in ("done", "failed", "cancelled") and previous not in ("done", "failed", "cancelled"):
+            self._close_visible_run()
+            style = {"done": "green", "failed": "red", "cancelled": "yellow"}[status]
+            mark = {"done": "✓", "failed": "✗", "cancelled": "■"}[status]
+            T.console.print(f"  [{style}]{mark}[/{style}] [dim]" + escape(_(
+                "cli_agent_ended", kind=kind_label, label=label,
+                status=_(f"agent_status_{status}"), tools=state.get("tool_calls", 0),
+                errors=state.get("tool_errors", 0),
+            )) + "[/dim]")
+
+    def _on_team_started(self, data: dict) -> None:
+        from rich.markup import escape
+
+        self._close_visible_run()
+        title = str(data.get("title") or "")
+        self._team_titles[str(data.get("team_id") or "")] = title
+        T.console.print("[bold magenta]◆[/bold magenta] " + escape(_(
+            "cli_team_started", title=title, count=len(data.get("agents") or []),
+            model=str(data.get("model") or "?"),
+        )))
+
+    def _on_team_round(self, data: dict) -> None:
+        from rich.markup import escape
+
+        self._close_visible_run()
+        T.console.print("  [magenta]◇[/magenta] [dim]" + escape(_(
+            "cli_team_round", round=data.get("round"), max_rounds=data.get("max_rounds"),
+            members=", ".join(str(m) for m in data.get("members") or []),
+        )) + "[/dim]")
+
+    def _on_team_post(self, data: dict) -> None:
+        from rich.markup import escape
+
+        post = data.get("post") or {}
+        if post.get("kind") == "system" and str(post.get("content") or "").startswith("Team started"):
+            return
+        text = " ".join(str(post.get("content") or "").split())
+        if len(text) > TOOL_RESULT_PREVIEW:
+            text = text[:TOOL_RESULT_PREVIEW] + "…"
+        self._close_visible_run()
+        author = escape(str(post.get("author") or "?"))
+        T.console.print(f"    [magenta]#{post.get('id')} {author}[/magenta] [dim]{escape(text)}[/dim]")
+
+    def _on_team_finished(self, data: dict) -> None:
+        from rich.markup import escape
+
+        self._close_visible_run()
+        title = str(data.get("title") or self._team_titles.get(str(data.get("team_id") or ""), ""))
+        T.console.print("[bold magenta]◆[/bold magenta] " + escape(_(
+            "cli_team_ended", title=title, outcome=str(data.get("outcome") or "?"),
+        )))
 
     def _on_provider_wait(self, data: dict) -> None:
         """The provider has been silent past the threshold, or stopped being.

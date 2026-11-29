@@ -3122,6 +3122,16 @@ async def _handle_run(data: dict):
     if agent_type != "inline_editor":
         print_event("agent_started", {"agent": agent_type, "model": agent.model})
 
+    if agent_type == "chat_orchestrator":
+        # The live agent panel (PROJECT_DESIGN 2.35) starts every turn empty,
+        # with the main agent; helpers, subagents and teams join it as they start.
+        from opalatex import agent_activity
+
+        agent_activity.REGISTRY.reset()
+        agent_activity.REGISTRY.register("main", agent_activity.KIND_MAIN, model=str(agent.model or ""))
+        _activity_target = agent if hasattr(agent, "on_tool_start") else getattr(agent, "agent", agent)
+        agent_activity.attach(_activity_target, "main")
+
     from opalatex.tools import TURN_ACHIEVEMENTS
     import opalatex.tools as tools_mod
 
@@ -3185,6 +3195,9 @@ async def _handle_run(data: dict):
 
     set_usage_listener(_report_token_usage)
 
+    # How the turn ended, for the live agent panel: the handlers below report
+    # failures and denials without re-raising them.
+    _activity_outcome = ""
     try:
         try:
             # --- Attachment processing: vision gate + smart PDF truncation ---
@@ -3317,6 +3330,7 @@ async def _handle_run(data: dict):
                     response_payload["message_id"] = assistant_message_id
             print_event("agent_response", response_payload)
         except opalatex.tools.UserCancelException as e:
+            _activity_outcome = "cancelled"
             # The user denied a tool operation; gracefully abort the turn without feeding an error back to the LLM.
             print_event("agent_response", {"response": "Turno cancelado pelo usuário."})
             print_event("error", {"message": str(e), "trace": ""})
@@ -3324,6 +3338,7 @@ async def _handle_run(data: dict):
             _record_interrupted_agent_turn(agent_type)
             raise
         except Exception as e:
+            _activity_outcome = "failed"
             import traceback
             err_msg = traceback.format_exc()
             user_msg = _friendly_llm_error(e, current_project)
@@ -3346,6 +3361,17 @@ async def _handle_run(data: dict):
         # the turn is over (PROJECT_DESIGN 2.30); stopped, and said so.
         from opalatex.subagents import cancel_background_agents
         _stopped_subagents = cancel_background_agents()
+        if agent_type == "chat_orchestrator":
+            from opalatex import agent_activity
+
+            _turn_error = sys.exc_info()[1]
+            if isinstance(_turn_error, asyncio.CancelledError) or _activity_outcome == "cancelled":
+                agent_activity.REGISTRY.finish("main", agent_activity.STATUS_CANCELLED)
+            elif _turn_error is not None or _activity_outcome == "failed":
+                agent_activity.REGISTRY.finish("main", agent_activity.STATUS_FAILED)
+            else:
+                agent_activity.REGISTRY.finish("main", agent_activity.STATUS_DONE)
+            agent_activity.REGISTRY.end_turn()
         if _stopped_subagents:
             print_event("warning", {
                 "agent": agent_type,
@@ -3530,6 +3556,13 @@ async def handle_update_project(data: dict):
         project.model = str(data["model"] or "")
     if "worker_model" in data:
         project.worker_model = str(data["worker_model"] or "")
+    if "team_model" in data:
+        from opalatex.project import validated_team_model
+        try:
+            project.team_model = validated_team_model(data["team_model"])
+        except ValueError as e:
+            print_event("error", {"message": str(e)})
+            return
     if "description" in data:
         project.description = data["description"]
     if "mode" in data and data["mode"]:
@@ -3556,6 +3589,7 @@ async def handle_update_project(data: dict):
         "project_path": project.project_path,
         "model": project.model,
         "worker_model": project.worker_model,
+        "team_model": project.team_model,
         "mode": project.mode,
         "description": project.description,
         "api_key": project.api_key,

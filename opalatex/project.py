@@ -453,6 +453,13 @@ def _init_schema(db_path: str) -> None:
         except sqlite3.OperationalError:
             pass
 
+        # The model every agent of a team runs on (PROJECT_DESIGN 2.35); empty
+        # means the team runs on the worker model.
+        try:
+            conn.execute("ALTER TABLE projects ADD COLUMN team_model TEXT NOT NULL DEFAULT ''")
+        except sqlite3.OperationalError:
+            pass
+
         # Project prompt rules are separate from chat and editable core memory.
         if "user_prompt_prefix" not in {row[1] for row in conn.execute("PRAGMA table_info(projects)")}:
             conn.execute("ALTER TABLE projects ADD COLUMN user_prompt_prefix TEXT NOT NULL DEFAULT ''")
@@ -678,6 +685,21 @@ def _validated_chat_model(role: str, model_id) -> str:
     return stored
 
 
+def validated_team_model(model_id) -> str:
+    """Return the id to store as a project's team model, or raise ``ValueError``.
+
+    Empty is valid (teams run on the worker model); anything else must name a
+    catalog entry, for the reason `_validated_chat_model` gives.
+    """
+    stored = str(model_id or "").strip()
+    if stored:
+        from .models_store import get_model
+
+        if get_model(stored) is None:
+            raise ValueError(f"Model '{stored}' is not in the model catalog")
+    return stored
+
+
 @dataclass(frozen=True)
 class ChatModelResolution:
     """Which model a chat runs on, and where that choice came from.
@@ -741,6 +763,8 @@ class ProjectData:
     # catalog's global default.
     model: str = ""
     worker_model: str = ""   # "" → falls back to the orchestrator's model
+    # The model of every agent of a team (start_team); "" → the worker model.
+    team_model: str = ""
     project_name: str = ""
     project_path: str = ""
     skills: list = field(default_factory=lambda: ["opalatex"])
@@ -805,6 +829,7 @@ PROJECT_SETTINGS_FIELDS = (
     "mode",
     "model",
     "worker_model",
+    "team_model",
     "model_params",
     "worker_model_params",
     "api_key",
@@ -905,13 +930,14 @@ class ProjectStore:
     def list_projects(self) -> list[dict]:
         with _conn(self.db_path) as conn:
             rows = conn.execute(
-                "SELECT name, project_name, project_path, created_at, updated_at, mode, model, worker_model, description, model_params, worker_model_params, use_shared_memory, main_file, git_root_path, compile_on_save_partial, compile_on_save_full, user_prompt_prefix FROM projects ORDER BY updated_at DESC"
+                "SELECT name, project_name, project_path, created_at, updated_at, mode, model, worker_model, team_model, description, model_params, worker_model_params, use_shared_memory, main_file, git_root_path, compile_on_save_partial, compile_on_save_full, user_prompt_prefix FROM projects ORDER BY updated_at DESC"
             ).fetchall()
             res = []
             for r in rows:
                 d = dict(r)
                 d["model"] = _available_project_model(d.get("model"))
                 d["worker_model"] = _available_project_model(d.get("worker_model"))
+                d["team_model"] = _available_project_model(d.get("team_model"))
                 d["use_shared_memory"] = bool(d.get("use_shared_memory", True))
                 partial, full = _normalize_compile_on_save(
                     bool(d.get("compile_on_save_partial", True)),
@@ -1226,6 +1252,7 @@ class ProjectStore:
                 mode=row["mode"],
                 model=_available_project_model(row["model"]),
                 worker_model=_available_project_model(row["worker_model"] if "worker_model" in row.keys() else (row["alternative_model"] if "alternative_model" in row.keys() else "")),
+                team_model=_available_project_model(row["team_model"] if "team_model" in row.keys() else ""),
                 project_name=row["project_name"],
                 project_path=row["project_path"],
                 skills=json.loads(row["skills"]),
@@ -1314,13 +1341,14 @@ class ProjectStore:
 
         with _conn(self.db_path) as conn:
             conn.execute(
-                """UPDATE projects SET updated_at=?, mode=?, model=?, worker_model=?, project_name=?, project_path=?,
+                """UPDATE projects SET updated_at=?, mode=?, model=?, worker_model=?, team_model=?, project_name=?, project_path=?,
                    skills=?, description=?, request=?, plan_text=?, subplans=?, results=?, core_memory=?, model_params=?, worker_model_params=?, use_shared_memory=?, main_file=?, git_root_path=?, compile_on_save_partial=?, compile_on_save_full=?, user_prompt_prefix=? WHERE name=?""",
                 (
                     now,
                     project.mode,
                     project.model,
                     project.worker_model,
+                    getattr(project, "team_model", ""),
                     project.project_name,
                     project.project_path,
                     json.dumps(_skills, ensure_ascii=False),

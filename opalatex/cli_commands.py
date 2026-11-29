@@ -162,7 +162,7 @@ COMMAND_GROUPS: dict[str, tuple[str, ...]] = {
     "help_group_models": (
         "/add-provider", "/add-model", "/models", "/providers",
         "/set-provider-field", "/set-model-field", "/remove-provider", "/remove-model",
-        "/set-main-model", "/set-worker-model", "/set-model-param",
+        "/set-main-model", "/set-worker-model", "/set-team-model", "/set-model-param",
     ),
     "help_group_skills": ("/skills", "/lsskills", "/addskill", "/rmskill",
                           "/list_assets", "/load_asset"),
@@ -566,6 +566,11 @@ async def cmd_models(state: REPLState, _args: list[str]) -> None:
     T.console.print(f"\n[dim]Models for project '{state.display_name}':[/dim]")
     T.console.print(f"  [cyan]main[/cyan]        {main_model}")
     T.console.print(f"  [cyan]worker[/cyan]      {alt_model}  [dim]({alt_origin})[/dim]")
+    team_model = str(getattr(state.project, "team_model", "") or "")
+    T.console.print(
+        f"  [cyan]team[/cyan]        {team_model or alt_model}"
+        + ("" if team_model else "  [dim](follows the worker model)[/dim]")
+    )
     params = getattr(state.project, "model_params", {})
     if params:
         T.console.print(f"  [cyan]parameters[/cyan]")
@@ -573,7 +578,7 @@ async def cmd_models(state: REPLState, _args: list[str]) -> None:
             T.console.print(f"    {k}: {v}")
     T.console.print(
         f"\n[dim]Change with /set-main-model <id>, /set-worker-model <id>, "
-        f"or /set-model-param <name> <value>.[/dim]"
+        f"/set-team-model <id>, or /set-model-param <name> <value>.[/dim]"
     )
     T.console.print(
         f"[dim]{_('cli_models_catalog_hint')}[/dim]\n"
@@ -635,6 +640,28 @@ async def cmd_set_worker_model(state: REPLState, args: list[str]) -> str | None:
     state.store.save(state.project)
     _rebuild_memgpt(state)
     T.success(f"Worker model set to '{model_id}' for this project.")
+
+
+@_registry.register("/set-team-model", usage="<model_id | none>",
+                    description="Set the model every agent of a team runs on ('none' follows the worker model)")
+async def cmd_set_team_model(state: REPLState, args: list[str]) -> str | None:
+    if not args:
+        T.error("Usage: /set-team-model <model_id | none>")
+        return "continue"
+    from .project import validated_team_model
+
+    raw = args[0].strip()
+    try:
+        model_id = validated_team_model("" if raw.lower() == "none" else raw)
+    except ValueError as exc:
+        T.error(str(exc))
+        return "continue"
+    state.project.team_model = model_id
+    state.store.save(state.project)
+    if model_id:
+        T.success(f"Team model set to '{model_id}' for this project.")
+    else:
+        T.success("Teams in this project now run on the worker model.")
 
 
 def _parse_model_param_value(val_str: str):

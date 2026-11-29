@@ -161,6 +161,8 @@ sidebar) and are organised into four tabs:
 
 A project configures separate models and runtime settings for the **Orchestrator** (the
 conversational agent) and the **Worker** (the model of the helpers that `run_skill` spawns).
+The Worker tab also holds the **Team Model**, the model every agent of a team runs on
+(experimental; empty means the worker model — see *How do I create a team of agents?*).
 Both tabs offer:
 
 - **Model Selection & Hardware Monitor** — select from registered models. Real-time GPU
@@ -583,6 +585,10 @@ Beyond basic LaTeX file editing, OpalaTex includes powerful built-in tools and c
 - **Monitor Agents (Experimental)** — background watchers that notify you, or wake a chat
   so the assistant resumes a task, when something happens — even with the window closed.
   See *What are monitor agents, and how do I use them?*
+- **Agent Teams (Experimental)** — on your request, a group of agents with roles and
+  personas (a brainstorm, a writer/reviewer loop) works on a shared board under a
+  coordinator, on copies, while the Agents panel shows what each one is doing. See
+  *How do I create a team of agents (brainstorms, review loops)?*
 - **Connectors (MCP)** — let the assistant use external services (a social network, an
   issue tracker, a local server) through MCP servers you connect. See *How do I connect
   external services (MCP connectors)?*
@@ -779,6 +785,62 @@ The service stops by itself after a while when there is nothing left to watch.
 - If notifications do not appear, use **Test notification** (or
   `opalatex monitors notify-test`), and check `opalatex monitors daemon --status`. The
   service writes a log at `<OpalaTex data folder>/monitors/daemon.log`.
+
+## agent-teams :: How do I create a team of agents (brainstorms, review loops)?
+
+> **IMPORTANT: Agent teams are currently an EXPERIMENTAL feature.** They have been tested
+> with scripted models only; a long session with real models, costs and quality across
+> providers have not been verified yet. Expect rough edges, watch the agent panel while a
+> team works, and report problems.
+
+A **team** is a group of agents the assistant assembles for one problem, **only when you ask
+for it** in the chat. Each agent has a **role** and a **persona**; they talk to each other on a
+shared **board** under the coordination of one of them, until the team reaches the
+**consensus** you describe, its limits run out, or you end it.
+
+**Examples of what to ask:**
+
+- *"Create a brainstorm with three agents — a philosopher, an anthropologist and a
+  cognitive scientist — coordinated by a computer scientist, to come up with 10 promising
+  ideas about the future of societies with AI."*
+- *"Set up a review loop on `paper.tex`: a writer fixes the text, a reviewer reports the
+  errors, and a coordinator repeats it until no critical error is left."*
+
+**How it works:**
+
+- **You approve the team first.** Before anything runs, a confirmation shows the goal, the
+  consensus rule, every agent and what it may do, the model and the limits — in every mode,
+  even *auto*, because many agents in many rounds cost tokens. In *plan* mode the assistant
+  puts the team in its plan; it starts after you approve the plan and then the team.
+- **The coordinator keeps the whole conversation; the members start fresh** every time
+  they are called, knowing only their persona, the goal, the consensus rule, the
+  coordinator's instructions and the part of the board it shows them.
+- **The project does not change while the team works.** Members read the project; a
+  member that writes (a *draft* member, such as the writer) writes only in a copy, under
+  `.opalatex/teams/<id>/work/`. When the team ends, the assistant shows you the result and
+  applies what you want from it, as it applies any other change.
+- **Everything is kept** in `.opalatex/teams/<id>/`: the topology (`spec.json`), the board
+  (`board.md`, `board.jsonl`) and the result (`result.json`).
+
+**Following and ending a team.** While agents work, an **Agents** panel above the chat box
+(and an *Agents: N* badge) shows each agent — main agent, helpers, subagents, coordinator
+and members — with what it is doing now (the tool and its target), how many tools it has
+used and for how long. A team has a **Board** button, which opens its board live, and
+**End team, use partial result**: the team stops at once and the coordinator hands the
+assistant the best result the board supports, saying what is incomplete. In the terminal,
+the first **Ctrl+C** while a team works does the same; a second Ctrl+C interrupts the turn.
+
+**Which model the team uses.** Every agent of a team runs on the project's **Team Model**
+(Project settings → *Worker* tab, or `/set-team-model <id>` in the terminal; `none` goes
+back to the default). Left empty, teams run on the worker model.
+
+**Good to know:**
+
+- Limits default to 6 rounds and 24 member runs, and a team has at most 8 members besides
+  the coordinator.
+- Members cannot run commands, ask you questions, start other agents or analyse images.
+- In *edit* mode, a draft member's writes to its copy still ask for your confirmation.
+- A team lives within one turn of the chat.
 
 ## connectors :: How do I connect external services (MCP connectors)?
 
@@ -1022,7 +1084,7 @@ of starting over.
 
 **Slash commands** — messages starting with `/` are OpalaTex commands rather than
 prompts: `/help`, `/clear`, `/skills`, `/models`, `/set-main-model <id>`,
-`/set-worker-model <id>`, `/undo`, `/commit <msg>`, and others. Typing `/` opens a
+`/set-worker-model <id>`, `/set-team-model <id>`, `/undo`, `/commit <msg>`, and others. Typing `/` opens a
 list of the commands that narrows as you type: ↑/↓ to pick one, Enter to run it
 (a command that needs an argument is put in the box for you to complete), Tab to
 complete it, Esc to close the list. A command's output opens in a window of its

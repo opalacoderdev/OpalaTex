@@ -164,7 +164,9 @@ engrenagem na barra lateral) e estão organizadas em quatro abas:
 
 O projeto configura modelos e parâmetros de execução separados para o **Orquestrador**
 (o agente de conversação e planejamento) e o **Worker** (o modelo dos helpers que o
-`run_skill` cria). Ambas as abas oferecem:
+`run_skill` cria). A aba Worker também guarda o **Modelo do Time**, o modelo em que rodam
+todos os agentes de um time (experimental; vazio significa o modelo do worker — veja *Como
+crio um time de agentes?*). Ambas as abas oferecem:
 
 - **Seleção de Modelo e Monitor de Hardware** — escolha entre os modelos cadastrados.
   Indicadores em tempo real de VRAM da GPU e RAM do sistema sinalizam a adequação do
@@ -607,6 +609,10 @@ avançadas:
 - **Agentes Monitores (Experimental)** — observadores em segundo plano que avisam você, ou
   acordam um chat para o assistente retomar uma tarefa, quando algo acontece — mesmo com a
   janela fechada. Veja *O que são os agentes monitores e como usá-los?*
+- **Times de Agentes (Experimental)** — a seu pedido, um grupo de agentes com papéis e
+  personas (um brainstorm, um ciclo escritor/revisor) trabalha num quadro compartilhado
+  sob um coordenador, em cópias, enquanto o painel Agentes mostra o que cada um faz. Veja
+  *Como crio um time de agentes (brainstorms, ciclos de revisão)?*
 - **Conectores (MCP)** — deixam o assistente usar serviços externos (uma rede social, um
   rastreador de issues, um servidor local) por meio de servidores MCP que você conecta. Veja
   *Como conecto serviços externos (conectores MCP)?*
@@ -807,6 +813,65 @@ há mais nada para observar.
 - Se as notificações não aparecem, use **Testar notificação** (ou
   `opalatex monitors notify-test`) e confira `opalatex monitors daemon --status`. O
   serviço grava um log em `<pasta de dados do OpalaTex>/monitors/daemon.log`.
+
+## agent-teams :: Como crio um time de agentes (brainstorms, ciclos de revisão)?
+
+> **IMPORTANTE: Os times de agentes são atualmente um recurso EXPERIMENTAL.** Eles foram
+> testados apenas com modelos simulados; uma sessão longa com modelos reais, o custo e a
+> qualidade entre provedores ainda não foram verificados. Espere arestas, acompanhe o painel
+> de agentes enquanto um time trabalha e relate problemas.
+
+Um **time** é um grupo de agentes que o assistente monta para um problema, **só quando você
+pede** no chat. Cada agente tem um **papel** e uma **persona**; eles conversam entre si num
+**quadro** compartilhado, sob a coordenação de um deles, até o time chegar ao **consenso** que
+você descreveu, os limites acabarem ou você encerrá-lo.
+
+**Exemplos do que pedir:**
+
+- *"Crie uma sessão de brainstorm com três agentes — um filósofo, um antropólogo e um
+  cientista cognitivo — coordenados por um cientista da computação, para tecer 10 ideias
+  promissoras sobre o futuro das sociedades com IA."*
+- *"Monte um ciclo de revisão do `artigo.tex`: um escritor corrige o texto, um revisor relata
+  os erros, e um coordenador repete até não restar erro crítico."*
+
+**Como funciona:**
+
+- **Você aprova o time antes.** Antes de qualquer coisa rodar, uma confirmação mostra o
+  objetivo, a regra de consenso, cada agente e o que ele pode fazer, o modelo e os limites —
+  em todos os modos, inclusive o *auto*, porque muitos agentes em muitas rodadas gastam
+  tokens. No modo *plan*, o assistente coloca o time no plano; ele começa depois que você
+  aprova o plano e, em seguida, o time.
+- **O coordenador guarda a conversa inteira; os membros começam do zero** a cada vez que são
+  chamados, sabendo só a persona, o objetivo, a regra de consenso, as instruções do
+  coordenador e a parte do quadro que ele mostra.
+- **O projeto não muda enquanto o time trabalha.** Os membros leem o projeto; um membro que
+  escreve (um membro *draft*, como o escritor) escreve só numa cópia, em
+  `.opalatex/teams/<id>/work/`. Quando o time termina, o assistente mostra o resultado e
+  aplica o que você quiser dele, como aplica qualquer outra alteração.
+- **Tudo fica guardado** em `.opalatex/teams/<id>/`: a topologia (`spec.json`), o quadro
+  (`board.md`, `board.jsonl`) e o resultado (`result.json`).
+
+**Acompanhar e encerrar um time.** Enquanto agentes trabalham, um painel **Agentes** acima da
+caixa do chat (e um selo *Agentes: N*) mostra cada agente — agente principal, helpers,
+subagentes, coordenador e membros — com o que está fazendo agora (a ferramenta e o alvo
+dela), quantas ferramentas já usou e há quanto tempo. Um time tem o botão **Quadro**, que abre
+o quadro ao vivo, e **Encerrar time e usar resultado parcial**: o time para na hora e o
+coordenador entrega ao assistente o melhor resultado que o quadro permite, dizendo o que
+ficou incompleto. No terminal, o primeiro **Ctrl+C** enquanto um time trabalha faz o mesmo; um
+segundo Ctrl+C interrompe o turno.
+
+**Qual modelo o time usa.** Todos os agentes de um time rodam no **Modelo do Time** do projeto
+(Configurações do projeto → aba *Worker*, ou `/set-team-model <id>` no terminal; `none` volta
+ao padrão). Se ficar vazio, os times rodam no modelo do worker.
+
+**Bom saber:**
+
+- Os limites padrão são 6 rodadas e 24 execuções de membros, e um time tem no máximo 8
+  membros além do coordenador.
+- Os membros não executam comandos, não fazem perguntas a você, não iniciam outros agentes
+  nem analisam imagens.
+- No modo *edit*, as escritas de um membro *draft* na cópia ainda pedem sua confirmação.
+- Um time existe dentro de um turno do chat.
 
 ## connectors :: Como conecto serviços externos (conectores MCP)?
 
@@ -1063,7 +1128,7 @@ corrigidas em vez de recomeçar do zero.
 
 **Comandos de barra** — mensagens que começam com `/` são comandos do OpalaTex, e não
 prompts: `/help`, `/clear`, `/skills`, `/models`, `/set-main-model <id>`,
-`/set-worker-model <id>`, `/undo`, `/commit <msg>`, entre outros. Digitar `/` abre uma
+`/set-worker-model <id>`, `/set-team-model <id>`, `/undo`, `/commit <msg>`, entre outros. Digitar `/` abre uma
 lista dos comandos que se estreita conforme você digita: ↑/↓ para escolher, Enter para
 executar (um comando que precisa de argumento vai para a caixa para você completar),
 Tab para completar, Esc para fechar a lista. A saída de um comando abre em uma janela

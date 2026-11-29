@@ -415,3 +415,16 @@ def test_external_agents_topic_says_what_is_lost_and_warns_about_the_snap(lang):
     assert ("Agent checkpoint — Claude" if lang == "en" else "Checkpoint do agente —") in text
     # Claude Code's connection is per session; Antigravity's registration applies everywhere.
     assert "--mcp-config" in text and "~/.gemini/config/mcp_config.json" in text
+
+
+@pytest.mark.parametrize("lang", ["en", "pt"])
+def test_agent_teams_topic_clarifies_experimental_status(lang):
+    """The user requires marking agent teams as experimental (PROJECT_DESIGN 2.35)."""
+    topic = get_topic("agent-teams", lang)
+    assert topic is not None, f"[{lang}] topic 'agent-teams' missing"
+    answer = topic["answer"]
+    # The warning opens the answer, before anything about how to use the feature.
+    assert answer.lstrip().startswith(">") and "EXPERIMENTAL" in answer.split("\n\n", 1)[0]
+    assert "/set-team-model" in answer and ".opalatex/teams/" in answer
+    tools = get_topic("tools-features", lang)["answer"]
+    assert ("Agent Teams (Experimental)" in tools) or ("Times de Agentes (Experimental)" in tools)

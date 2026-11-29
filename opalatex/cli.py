@@ -448,9 +448,20 @@ async def run_turn(
     task = asyncio.ensure_future(agent_stdin.handle_run(data))
 
     def _cancel() -> None:
-        if not task.done():
-            T.warning(_("cli_interrupting"))
-            task.cancel()
+        if task.done():
+            return
+        # While a team works, the first Ctrl+C ends the team and hands its
+        # partial result to the main agent (PROJECT_DESIGN 2.35); the next one
+        # interrupts the turn as usual.
+        from . import teams
+
+        if teams.has_team_to_end() and teams.request_end_all(
+            "The user ended the team (Ctrl+C) to use its partial result."
+        ):
+            T.warning(_("cli_team_ending"))
+            return
+        T.warning(_("cli_interrupting"))
+        task.cancel()
 
     restore_sigint = _install_sigint(_cancel)
     try:

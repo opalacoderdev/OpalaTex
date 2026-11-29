@@ -558,7 +558,9 @@
     "editNotApplied": "The edit was not applied.",
     "projectDefaultModel": "Project default: {{model}}",
     "globalDefaultModel": "Global default: {{model}}",
-    "chatModelSaveFailed": "Could not save the chat model: {{message}}"
+    "chatModelSaveFailed": "Could not save the chat model: {{message}}",
+    "agentsCount": "Agents: {{count}}",
+    "agentsWorkingTooltip": "Agents working now: {{breakdown}}"
   },
   "chatSidebar": {
     "newChat": "New Chat",
@@ -744,7 +746,10 @@
     "tabPrompt": "Prompt prefix",
     "promptPrefixLabel": "User prompt prefix",
     "promptPrefixHelp": "These rules are included in every LLM call for this project, including workers. They remain separate from chat history and agent memory. Save changes to apply them to new runs. Leave empty to disable.",
-    "promptPrefixPlaceholder": "Enter the rules to apply throughout this project…"
+    "promptPrefixPlaceholder": "Enter the rules to apply throughout this project…",
+    "teamModel": "Team Model",
+    "teamModelPlaceholder": "Same as worker model",
+    "teamModelHint": "The model every agent of a team (coordinator and members) runs on."
   },
   "settingsModal": {
     "title": "SETTINGS",
@@ -1330,7 +1335,11 @@
     "editBranchNotSent": "The branch \"{{name}}\" was created, but the edited message was not sent ({{error}}). It is in the message box: send it from there.",
     "monitorChatMissing": "The chat of this monitor event no longer exists.",
     "runningCommand": "Running {{command}}",
-    "slashCommandSyncFailed": "Could not reload the chat after the command: {{error}}"
+    "slashCommandSyncFailed": "Could not reload the chat after the command: {{error}}",
+    "teamStarted": "Team \"{{title}}\" started on {{model}}",
+    "teamFinished": "Team \"{{title}}\" ended: {{outcome}}",
+    "teamEndFailed": "The team was not running any more.",
+    "teamEndError": "Could not end the team: {{error}}"
   },
   "onboarding": {
     "welcome": "Welcome to OpalaTex! ",
@@ -2043,5 +2052,88 @@
   },
   "externalAgents": {
     "snapWarning": "OpalaTex is running as a snap. Its confinement hides the hidden folders of your home (such as ~/.local/bin, ~/.claude and ~/.gemini), where Claude Code and Antigravity CLI install themselves, so external agents may not work: the agent button may not find them, and an agent started outside OpalaTex may fail to connect. To use external agents, install OpalaTex from the .deb package or with install.sh."
+  },
+  "agentPanel": {
+    "title": "Agents",
+    "summary": "{{active}} working · {{ended}} finished",
+    "kindCount": "{{count}} {{kind}}",
+    "kind": {
+      "main": "Main agent",
+      "helper": "helper",
+      "subagent": "subagent",
+      "team_coordinator": "coordinator",
+      "team_member": "member"
+    },
+    "kindPlural": {
+      "main": "main",
+      "helper": "helpers",
+      "subagent": "subagents",
+      "team_coordinator": "coordinators",
+      "team_member": "members"
+    },
+    "status": {
+      "starting": "Starting",
+      "thinking": "Thinking",
+      "waiting_provider": "Waiting for the model",
+      "running_tool": "Running a tool",
+      "waiting": "Waiting",
+      "done": "Done",
+      "failed": "Failed",
+      "cancelled": "Stopped"
+    },
+    "step": {
+      "reading": "Reading {{target}}",
+      "comparing": "Comparing {{target}}",
+      "searching": "Searching {{target}}",
+      "outlining": "Outlining {{target}}",
+      "overview": "Looking at the project {{target}}",
+      "git": "Inspecting Git {{target}}",
+      "webSearch": "Searching the web: {{target}}",
+      "image": "Looking at {{target}}",
+      "writing": "Writing {{target}}",
+      "running": "Running {{target}}",
+      "compiling": "Compiling {{target}}",
+      "delegating": "Delegating: {{target}}",
+      "waitingAgents": "Waiting for subagents",
+      "team": "Running team {{target}}",
+      "dispatching": "Dispatching {{target}}",
+      "readingBoard": "Reading the board {{target}}",
+      "posting": "Posting to the board",
+      "finishing": "Writing the team's result",
+      "asking": "Asking the user",
+      "using": "Using {{tool}} {{target}}"
+    },
+    "toolCount_one": "{{count}} tool",
+    "toolCount_other": "{{count}} tools",
+    "toolCount": "{{count}} tools",
+    "toolErrors": "{{count}} failed",
+    "team": "Team \"{{title}}\"",
+    "round": "round {{round}}/{{max}}",
+    "teamEnding": "ending…",
+    "outcome": {
+      "finished": "finished",
+      "limit_reached": "limits reached",
+      "ended_early": "ended early (partial result)",
+      "no_finish": "stopped without a result",
+      "cancelled": "cancelled",
+      "failed": "failed"
+    },
+    "openBoard": "Board",
+    "endTeam": "End team, use partial result",
+    "endTeamHint": "Stop the team now and give its partial result to the main agent"
+  },
+  "teamBoard": {
+    "title": "Team board",
+    "titleWithName": "Board — {{title}}",
+    "collapse": "Collapse",
+    "expand": "Expand",
+    "close": "Close",
+    "goal": "Goal",
+    "consensus": "Consensus",
+    "model": "Model",
+    "empty": "No posts yet.",
+    "system": "System",
+    "note": "note",
+    "round": "round {{round}}"
   }
 }

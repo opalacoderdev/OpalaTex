@@ -4197,6 +4197,13 @@ class AsyncHTTPServer:
             model_changed = str(getattr(project, "model", "") or "") != previous_model
             if "worker_model" in data:
                 project.worker_model = str(data["worker_model"] or "")
+            if "team_model" in data:
+                from opalatex.project import validated_team_model
+                try:
+                    project.team_model = validated_team_model(data["team_model"])
+                except ValueError as e:
+                    self.send_response(writer, 400, json.dumps({"error": str(e)}).encode(), "application/json")
+                    return
             if "description" in data:
                 project.description = data["description"]
             if "mode" in data and data["mode"]:
@@ -4335,6 +4342,7 @@ class AsyncHTTPServer:
                 "project_path": project.project_path,
                 "model": project.model,
                 "worker_model": project.worker_model,
+                "team_model": project.team_model,
                 "mode": project.mode,
                 "description": project.description,
                 "user_prompt_prefix": project.user_prompt_prefix,
@@ -4616,6 +4624,29 @@ class AsyncHTTPServer:
                 self.send_response(writer, 429, json.dumps({"error": str(e), "reason": "inbox_full"}).encode(), "application/json")
             except ValueError as e:
                 self.send_response(writer, 400, json.dumps({"error": str(e)}).encode(), "application/json")
+            return
+
+        # 7a2b. The live agent panel and teams (PROJECT_DESIGN 2.35): what a
+        # window that reconnects mid-turn needs, and the "End team" action.
+        elif path == '/api/agents/activity' and method == 'GET':
+            from opalatex import agent_activity, teams
+            payload = {
+                "agents": agent_activity.REGISTRY.snapshot(),
+                "teams": teams.active_teams(),
+            }
+            self.send_response(writer, 200, json.dumps(payload).encode(), "application/json")
+            return
+
+        elif path == '/api/team/end' and method == 'POST':
+            from opalatex import teams
+            team_id = str(data.get("team_id") or "")
+            ended = teams.request_end(team_id) if team_id else bool(teams.request_end_all())
+            self.send_response(
+                writer,
+                200 if ended else 404,
+                json.dumps({"ended": ended}).encode(),
+                "application/json",
+            )
             return
 
         # 7a3. Cancel a message still waiting for delivery

@@ -41,7 +41,8 @@ export default function ConfirmModal({ confirmRequest, onConfirm }) {
         </div>
 
         {/* Body */}
-        <div style={{ padding: '0 20px', display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
+        {/* Scrolls instead of clipping: a team's approval lists its whole topology. */}
+        <div style={{ padding: '0 20px', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflowY: 'auto' }}>
           <p style={{ fontSize: '14px', color: 'var(--vscode-text-fg)', lineHeight: 1.6, marginBottom: '16px', marginTop: '16px', whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowWrap: 'break-word' }}>
             {confirmRequest.prompt}
           </p>

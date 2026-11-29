@@ -11,7 +11,8 @@ import litellm
 from agenticblocks.core.agent import AgentBlock
 from agenticblocks.blocks.llm.agent import (
     AgentInput, AgentOutput, _get_shared_router, _print_debug_report,
-    _tool_call_signature, _loop_block_message, compose_visible_response
+    _tool_call_signature, _loop_block_message, compose_visible_response,
+    ToolCallEvent, invoke_hook, _raw_arguments,
 )
 from agenticblocks.blocks.llm.inbox import InboxItem, MessageInbox
 from agenticblocks.blocks.llm.agent import _await_reporting_cancellation
@@ -70,13 +71,27 @@ def _is_concurrency_safe(block: Any) -> bool:
     return bool(getattr(block, "concurrency_safe", False))
 
 
-async def _execute_tool_call(tool_call: Any, function_name: str, block: Any, sys_msg: str) -> dict:
+async def _execute_tool_call(
+    tool_call: Any,
+    function_name: str,
+    block: Any,
+    sys_msg: str,
+    index: int = 0,
+    on_start: Optional[Callable[[Any], Any]] = None,
+    on_end: Optional[Callable[[Any], Any]] = None,
+) -> dict:
     """Run one native tool call and return the tool message for the history.
 
     An exception becomes an error result for that call alone, so one failing
     call of a concurrent group never discards the results of the others.
     Cancellation is not an exception here: it propagates and cancels the group.
+    *on_start* / *on_end* receive a ``ToolCallEvent`` around the execution.
     """
+    raw_arguments = _raw_arguments(tool_call.function.arguments)
+    await invoke_hook(on_start, ToolCallEvent(
+        call_id=str(tool_call.id), index=index, tool=function_name,
+        arguments=raw_arguments, phase="start",
+    ))
     try:
         args_dict = json.loads(tool_call.function.arguments)
         input_model = block.input_schema()(**args_dict)
@@ -87,9 +102,16 @@ async def _execute_tool_call(tool_call: Any, function_name: str, block: Any, sys
             content_str = result
         else:
             content_str = json.dumps(result)
-        return {"role": "tool", "tool_call_id": tool_call.id, "name": function_name, "content": content_str + sys_msg}
+        message = {"role": "tool", "tool_call_id": tool_call.id, "name": function_name, "content": content_str + sys_msg}
+        error = None
     except Exception as e:
-        return {"role": "tool", "tool_call_id": tool_call.id, "name": function_name, "content": json.dumps({"error": str(e)})}
+        message = {"role": "tool", "tool_call_id": tool_call.id, "name": function_name, "content": json.dumps({"error": str(e)})}
+        error = str(e)
+    await invoke_hook(on_end, ToolCallEvent(
+        call_id=str(tool_call.id), index=index, tool=function_name,
+        arguments=raw_arguments, phase="end", ok=error is None, error=error or "",
+    ))
+    return message
 
 
 def is_empty_response_placeholder(text: Any) -> bool:
@@ -356,6 +378,19 @@ class MemGPTAgentBlock(AgentBlock[AgentInput, AgentOutput]):
     which otherwise leaves no trace outside the conversation because no tool
     ran. Receives the tool name and the raw arguments string.
     Signature: `def callback(name: str, arguments: str) -> Any`.
+    Can be a synchronous or asynchronous function."""
+
+    on_tool_start: Optional[Callable[["ToolCallEvent"], Any]] = None
+    """Optional callback invoked immediately before a tool call is executed,
+    including each call of a concurrent group (in the order the group starts
+    them). Not invoked for ``new_heartbeat`` or for a call refused before
+    execution. Signature: `def callback(event: ToolCallEvent) -> Any`.
+    Can be a synchronous or asynchronous function."""
+    on_tool_end: Optional[Callable[["ToolCallEvent"], Any]] = None
+    """Optional callback invoked when an executed tool call returns or raises,
+    always after its ``on_tool_start``; calls of a concurrent group end in the
+    order they finish. Not invoked when the call is cancelled.
+    Signature: `def callback(event: ToolCallEvent) -> Any`.
     Can be a synchronous or asynchronous function."""
 
     inbox: Optional[MessageInbox] = None
@@ -1342,7 +1377,7 @@ You are running on an OS-like MemGPT architecture. You have a limited Main Conte
                     calls_left = max(0, self.tool_call_limits[function_name] - tool_usage[function_name])
                     sys_msg += f" You have {calls_left} calls remaining for '{function_name}'."
                 sys_msg += "]"
-                planned.append(("run", tool_call, function_name, matched_block, sys_msg))
+                planned.append(("run", tool_call, function_name, matched_block, sys_msg, tool_call_count))
 
             def _record(tool_message: dict) -> None:
                 self.internal_history.append(tool_message)
@@ -1376,10 +1411,11 @@ You are running on an OS-like MemGPT architecture. You have a limited Main Conte
                         and _is_concurrency_safe(planned[index + len(group)][3])
                     ):
                         group.append(planned[index + len(group)])
+                hooks = (self.on_tool_start, self.on_tool_end)
                 if len(group) == 1:
-                    results = [await _execute_tool_call(*group[0][1:])]
+                    results = [await _execute_tool_call(*group[0][1:], *hooks)]
                 else:
-                    results = await asyncio.gather(*(_execute_tool_call(*item[1:]) for item in group))
+                    results = await asyncio.gather(*(_execute_tool_call(*item[1:], *hooks) for item in group))
                 for tool_message in results:
                     _record(tool_message)
                 index += len(group)

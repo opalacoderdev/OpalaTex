@@ -558,7 +558,9 @@
     "editNotApplied": "A edição não foi aplicada.",
     "projectDefaultModel": "Padrão do projeto: {{model}}",
     "globalDefaultModel": "Padrão global: {{model}}",
-    "chatModelSaveFailed": "Não foi possível salvar o modelo do chat: {{message}}"
+    "chatModelSaveFailed": "Não foi possível salvar o modelo do chat: {{message}}",
+    "agentsCount": "Agentes: {{count}}",
+    "agentsWorkingTooltip": "Agentes trabalhando agora: {{breakdown}}"
   },
   "chatSidebar": {
     "newChat": "Novo Chat",
@@ -744,7 +746,10 @@
     "tabPrompt": "Prefixo de prompt",
     "promptPrefixLabel": "Prefixo do prompt de usuário",
     "promptPrefixHelp": "Estas regras são incluídas em cada chamada de LLM deste projeto, incluindo os workers. Elas ficam separadas do histórico de chat e da memória do agente. Salve as alterações para aplicá-las às novas execuções. Deixe vazio para desativar.",
-    "promptPrefixPlaceholder": "Digite as regras a aplicar ao longo deste projeto…"
+    "promptPrefixPlaceholder": "Digite as regras a aplicar ao longo deste projeto…",
+    "teamModel": "Modelo do Time",
+    "teamModelPlaceholder": "Igual ao modelo do worker",
+    "teamModelHint": "O modelo em que todos os agentes de um time (coordenador e membros) rodam."
   },
   "settingsModal": {
     "title": "CONFIGURAÇÕES DA IDE",
@@ -1330,7 +1335,11 @@
     "editBranchNotSent": "A branch \"{{name}}\" foi criada, mas a mensagem editada não foi enviada ({{error}}). Ela está na caixa de mensagem: envie-a por lá.",
     "monitorChatMissing": "O chat deste evento de monitor não existe mais.",
     "runningCommand": "Executando {{command}}",
-    "slashCommandSyncFailed": "Não foi possível recarregar o chat após o comando: {{error}}"
+    "slashCommandSyncFailed": "Não foi possível recarregar o chat após o comando: {{error}}",
+    "teamStarted": "Time \"{{title}}\" iniciado em {{model}}",
+    "teamFinished": "Time \"{{title}}\" encerrado: {{outcome}}",
+    "teamEndFailed": "O time já não estava rodando.",
+    "teamEndError": "Não foi possível encerrar o time: {{error}}"
   },
   "onboarding": {
     "welcome": "Bem-vindo ao OpalaTex! 🚀",
@@ -2096,5 +2105,88 @@
   },
   "externalAgents": {
     "snapWarning": "O OpalaTex está rodando como snap. O confinamento do snap esconde as pastas ocultas da sua pasta pessoal (como ~/.local/bin, ~/.claude e ~/.gemini), onde o Claude Code e o Antigravity CLI se instalam, então os agentes externos podem não funcionar: o botão de agentes pode não encontrá-los, e um agente iniciado fora do OpalaTex pode não conseguir se conectar. Para usar agentes externos, instale o OpalaTex pelo pacote .deb ou com o install.sh."
+  },
+  "agentPanel": {
+    "title": "Agentes",
+    "summary": "{{active}} trabalhando · {{ended}} concluídos",
+    "kindCount": "{{count}} {{kind}}",
+    "kind": {
+      "main": "Agente principal",
+      "helper": "helper",
+      "subagent": "subagente",
+      "team_coordinator": "coordenador",
+      "team_member": "membro"
+    },
+    "kindPlural": {
+      "main": "principal",
+      "helper": "helpers",
+      "subagent": "subagentes",
+      "team_coordinator": "coordenadores",
+      "team_member": "membros"
+    },
+    "status": {
+      "starting": "Iniciando",
+      "thinking": "Pensando",
+      "waiting_provider": "Aguardando o modelo",
+      "running_tool": "Executando uma ferramenta",
+      "waiting": "Aguardando",
+      "done": "Concluído",
+      "failed": "Falhou",
+      "cancelled": "Interrompido"
+    },
+    "step": {
+      "reading": "Lendo {{target}}",
+      "comparing": "Comparando {{target}}",
+      "searching": "Buscando {{target}}",
+      "outlining": "Mapeando {{target}}",
+      "overview": "Olhando o projeto {{target}}",
+      "git": "Inspecionando o Git {{target}}",
+      "webSearch": "Pesquisando na web: {{target}}",
+      "image": "Olhando {{target}}",
+      "writing": "Escrevendo {{target}}",
+      "running": "Executando {{target}}",
+      "compiling": "Compilando {{target}}",
+      "delegating": "Delegando: {{target}}",
+      "waitingAgents": "Aguardando subagentes",
+      "team": "Rodando o time {{target}}",
+      "dispatching": "Acionando {{target}}",
+      "readingBoard": "Lendo o quadro {{target}}",
+      "posting": "Publicando no quadro",
+      "finishing": "Escrevendo o resultado do time",
+      "asking": "Perguntando ao usuário",
+      "using": "Usando {{tool}} {{target}}"
+    },
+    "toolCount_one": "{{count}} ferramenta",
+    "toolCount_other": "{{count}} ferramentas",
+    "toolCount": "{{count}} ferramentas",
+    "toolErrors": "{{count}} com falha",
+    "team": "Time \"{{title}}\"",
+    "round": "rodada {{round}}/{{max}}",
+    "teamEnding": "encerrando…",
+    "outcome": {
+      "finished": "concluído",
+      "limit_reached": "limites atingidos",
+      "ended_early": "encerrado antes (resultado parcial)",
+      "no_finish": "parou sem resultado",
+      "cancelled": "cancelado",
+      "failed": "falhou"
+    },
+    "openBoard": "Quadro",
+    "endTeam": "Encerrar time e usar resultado parcial",
+    "endTeamHint": "Para o time agora e entrega o resultado parcial ao agente principal"
+  },
+  "teamBoard": {
+    "title": "Quadro do time",
+    "titleWithName": "Quadro — {{title}}",
+    "collapse": "Recolher",
+    "expand": "Expandir",
+    "close": "Fechar",
+    "goal": "Objetivo",
+    "consensus": "Consenso",
+    "model": "Modelo",
+    "empty": "Nenhuma publicação ainda.",
+    "system": "Sistema",
+    "note": "nota",
+    "round": "rodada {{round}}"
   }
 }

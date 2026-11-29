@@ -196,6 +196,46 @@ class ToolCallRecord(BaseModel):
     """The error the model was shown, without the block's corrective suffix."""
 
 
+class ToolCallEvent(BaseModel):
+    """One tool call as it starts or as it ends, for a host that shows live progress.
+
+    ``ToolCallRecord`` tells a host what happened once the run is over; this is
+    the same fact while it happens, so a host can show which tool an agent is
+    running right now. Only calls that are actually executed produce events: a
+    call refused before execution (loop detection, an unknown tool, a spent
+    limit) has no start and no end, and appears only in the record.
+    """
+    call_id: str
+    """The provider's id for the call; pairs a start with its end."""
+    index: int
+    """1-based position of the call within the run, as in ``ToolCallRecord``."""
+    tool: str
+    arguments: str = ""
+    """The arguments exactly as the model sent them (a JSON string)."""
+    phase: str
+    """``"start"`` or ``"end"``."""
+    ok: Optional[bool] = None
+    """On ``"end"``: True when the call produced a result, False when it raised."""
+    error: str = ""
+    """On a failed ``"end"``: the error the model is shown."""
+
+
+async def invoke_hook(hook: Optional[Callable[[Any], Any]], arg: Any) -> None:
+    """Call an optional sync-or-async callback with one argument."""
+    if hook is None:
+        return
+    if inspect.iscoroutinefunction(hook):
+        await hook(arg)
+    else:
+        result = hook(arg)
+        if inspect.isawaitable(result):
+            await result
+
+
+def _raw_arguments(arguments: Any) -> str:
+    return arguments if isinstance(arguments, str) else json.dumps(arguments, default=str)
+
+
 class AgentOutput(BaseModel):
     response: str
     tool_calls_made: int = 0
@@ -449,6 +489,15 @@ class LLMAgentBlock(AgentBlock[AgentInput, AgentOutput]):
     The call is not executed; the model receives a corrective tool result that
     lists the available tools. Receives the tool name and the raw arguments string.
     Signature: `def callback(name: str, arguments: str) -> Any`.
+    Can be a synchronous or asynchronous function."""
+    on_tool_start: Optional[Callable[["ToolCallEvent"], Any]] = None
+    """Optional callback invoked immediately before a tool call is executed.
+    Signature: `def callback(event: ToolCallEvent) -> Any` (``phase == "start"``).
+    Can be a synchronous or asynchronous function."""
+    on_tool_end: Optional[Callable[["ToolCallEvent"], Any]] = None
+    """Optional callback invoked when an executed tool call returns or raises,
+    always after its ``on_tool_start``. Not invoked when the call is cancelled.
+    Signature: `def callback(event: ToolCallEvent) -> Any` (``phase == "end"``).
     Can be a synchronous or asynchronous function."""
     on_thinking: Optional[Callable[[str], Any]] = None
     """Optional callback invoked after each LLM call with the model's reasoning content.
@@ -1036,6 +1085,11 @@ class LLMAgentBlock(AgentBlock[AgentInput, AgentOutput]):
                         )
                     continue
 
+                raw_arguments = _raw_arguments(tool_call.function.arguments)
+                await invoke_hook(self.on_tool_start, ToolCallEvent(
+                    call_id=str(tool_call.id), index=tool_call_count, tool=function_name,
+                    arguments=raw_arguments, phase="start",
+                ))
                 try:
                     # Parse arguments with the block's Pydantic input model (A2A bridge).
                     args_dict = json.loads(tool_call.function.arguments)
@@ -1053,9 +1107,17 @@ class LLMAgentBlock(AgentBlock[AgentInput, AgentOutput]):
                         "content": tool_result_content
                     })
                     tool_records.append(ToolCallRecord(index=tool_call_count, tool=function_name, ok=True))
+                    await invoke_hook(self.on_tool_end, ToolCallEvent(
+                        call_id=str(tool_call.id), index=tool_call_count, tool=function_name,
+                        arguments=raw_arguments, phase="end", ok=True,
+                    ))
                 except Exception as e:
                     tool_records.append(ToolCallRecord(
                         index=tool_call_count, tool=function_name, ok=False, error=str(e),
+                    ))
+                    await invoke_hook(self.on_tool_end, ToolCallEvent(
+                        call_id=str(tool_call.id), index=tool_call_count, tool=function_name,
+                        arguments=raw_arguments, phase="end", ok=False, error=str(e),
                     ))
                     tool_result_content = json.dumps({"error": f"{str(e)}. Please fix your tool call and try again. CRITICAL: Do NOT apologize to the user for this error. Correct it silently."})
                     messages.append({

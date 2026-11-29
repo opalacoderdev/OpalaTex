@@ -873,6 +873,15 @@ def build_run_skill_tool(
 
         sub_agent.on_response_wait = _worker_on_response_wait
 
+        # The live agent panel (PROJECT_DESIGN 2.35).
+        from opalatex import agent_activity
+        activity_id = agent_activity.next_id("helper")
+        agent_activity.REGISTRY.register(
+            activity_id, agent_activity.KIND_HELPER, label=skill_name, model=model, parent_id="main",
+        )
+        agent_activity.attach(sub_agent, activity_id)
+        activity_status = agent_activity.STATUS_FAILED
+
         os.environ.setdefault(
             "OPALATEX_ROOT",
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -945,6 +954,7 @@ def build_run_skill_tool(
         tool_records = []
         try:
             out = await sub_agent.run(AgentInput(prompt=prompt))
+            activity_status = agent_activity.STATUS_DONE
             out_text = out.response if hasattr(out, "response") else str(out)
             tool_calls = getattr(out, "tool_calls_made", "?")
             tool_records = list(getattr(out, "tool_calls", None) or [])
@@ -952,12 +962,16 @@ def build_run_skill_tool(
             #print(f"[DIAGNOSTIC] Worker '{skill_name}' tool calls made: {tool_calls}")
             #print(f"[DIAGNOSTIC] Worker output preview ({len(out_text)} chars):\n{out_text[:300]}...")
             #print(f"{'-'*75}\n")
+        except asyncio.CancelledError:
+            activity_status = agent_activity.STATUS_CANCELLED
+            raise
         except Exception as e:
             out_text = f"[CRITICAL WORKER CRASH] A exceção não tratada interrompeu o worker: {str(e)}"
             tool_calls = "?"
             print(f"[DIAGNOSTIC WORKER CRASH]: {e}")
 
         finally:
+            agent_activity.REGISTRY.finish(activity_id, activity_status)
             set_worker_context(False)
             if worker_checkpoint is not None and worker_checkpoint.start_checkpoint:
                 try:
@@ -1658,6 +1672,7 @@ def chat_orchestrator_system_prompt(project, store=None) -> str:
 
     from .monitors.agent_tools import MONITORS_PROMPT_BLOCK
     from .connectors.agent_tools import connectors_prompt_block
+    from .teams import TEAMS_PROMPT_BLOCK
 
     system_prompt = (
         f"{_current_date_instruction()}\n\n"
@@ -1666,6 +1681,7 @@ def chat_orchestrator_system_prompt(project, store=None) -> str:
         f"{project_instructions_block(project_path)}"
         f"{catalog}\n"
         f"{_HELPER_POLICY_BLOCKS[orchestrator_policy]}\n"
+        f"{TEAMS_PROMPT_BLOCK}\n"
         f"{MONITORS_PROMPT_BLOCK}"
         f"{connectors_prompt_block()}"
         f"{native_tool_block}"
@@ -2024,7 +2040,17 @@ def build_chat_orchestrator(project, store=None) -> MemGPTAgentBlock:
         _project_ref=project,
         _store_ref=store,
     )
-    execution_tools = [*orchestrator_tools, wrap_tool(run_skill)]
+    # Teams (PROJECT_DESIGN 2.35). Offered while planning too, where the tool
+    # refuses to run and says to put the team in the plan: a model that could
+    # not see it there simulated the team the user asked for instead.
+    from .teams import build_team_tools
+    team_tools = [wrap_tool(tool) for tool in build_team_tools(project)]
+    planning_tools.extend(team_tools)
+    execution_tools = [
+        *orchestrator_tools,
+        wrap_tool(run_skill),
+        *team_tools,
+    ]
 
     prompt_mode = str(getattr(project, "mode", "auto")).strip().lower()
 

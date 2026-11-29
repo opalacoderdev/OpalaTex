@@ -137,10 +137,13 @@ export default function FloatingAgentWindow({
       >
         {icon}
         <span className="plan-window-title">{title}</span>
-        <span className="plan-window-waiting" aria-live="polite">
-          <span className="plan-window-waiting-dot" />
-          {waitingLabel}
-        </span>
+        {/* Only a window that holds an agent waiting for the user says so. */}
+        {waitingLabel && (
+          <span className="plan-window-waiting" aria-live="polite">
+            <span className="plan-window-waiting-dot" />
+            {waitingLabel}
+          </span>
+        )}
         <span className="plan-window-header-spacer" />
         {!collapsed && renderHeaderActions?.()}
         <button

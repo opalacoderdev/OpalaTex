@@ -130,9 +130,12 @@ _PROJECT_STORE = None
 CALLER_MAIN = "main"
 CALLER_HELPER = "helper"
 CALLER_SUBAGENT = "subagent"
+CALLER_TEAM_MEMBER = "team_member"
 _CALLER: contextvars.ContextVar[tuple[str, str]] = contextvars.ContextVar(
     "opalatex_tool_caller", default=(CALLER_MAIN, "")
 )
+#: The workspace a team member may write in (PROJECT_DESIGN 2.35); "" outside a team.
+_TEAM_WORKSPACE: contextvars.ContextVar[str] = contextvars.ContextVar("opalatex_team_workspace", default="")
 
 # Whether the main agent currently holds the command-execution tools. It always
 # does, under both policies, except in plan mode, where the mode withholds them.
@@ -167,6 +170,26 @@ def subagent_context(model: str = ""):
         _CALLER.reset(token)
 
 
+@contextlib.contextmanager
+def team_member_context(model: str = "", workspace: str = ""):
+    """The window in which a team member runs on *model*, writing only in *workspace*.
+
+    Restored by token, for the reason `subagent_context` gives: members of one
+    dispatch run concurrently, each in its own copy of the context.
+    """
+    caller = _CALLER.set((CALLER_TEAM_MEMBER, str(model or "")))
+    space = _TEAM_WORKSPACE.set(os.path.realpath(workspace) if workspace else "")
+    try:
+        yield
+    finally:
+        _TEAM_WORKSPACE.reset(space)
+        _CALLER.reset(caller)
+
+
+def in_team_member_context() -> bool:
+    return _CALLER.get()[0] == CALLER_TEAM_MEMBER
+
+
 def in_helper_context() -> bool:
     return _CALLER.get()[0] == CALLER_HELPER
 
@@ -191,7 +214,7 @@ def caller_has_terminal() -> bool:
 
     A helper always can; the main agent can in every mode but plan.
     """
-    if in_subagent_context():
+    if in_subagent_context() or in_team_member_context():
         return False
     return True if in_helper_context() else _ORCHESTRATOR_HAS_TERMINAL
 
@@ -201,7 +224,23 @@ def _refuse_helper_project_write(resolved: str) -> None:
 
     A helper returns data; the main agent makes the changes and sees each of
     their results (PROJECT_DESIGN 2.23). Its own notes go under the scratch area.
+    A team member writes only in its team's workspace (PROJECT_DESIGN 2.35).
     """
+    if in_team_member_context():
+        workspace = _TEAM_WORKSPACE.get()
+        target = os.path.realpath(resolved)
+        try:
+            inside = bool(workspace) and os.path.commonpath([workspace, target]) == workspace
+        except ValueError:
+            inside = False
+        if inside:
+            return
+        raise ValueError(
+            f"Error: team members change only the team's workspace, and '{_preview(resolved)}' is "
+            f"outside it ('{workspace or 'none'}'). Draft in the workspace copy; if a project file "
+            "needs this change, describe it in your contribution: the main agent applies the "
+            "team's result."
+        )
     if not in_helper_context():
         return
     scratch = os.path.realpath(os.path.join(get_project_path(), HELPER_SCRATCH_DIR))
@@ -840,6 +879,12 @@ def read_file(path: str) -> str:
                     "If you are trying to create it: you are a read-only subagent; put its path "
                     "and content in your report."
                 )
+            elif in_team_member_context():
+                create = (
+                    "If you are trying to create it: a team member writes only inside the team's "
+                    "workspace (and only with the draft tools); otherwise put its path and content "
+                    "in your contribution."
+                )
             elif caller_has_terminal():
                 create = "If you are trying to create it, use 'write_file' instead."
             else:
@@ -948,6 +993,12 @@ def read_file(path: str) -> str:
                     "IMPORTANT: You are a read-only subagent: you cannot run scripts or delegate. "
                     "Sample the file with read_content_pos or search_code and report what you "
                     "found, saying that the rest was not read."
+                )
+            elif in_team_member_context():
+                routing_hint = (
+                    "IMPORTANT: You are a team member: you cannot run scripts or delegate. "
+                    "Sample the file with read_content_pos or search_code and say in your "
+                    "contribution what you found and that the rest was not read."
                 )
             elif in_helper_context():
                 # A helper has no run_skill tool, so telling it to "delegate via

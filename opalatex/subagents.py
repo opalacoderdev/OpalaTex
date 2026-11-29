@@ -145,6 +145,13 @@ async def run_subagent(project, task: str, label: str, model_choice: str, agent_
             print_event("reflection", {"content": str(content), "agent": tag})
 
     agent.on_iteration = _on_iteration
+    # The live agent panel (PROJECT_DESIGN 2.35).
+    from . import agent_activity
+    activity_id = f"subagent:{agent_id}"
+    agent_activity.REGISTRY.register(
+        activity_id, agent_activity.KIND_SUBAGENT, label=label, model=model, parent_id="main",
+    )
+    agent_activity.attach(agent, activity_id)
     print_event("info", {"agent": tag, "message": f"Subagent {agent_id} started on {model}."})
 
     records = []
@@ -154,11 +161,14 @@ async def run_subagent(project, task: str, label: str, model_choice: str, agent_
         report = out.response if hasattr(out, "response") else str(out)
         records = list(getattr(out, "tool_calls", None) or [])
     except asyncio.CancelledError:
+        agent_activity.REGISTRY.finish(activity_id, agent_activity.STATUS_CANCELLED)
         print_event("info", {"agent": tag, "message": f"Subagent {agent_id} stopped."})
         raise
     except Exception as exc:  # the main agent decides what a failed subagent means
+        agent_activity.REGISTRY.finish(activity_id, agent_activity.STATUS_FAILED)
         print_event("problem", {"agent": tag, "severity": "error", "message": str(exc)})
         return f"[subagent {agent_id} failed] {exc}"
+    agent_activity.REGISTRY.finish(activity_id, agent_activity.STATUS_DONE)
 
     report, _ = _strip_serialized_tool_calls(str(report or "").strip())
     print_event("info", {"agent": tag, "message": f"Subagent {agent_id} finished."})
@@ -185,7 +195,9 @@ def build_subagent_tools(project) -> list:
             "label shown to the user. `model` is 'worker' (default: the helper model) or 'main' (your "
             "own model, for judgement-heavy work such as a review). With `background=true` the call "
             "returns an id at once: keep working, then collect the report with wait_agents before you "
-            "answer; a background subagent still running when your turn ends is stopped."
+            "answer; a background subagent still running when your turn ends is stopped. Not for a "
+            "team the user asked for (agents with roles that debate or review each other): that is "
+            "start_team."
         ),
     )
     async def run_agent(task: str, description: str = "", model: str = SUBAGENT_MODEL_WORKER,
