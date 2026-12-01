@@ -57,13 +57,19 @@ const listTabs = (tabs) => (tabs.length ? `Open tabs: ${tabs.join(', ')}.` : 'No
  *   getProjectPath()       project on screen ('' when none)
  *   caseInsensitive()      whether paths compare case-insensitively
  *   samePath(a, b)
- *   openFiles(), selectedFile()
+ *   openFiles(), selectedFile()   every pane's tabs; the focused pane's file
+ *   splitFile()            the file the other pane shows when the editor is
+ *                          split ('' otherwise; optional)
  *   opensOutside(path)     the IDE has no tab for it: the OS application opens it
  *   hasNoLines(path)       a viewer tab (PDF) with no text lines to scroll to
  *   isUnsaved(path)        the buffer differs from the disk
  *   focusTab(path, line)   what clicking the file does (line may be null)
  *   addBackgroundTab(path) a tab that does not take the focus (may be async)
  *   closeTab(path)
+ *   tabsAfterClose(path)   optional: `{ openFiles, currentFile }` the window will
+ *                          have after closing `path` (a split editor hands the
+ *                          focus over by its own rules); tabsAfterClose() below
+ *                          when absent
  *   revealInPdf(path, line) the forward search of the focused tab; resolves to
  *                          `{ ok: true, page }` or `{ ok: false, error }`
  *   setLayout(mode)        what the layout's Activity Bar button does
@@ -136,6 +142,8 @@ export function createIdeCommandRunner(deps) {
           selection: snapshot.selection || null,
           content_chars: content.length,
         };
+        const splitFile = deps.splitFile?.() || '';
+        if (splitFile) answer.split_file = splitFile;
         if (args.include_content) answer.content = content;
         return answer;
       }
@@ -179,7 +187,7 @@ export function createIdeCommandRunner(deps) {
           + 'Ask the user whether to save or discard them; never close it for them.',
         );
       }
-      const after = tabsAfterClose(tabs, tab, { currentFile, samePath });
+      const after = deps.tabsAfterClose?.(tab) || tabsAfterClose(tabs, tab, { currentFile, samePath });
       deps.closeTab(tab);
       return { ok: true, open_files: after.openFiles, current_file: after.currentFile };
     } catch (err) {

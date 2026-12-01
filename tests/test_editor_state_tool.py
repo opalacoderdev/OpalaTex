@@ -143,3 +143,32 @@ def test_explicit_empty_open_files_clears_the_list(tmp_path):
     staged = stage_editor_state(str(tmp_path), {"current_file": "", "open_files": []})
 
     assert staged["open_files"] == []
+
+
+# ─── Split editor (two panes) ─────────────────────────────────────────────────
+
+
+def test_split_file_is_staged_and_reported_beside_the_focused_file(tmp_path):
+    # With the editor split, the IDE reports the file the other pane shows, so
+    # "the PDF next to my text" can be resolved without guessing.
+    from opalatex.agent_stdin import stage_editor_state
+
+    staged = stage_editor_state(str(tmp_path), {
+        "current_file": "notes.md",
+        "open_files": ["notes.md", "paper.pdf"],
+        "split_file": "paper.pdf",
+        "editor_content": "x",
+    })
+    assert staged["split_file"] == "paper.pdf"
+
+    out = _run(tmp_path)
+    assert "Split editor" in out
+    assert "`paper.pdf`" in out
+
+
+def test_no_split_reports_no_split_line(tmp_path):
+    from opalatex.agent_stdin import stage_editor_state
+
+    staged = stage_editor_state(str(tmp_path), {"current_file": "a.tex", "open_files": ["a.tex"]})
+    assert "split_file" not in staged
+    assert "Split editor" not in _run(tmp_path)

@@ -6,7 +6,7 @@ import i18n from './i18n/index.js';
 
 // Utils
 import { getPreference, setPreference } from './utils/preferences';
-import { UI_SCALE_DEFAULT, UI_SCALE_KEY_STEP, clampUiScale, roundUiScale, viewportPointToApp, viewportPxToApp } from './utils/uiScale';
+import { UI_SCALE_DEFAULT, UI_SCALE_KEY_STEP, clampUiScale, readUiScale, roundUiScale, viewportPointToApp, viewportPxToApp } from './utils/uiScale';
 import { enterLayout, layoutAfterOpeningFile, layoutAllowsChatToggle, layoutHasChatSidebar, layoutShowsEditor } from './utils/layoutModes';
 import { compactChatLayoutFor } from './utils/chatCompact';
 import { clearAnsweredRequest, confirmRequestDialog, dialogRequestKey, normalizeInputRequest } from './utils/askQuestion';
@@ -89,6 +89,30 @@ import ConnectorsModal from './components/modals/ConnectorsModal';
 import useMonitorBridge from './hooks/useMonitorBridge';
 import useWindowCommandChannel from './hooks/useWindowCommandChannel';
 import { answerIdeCommand } from './utils/windowCommandChannel.js';
+import {
+  allOpenFiles as allEditorGroupFiles,
+  closeAllFilesInGroup,
+  closeFileEverywhere,
+  closeFileInGroup,
+  closeOtherFilesInGroup,
+  createEditorGroupsState,
+  editorModelPath,
+  findGroup as findEditorGroup,
+  focusGroup as focusEditorGroupState,
+  focusSideGroup,
+  clampSplitRatio,
+  focusedGroup,
+  groupShowingFile,
+  isSplit as isEditorSplit,
+  joinGroups,
+  mapGroupFiles,
+  otherGroup as otherEditorGroup,
+  removeGroupFiles,
+  setFocusedActiveFile,
+  setFocusedOpenFiles,
+  setGroupActiveFile,
+  setOrientation as setEditorSplitOrientation,
+} from './utils/editorGroups.js';
 import { APPROVAL_OPTIONS, createApprovalQueue, describeArguments } from './utils/externalApprovals.js';
 import AssetStoreModal from './components/modals/AssetStoreModal';
 import CloudSyncModal from './components/modals/CloudSyncModal';
@@ -349,7 +373,36 @@ export default function App() {
     }, []);
   };
   const [files, setFiles] = useState([]);
-  const [selectedFile, setSelectedFile] = useState(null);
+  // The split editor (utils/editorGroups.js): one or two groups of tabs, one of
+  // them focused. `selectedFile` and `openFiles` below are the focused group's,
+  // so every single-file path (save, compile, the inline prompt, the agent's
+  // editor state) keeps acting on the document the user is working in. The
+  // state is mirrored in a ref, written synchronously like fileContentRef, so
+  // several group operations in one handler each see the previous one's result.
+  const [editorLayout, setEditorLayoutState] = useState(createEditorGroupsState);
+  const editorLayoutRef = useRef(editorLayout);
+  const commitEditorLayout = useCallback((valueOrUpdater) => {
+    const next = typeof valueOrUpdater === 'function' ? valueOrUpdater(editorLayoutRef.current) : valueOrUpdater;
+    if (next === editorLayoutRef.current) return;
+    editorLayoutRef.current = next;
+    setEditorLayoutState(next);
+  }, []);
+  // A project switch or checkpoint restore: no tabs and no split. The
+  // orientation is the user's preference and survives.
+  const resetEditorLayout = useCallback(() => {
+    commitEditorLayout(state => ({ ...createEditorGroupsState(), orientation: state.orientation }));
+  }, [commitEditorLayout]);
+  const focusedEditorGroup = focusedGroup(editorLayout);
+  const selectedFile = focusedEditorGroup.activeFile;
+  const openFiles = focusedEditorGroup.openFiles;
+  const setSelectedFile = useCallback(
+    (valueOrUpdater) => commitEditorLayout(state => setFocusedActiveFile(state, valueOrUpdater)),
+    [commitEditorLayout],
+  );
+  const setOpenFiles = useCallback(
+    (valueOrUpdater) => commitEditorLayout(state => setFocusedOpenFiles(state, valueOrUpdater)),
+    [commitEditorLayout],
+  );
   // Word/character statistics reported by the editor panel (mode-aware:
   // LaTeX, Markdown or plain text), rendered in the status bar.
   const [editorTextStats, setEditorTextStats] = useState(null);
@@ -368,7 +421,6 @@ export default function App() {
     fileContentRef.current = next;
     setFileContentState(next);
   }, []);
-  const [openFiles, setOpenFiles] = useState([]);
   const [fileContents, setFileContents] = useState({});
 
   // Baseline of the diff view (the file at git HEAD), not of the unsaved
@@ -916,8 +968,11 @@ export default function App() {
   // Recomputed on every render rather than memoized: the disk baseline is a
   // ref, and each write to it comes with a buffer state update (fileContent /
   // fileContents), which is what brings the render.
+  // Every tab of every pane: the unsaved markers, the project-switch prompt and
+  // the agent's view of the window are about all of them, not the focused pane.
+  const editorOpenFiles = allEditorGroupFiles(editorLayout, sameFilePath);
   const unsavedFiles = new Set(unsavedFilePaths({
-    openFiles,
+    openFiles: editorOpenFiles,
     fileContents,
     activeFile: selectedFile,
     activeContent: fileContent,
@@ -936,13 +991,88 @@ export default function App() {
   const importFileInputRef = useRef(null);
   const importTargetPathRef = useRef('');
 
+  // The Monaco model of each pane is scoped by its group (EditorPanel's
+  // `modelScope`), so the same file open in both panes has two models and
+  // neither pane's unmount can dispose the other's. A model is read only when
+  // it is the focused file's: between a tab or focus change and the render
+  // that follows it, editorRef still holds the previous file, and reading it
+  // then would file one document's text under another's name.
+  const paneEditorsRef = useRef({});
+  const editorModelShowsFile = (model, groupId, filePath) => {
+    const monaco = monacoRef.current;
+    if (!model || !monaco?.Uri || !filePath) return false;
+    if (model.isDisposed?.()) return false;
+    const uri = model.uri?.toString?.();
+    const scoped = editorModelPath(groupId, filePath);
+    return uri === monaco.Uri.parse(scoped).toString()
+      || uri === monaco.Uri.parse(`modified-${scoped}`).toString();
+  };
+
   function getCurrentTextFileContent() {
-    if (selectedFile && !isBinaryEditorFile(selectedFile)) {
-      const editorValue = editorRef.current?.getModel?.()?.getValue?.();
-      if (typeof editorValue === 'string') return editorValue;
+    const layout = editorLayoutRef.current;
+    const focused = focusedGroup(layout);
+    const filePath = focused.activeFile;
+    if (filePath && !isBinaryEditorFile(filePath)) {
+      const model = editorRef.current?.getModel?.();
+      if (editorModelShowsFile(model, focused.id, filePath)) {
+        const editorValue = model.getValue();
+        if (typeof editorValue === 'string') return editorValue;
+      }
     }
     return fileContentRef.current;
   }
+
+  // Writes the focused tab's live text into the buffer cache (state and ref,
+  // synchronously) before the focus leaves it, and returns a reader of any
+  // file's text as the cache then holds it.
+  function flushFocusedBuffer() {
+    const filePath = focusedGroup(editorLayoutRef.current).activeFile;
+    if (filePath && !isBinaryEditorFile(filePath)) {
+      const text = getCurrentTextFileContent();
+      fileContentRef.current = text;
+      fileContentsRef.current = { ...fileContentsRef.current, [filePath]: text };
+      setFileContents(prev => (prev[filePath] === text ? prev : { ...prev, [filePath]: text }));
+    }
+    const cache = fileContentsRef.current;
+    return (path) => {
+      if (!path || isBinaryEditorFile(path)) return '';
+      const key = Object.keys(cache).find(k => sameFilePath(k, path));
+      return key === undefined ? '' : cache[key];
+    };
+  }
+
+  // Applies a group operation and keeps the single-file state in step with it:
+  // when the focused tab ends up being another file or another pane, the
+  // buffer becomes that file's and editorRef that pane's editor.
+  function changeEditorLayout(change) {
+    const before = editorLayoutRef.current;
+    const textOf = flushFocusedBuffer();
+    const next = change(before);
+    if (next === before) return before;
+    commitEditorLayout(next);
+    const was = focusedGroup(before);
+    const now = focusedGroup(next);
+    if (now.id !== was.id) editorRef.current = paneEditorsRef.current[now.id] || null;
+    if (now.id !== was.id || now.activeFile !== was.activeFile) {
+      const text = textOf(now.activeFile);
+      setFileContent(text);
+      // The same file in both panes: the pane taking the focus may be up to
+      // one commit (250 ms of typing) behind the pane that had it.
+      const editor = paneEditorsRef.current[now.id];
+      const model = editor?.getModel?.();
+      if (now.activeFile && editorModelShowsFile(model, now.id, now.activeFile) && model.getValue() !== text) {
+        const viewState = editor.saveViewState?.();
+        model.pushEditOperations([], [{ range: model.getFullModelRange(), text }], () => null);
+        if (viewState) editor.restoreViewState?.(viewState);
+      }
+    }
+    return next;
+  }
+
+  const focusEditorPane = (groupId) => {
+    if (focusedGroup(editorLayoutRef.current).id === groupId) return;
+    changeEditorLayout(state => focusEditorGroupState(state, groupId));
+  };
 
   async function refreshSelectedFileFromDiskIfUnmodified() {
     if (!activeProject?.project_path || !selectedFile) return;
@@ -1212,8 +1342,7 @@ export default function App() {
             setIsLoadingChat(false);
           });
 
-        setOpenFiles([]);
-        setSelectedFile(null);
+        resetEditorLayout();
         setFileContent('');
         setFileContents({});
         setOriginalFileContents({});
@@ -1224,9 +1353,8 @@ export default function App() {
       }
     } else {
       setFiles([]);
-      setSelectedFile(null);
+      resetEditorLayout();
       setFileContent('');
-      setOpenFiles([]);
       setFileContents({});
       setOriginalFileContents({});
       setProblems([]);
@@ -1536,10 +1664,10 @@ export default function App() {
 
   // Un-maximize editor if all files are closed
   useEffect(() => {
-    if (openFiles.length === 0 && isEditorMaximized) {
+    if (editorOpenFiles.length === 0 && isEditorMaximized) {
       setIsEditorMaximized(false);
     }
-  }, [openFiles, isEditorMaximized]);
+  }, [editorOpenFiles.length, isEditorMaximized]);
 
   useEffect(() => {
     setOpenFiles(prev => {
@@ -2215,7 +2343,7 @@ export default function App() {
     }
 
     const dirtyFiles = unsavedFilePaths({
-      openFiles,
+      openFiles: editorOpenFiles,
       fileContents: currentContents,
       diskContents: diskFileContentsRef.current,
       isBinary: isBinaryEditorFile,
@@ -2349,9 +2477,7 @@ export default function App() {
             setOriginalFileContents(prev => ({ ...prev, [filePath]: data.content }));
           } else {
             delete diskFileContentsRef.current[filePath];
-            setOpenFiles(prev => prev.filter(f => !sameFilePath(f, filePath)));
-            setSelectedFile(null);
-            setFileContent('');
+            closeFileInAllPanes(filePath);
             setOriginalFileContents(prev => {
               const next = { ...prev };
               delete next[filePath];
@@ -2370,8 +2496,7 @@ export default function App() {
 
   const handleCheckpointRestored = async (commit) => {
     diskFileContentsRef.current = {};
-    setOpenFiles([]);
-    setSelectedFile(null);
+    resetEditorLayout();
     setSelectedNodes(new Set());
     setFileContent('');
     setFileContents({});
@@ -2486,11 +2611,10 @@ export default function App() {
     setIsBottomMaximized(false);
     // Opening the file is what acknowledges the agent's change to it.
     setAgentChangedFiles(prev => withoutAgentChangedFile(prev, filePath));
-    if (selectedFile) {
-      const currentContent = getCurrentTextFileContent();
-      setFileContents(prev => ({ ...prev, [selectedFile]: currentContent }));
-      fileContentRef.current = currentContent;
-    }
+    // Read through refs, not this render's state: a pane click may have moved
+    // the focus to another pane earlier in the same handler.
+    flushFocusedBuffer();
+    const cachedContents = fileContentsRef.current;
     if (isUnsupportedSystemFile(filePath)) {
       if (await handleOpenInSystem(filePath)) {
         addLog('info', t('app.openedInSystemApp', { path: filePath }));
@@ -2509,7 +2633,7 @@ export default function App() {
       revealEditorLayout();
       return;
     }
-    const cachedFilePath = Object.keys(fileContents).find(path => sameFilePath(path, filePath)) || filePath;
+    const cachedFilePath = Object.keys(cachedContents).find(path => sameFilePath(path, filePath)) || filePath;
     setOpenFiles(prev => {
       const deduped = dedupeOpenFileList(prev, filePath);
       return deduped.some(openFile => sameFilePath(openFile, filePath))
@@ -2525,8 +2649,8 @@ export default function App() {
         prev[cachedFilePath] === undefined ? prev : { ...prev, [filePath]: prev[cachedFilePath] }
       ));
     }
-    if (fileContents[cachedFilePath] !== undefined) {
-      setFileContent(fileContents[cachedFilePath]);
+    if (cachedContents[cachedFilePath] !== undefined) {
+      setFileContent(cachedContents[cachedFilePath]);
       setSelectedFile(filePath);
       revealEditorLayout(); // Put the editor on screen if the layout hides it
       if (jumpLine !== null) {
@@ -2534,11 +2658,22 @@ export default function App() {
       }
       return;
     }
+    const targetGroupId = focusedGroup(editorLayoutRef.current).id;
     try {
       const res = await fetch(`/api/file/read?projectPath=${encodeURIComponent(activeProject.project_path)}&filePath=${encodeURIComponent(filePath)}`);
       if (res.ok) {
         const data = await res.json();
         diskFileContentsRef.current[filePath] = data.content;
+        if (!isFocusedPane(targetGroupId)) {
+          // The user moved to the other pane while the file was being read:
+          // it still opens in the pane it was asked for, without taking the
+          // focus (or the buffer) of the pane the user is in now.
+          setFileContents(prev => ({ ...prev, [filePath]: data.content }));
+          setOriginalFileContents(prev => ({ ...prev, [filePath]: data.content }));
+          commitEditorLayout(state => setGroupActiveFile(state, targetGroupId, filePath, sameFilePath));
+          loadHeadBaseline(filePath);
+          return;
+        }
         setFileContent(data.content);
         setFileContents(prev => ({ ...prev, [filePath]: data.content }));
         setOriginalFileContents(prev => ({ ...prev, [filePath]: data.content }));
@@ -2721,25 +2856,25 @@ export default function App() {
     agentFileSyncRef.current = createAgentFileSync(deps).reconcile;
   }
 
-  const handleCloseTab = (filePath, e) => {
+  // Closing a tab acts on the pane it is in (the focused one unless told
+  // otherwise). A closed active tab hands over to the pane's last tab, and the
+  // last tab of a split pane takes the pane with it.
+  const handleCloseTab = (filePath, e, groupId = focusedGroup(editorLayoutRef.current).id) => {
     if (e) { e.stopPropagation(); e.preventDefault(); }
-    if (sameFilePath(selectedFile, filePath)) {
-      const currentContent = getCurrentTextFileContent();
-      fileContentRef.current = currentContent;
-      setFileContents(prev => ({ ...prev, [filePath]: currentContent }));
-    }
-    setOpenFiles(prev => {
-      const remaining = prev.filter(f => !sameFilePath(f, filePath));
-      if (sameFilePath(selectedFile, filePath)) {
-        if (remaining.length > 0) {
-          const next = remaining[remaining.length - 1];
-          setSelectedFile(next);
-          setFileContent(isBinaryEditorFile(next) ? '' : (fileContents[next] || ''));
-        }
-        else { setSelectedFile(null); setFileContent(''); }
-      }
-      return remaining;
-    });
+    changeEditorLayout(state => closeFileInGroup(state, groupId, filePath, sameFilePath));
+  };
+
+  // close_file and files that went away: the tab is closed in every pane.
+  const closeFileInAllPanes = (filePath) => {
+    changeEditorLayout(state => closeFileEverywhere(state, filePath, sameFilePath));
+  };
+
+  // An agent showing the user a file: in the pane that already has it (the
+  // focused one first), else in the focused pane, as a click there would.
+  const revealFileInEditor = async (filePath, line) => {
+    const holder = groupShowingFile(editorLayoutRef.current, filePath, sameFilePath);
+    if (holder) focusEditorPane(holder.id);
+    await handleFileSelect(filePath, line, { focusEditor: false });
   };
 
   // A tab an agent opens without focusing it. Its content is read now, as
@@ -2790,8 +2925,12 @@ export default function App() {
     getProjectPath: () => documentContextRef.current?.projectPath || '',
     caseInsensitive: () => isCaseInsensitiveProjectPath,
     samePath: sameFilePath,
-    openFiles: () => openFiles,
-    selectedFile: () => selectedFile,
+    // Every pane's tabs: the agent sees the whole editor, and close_file closes
+    // a file wherever it is open.
+    openFiles: () => allEditorGroupFiles(editorLayoutRef.current, sameFilePath),
+    selectedFile: () => focusedGroup(editorLayoutRef.current).activeFile,
+    // The file the other pane shows when the editor is split ('' otherwise).
+    splitFile: () => otherEditorGroup(editorLayoutRef.current)?.activeFile || '',
     opensOutside: isUnsupportedSystemFile,
     hasNoLines: isBinaryEditorFile,
     isUnsaved: (filePath) => {
@@ -2805,9 +2944,13 @@ export default function App() {
         isBinary: isBinaryEditorFile,
       }).length > 0;
     },
-    focusTab: (filePath, line) => handleFileSelect(filePath, line, { focusEditor: false }),
+    focusTab: (filePath, line) => revealFileInEditor(filePath, line),
     addBackgroundTab: openBackgroundTab,
-    closeTab: (filePath) => handleCloseTab(filePath),
+    closeTab: (filePath) => closeFileInAllPanes(filePath),
+    tabsAfterClose: (filePath) => {
+      const next = closeFileEverywhere(editorLayoutRef.current, filePath, sameFilePath);
+      return { openFiles: allEditorGroupFiles(next, sameFilePath), currentFile: focusedGroup(next).activeFile || '' };
+    },
     revealInPdf: requestPdfReveal,
     setLayout: (mode) => enterLayout(mode, {
       hasOpenDocument: !!selectedFile,
@@ -2944,29 +3087,135 @@ export default function App() {
     onError: (err) => addLog('error', t('app.externalIdeCommandMalformed', 'Malformed command on the external agent stream: {{error}}', { error: err.message })),
   });
 
-  // Keeps only `filePath` open. When it is not the active tab we go through
-  // handleFileSelect first, so its content is loaded/persisted exactly like a
-  // regular tab switch before the other tabs disappear.
-  const handleCloseOtherTabs = async (filePath) => {
-    if (!sameFilePath(selectedFile, filePath)) {
+  // Keeps only `filePath` open in its pane. When it is not the active tab we
+  // go through handleFileSelect first, so its content is loaded/persisted
+  // exactly like a regular tab switch before the other tabs disappear.
+  const handleCloseOtherTabs = async (filePath, groupId = focusedGroup(editorLayoutRef.current).id) => {
+    focusEditorPane(groupId);
+    if (!sameFilePath(selectedFileOf(groupId), filePath)) {
       await handleFileSelect(filePath);
-    } else {
-      const currentContent = getCurrentTextFileContent();
-      fileContentRef.current = currentContent;
-      setFileContents(prev => ({ ...prev, [filePath]: currentContent }));
     }
-    setOpenFiles(prev => prev.filter(f => sameFilePath(f, filePath)));
+    changeEditorLayout(state => closeOtherFilesInGroup(state, groupId, filePath, sameFilePath));
   };
 
-  const handleCloseAllTabs = () => {
-    if (selectedFile) {
-      const currentContent = getCurrentTextFileContent();
-      fileContentRef.current = currentContent;
-      setFileContents(prev => ({ ...prev, [selectedFile]: currentContent }));
+  const handleCloseAllTabs = (groupId = focusedGroup(editorLayoutRef.current).id) => {
+    changeEditorLayout(state => closeAllFilesInGroup(state, groupId));
+  };
+
+  const selectedFileOf = (groupId) => findEditorGroup(editorLayoutRef.current, groupId)?.activeFile || null;
+
+  // ── Split editor ──────────────────────────────────────────────────────────
+  // Opens `filePath` in the other pane, creating it when the editor is not
+  // split yet, and focuses it: the file opens exactly as a click would open it
+  // there (cache, disk read, PDF viewer, jump to a line).
+  const openFileToSide = async (filePath, jumpLine = null) => {
+    if (!filePath || isUnsupportedSystemFile(filePath)) {
+      if (filePath) await handleFileSelect(filePath);
+      return;
     }
-    setOpenFiles([]);
-    setSelectedFile(null);
-    setFileContent('');
+    // A new split starts even; dragging the divider of an earlier one is not
+    // a preference for the next.
+    if (!isEditorSplit(editorLayoutRef.current)) setEditorSplitRatio(0.5);
+    changeEditorLayout(focusSideGroup);
+    await handleFileSelect(filePath, jumpLine);
+  };
+
+  // Moves a tab from its pane to the other one (creating it when needed).
+  const moveFileToOtherPane = async (filePath, groupId = focusedGroup(editorLayoutRef.current).id) => {
+    const from = findEditorGroup(editorLayoutRef.current, groupId);
+    if (!from) return;
+    // The last tab of an unsplit editor has nowhere to move from.
+    if (!isEditorSplit(editorLayoutRef.current) && from.openFiles.length < 2) return;
+    focusEditorPane(groupId);
+    if (!isEditorSplit(editorLayoutRef.current)) setEditorSplitRatio(0.5);
+    changeEditorLayout(focusSideGroup);
+    const target = focusedGroup(editorLayoutRef.current).id;
+    await handleFileSelect(filePath);
+    if (findEditorGroup(editorLayoutRef.current, groupId)) {
+      changeEditorLayout(state => closeFileInGroup(state, groupId, filePath, sameFilePath));
+    }
+    focusEditorPane(target);
+  };
+
+  // Splits the editor with the pane's current file on both sides.
+  const splitEditor = (groupId = focusedGroup(editorLayoutRef.current).id) => {
+    const filePath = selectedFileOf(groupId);
+    if (!filePath) return;
+    focusEditorPane(groupId);
+    openFileToSide(filePath);
+  };
+
+  const joinEditorPanes = () => {
+    changeEditorLayout(state => joinGroups(state, sameFilePath));
+  };
+
+  // Share of the editor area the first pane takes. Not persisted, like the
+  // split itself.
+  const [editorSplitRatio, setEditorSplitRatio] = useState(0.5);
+  const [isResizingEditorSplit, setIsResizingEditorSplit] = useState(false);
+  const editorGroupsRef = useRef(null);
+
+  // Dragging the bar between the panes. The pointer travel is in viewport
+  // pixels and the container's size in CSS pixels inside the zoomed app, so
+  // the travel is converted first (see useResizing). `is-resizing` keeps the
+  // panes from taking the pointer mid-drag: a PDF canvas or a sandboxed HTML
+  // preview iframe would otherwise swallow the mousemove events.
+  const startEditorSplitResize = (event) => {
+    event.preventDefault();
+    const container = editorGroupsRef.current;
+    if (!container) return;
+    const vertical = editorLayoutRef.current.orientation === 'vertical';
+    const size = vertical ? container.offsetHeight : container.offsetWidth;
+    if (!size) return;
+    const scale = readUiScale();
+    const start = vertical ? event.clientY : event.clientX;
+    const startRatio = editorSplitRatio;
+    setIsResizingEditorSplit(true);
+    const handleMove = (moveEvent) => {
+      const travel = viewportPxToApp((vertical ? moveEvent.clientY : moveEvent.clientX) - start, scale);
+      setEditorSplitRatio(clampSplitRatio(startRatio + travel / size));
+    };
+    const handleUp = () => {
+      document.removeEventListener('mousemove', handleMove);
+      document.removeEventListener('mouseup', handleUp);
+      setIsResizingEditorSplit(false);
+    };
+    document.addEventListener('mousemove', handleMove);
+    document.addEventListener('mouseup', handleUp);
+  };
+
+  // The `setFileContent` each pane's editor commits through. The focused
+  // pane's is the live buffer's; the other pane's writes its file's cached
+  // buffer. Decided when the commit happens, not when the pane rendered: a
+  // commit scheduled while a pane was focused may land after it lost the focus.
+  // One function per pane, kept stable so the editor's callbacks are too.
+  const paneContentSettersRef = useRef({});
+  const paneContentSetter = (groupId) => {
+    if (!paneContentSettersRef.current[groupId]) {
+      paneContentSettersRef.current[groupId] = (value) => {
+        const layout = editorLayoutRef.current;
+        const group = findEditorGroup(layout, groupId);
+        if (!group) return;
+        if (focusedGroup(layout).id === groupId) {
+          setFileContent(value);
+          return;
+        }
+        const filePath = group.activeFile;
+        if (!filePath || isBinaryEditorFile(filePath)) return;
+        setFileContents(prev => {
+          const next = typeof value === 'function' ? value(prev[filePath] ?? '') : value;
+          return prev[filePath] === next ? prev : { ...prev, [filePath]: next };
+        });
+      };
+    }
+    return paneContentSettersRef.current[groupId];
+  };
+
+  const toggleEditorSplitOrientation = () => {
+    commitEditorLayout(state => setEditorSplitOrientation(
+      state,
+      state.orientation === 'horizontal' ? 'vertical' : 'horizontal',
+    ));
   };
 
   // New files and new directories are created in place: a provisional row
@@ -3096,7 +3345,7 @@ export default function App() {
       if (res.ok) {
         addLog('info', t('app.itemRenamed', { itemType: t(node.isDirectory ? 'app.itemTypeDirectory' : 'app.itemTypeFile'), oldPath: node.path, newPath }));
         if (!node.isDirectory) {
-          setOpenFiles(prev => dedupeOpenFileList(prev.map(f => sameFilePath(f, node.path) ? newPath : f), newPath));
+          commitEditorLayout(state => mapGroupFiles(state, f => (sameFilePath(f, node.path) ? newPath : f), sameFilePath));
           setFileContents(prev => {
             const n = { ...prev };
             const oldKey = Object.keys(n).find(k => sameFilePath(k, node.path));
@@ -3109,12 +3358,10 @@ export default function App() {
             if (oldKey !== undefined) { n[newPath] = n[oldKey]; delete n[oldKey]; }
             return n;
           });
-          if (sameFilePath(selectedFile, node.path)) setSelectedFile(newPath);
         } else {
-          setOpenFiles(prev => dedupeOpenFileList(prev.map(f => replaceFilePathPrefix(f, node.path, newPath)), newPath));
+          commitEditorLayout(state => mapGroupFiles(state, f => replaceFilePathPrefix(f, node.path, newPath), sameFilePath));
           setFileContents(prev => { const n = {}; for (const [k, v] of Object.entries(prev)) n[replaceFilePathPrefix(k, node.path, newPath)] = v; return n; });
           setOriginalFileContents(prev => { const n = {}; for (const [k, v] of Object.entries(prev)) n[replaceFilePathPrefix(k, node.path, newPath)] = v; return n; });
-          if (isFileInsidePath(selectedFile, node.path)) setSelectedFile(prev => replaceFilePathPrefix(prev, node.path, newPath));
         }
         moveDiskContents(node.path, newPath);
         setAgentChangedFiles(prev => renameAgentChangedFiles(prev, node.path, newPath));
@@ -3195,15 +3442,11 @@ export default function App() {
             const res = await fetch('/api/file/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projectPath: activeProject.project_path, filePath: pathToDelete }) });
             if (res.ok) {
               successCount++;
-              setOpenFiles(prev => prev.filter(f => !isFileInsidePath(f, pathToDelete)));
+              changeEditorLayout(state => removeGroupFiles(state, f => isFileInsidePath(f, pathToDelete)));
               setFileContents(prev => { const n = {}; for (const [k, v] of Object.entries(prev)) if (!isFileInsidePath(k, pathToDelete)) n[k] = v; return n; });
               setOriginalFileContents(prev => { const n = {}; for (const [k, v] of Object.entries(prev)) if (!isFileInsidePath(k, pathToDelete)) n[k] = v; return n; });
               dropDiskContents(pathToDelete);
               setAgentChangedFiles(prev => removeAgentChangedFiles(prev, pathToDelete));
-              if (isFileInsidePath(selectedFile, pathToDelete)) {
-                // If it's the current file, we can't reliably pick the 'last' open file easily in a loop, so we just clear it.
-                setSelectedFile(null); setFileContent('');
-              }
             } else {
               const e = await res.json(); addLog('error', t('app.deletePathFailed', { path: pathToDelete, error: e.error }));
             }
@@ -3232,12 +3475,11 @@ export default function App() {
         const res = await fetch('/api/file/rename', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projectPath: activeProject.project_path, oldPath, newPath }) });
         if (res.ok) {
           successCount++;
-          setOpenFiles(prev => dedupeOpenFileList(prev.map(f => isFileInsidePath(f, oldPath) ? replaceFilePathPrefix(f, oldPath, newPath) : f), newPath));
+          commitEditorLayout(state => mapGroupFiles(state, f => (isFileInsidePath(f, oldPath) ? replaceFilePathPrefix(f, oldPath, newPath) : f), sameFilePath));
           setFileContents(prev => { const n = {}; for (const [k, v] of Object.entries(prev)) n[isFileInsidePath(k, oldPath) ? replaceFilePathPrefix(k, oldPath, newPath) : k] = v; return n; });
           setOriginalFileContents(prev => { const n = {}; for (const [k, v] of Object.entries(prev)) n[isFileInsidePath(k, oldPath) ? replaceFilePathPrefix(k, oldPath, newPath) : k] = v; return n; });
           moveDiskContents(oldPath, newPath);
           setAgentChangedFiles(prev => renameAgentChangedFiles(prev, oldPath, newPath));
-          if (isFileInsidePath(selectedFile, oldPath)) setSelectedFile(prev => replaceFilePathPrefix(prev, oldPath, newPath));
         } else {
           const e = await res.json();
           addLog('error', t('app.movePathFailed', { path: oldPath, error: e.error }));
@@ -4451,7 +4693,8 @@ export default function App() {
           worker_model_params: activeProject.worker_model_params,
           max_heartbeats: options.maxHeartbeats !== undefined ? options.maxHeartbeats : resolveEffectiveMaxHeartbeats(),
           current_file: selectedFile || '',
-          open_files: openFiles,
+          open_files: editorOpenFiles,
+          split_file: otherEditorGroup(editorLayout)?.activeFile || '',
           editor_content: fileContent || '', selected_text: selectedText || '',
           lang: i18n.language || 'en',
           chat_id: targetChatId,
@@ -4931,11 +5174,18 @@ export default function App() {
   };
 
   // ── Editor mount ──────────────────────────────────────────────────────────
-  const handleEditorDidMount = (editor, monaco) => {
-    editorRef.current = editor;
+  // Each pane's Monaco reports here. The focused pane's editor is `editorRef`;
+  // the other pane's is kept for when it takes the focus. Only the focused
+  // pane writes the live buffer ref: the other one shows a different file, or
+  // the same file mirrored from this buffer.
+  const isFocusedPane = (groupId) => focusedGroup(editorLayoutRef.current).id === groupId;
+  const handlePaneEditorDidMount = (groupId, editor, monaco) => {
+    paneEditorsRef.current[groupId] = editor;
+    if (isFocusedPane(groupId)) editorRef.current = editor;
     if (monaco) monacoRef.current = monaco;
 
     editor.onDidChangeModelContent(() => {
+      if (!isFocusedPane(groupId)) return;
       lastEditorInputAtRef.current = Date.now();
       fileContentRef.current = editor.getValue();
     });
@@ -5054,7 +5304,8 @@ export default function App() {
           prompt: fullPrompt,
           inline_response_contract: mode === 'createIllustration' ? undefined : 'replacement_only',
           current_file: selectedFile || '',
-          open_files: openFiles,
+          open_files: editorOpenFiles,
+          split_file: otherEditorGroup(editorLayout)?.activeFile || '',
           editor_content: currentEditorContent,
           selected_text: selectedText || '',
           lang: i18n.language || 'en',
@@ -5455,7 +5706,7 @@ export default function App() {
     try {
       const res = await fetch('/api/opalatex/run', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ command: 'run', agent: 'chat_orchestrator', prompt: userText, project_name: activeProject.name, project_path: activeProject.project_path, max_heartbeats: resolveEffectiveMaxHeartbeats(), current_file: selectedFile || '', open_files: openFiles, editor_content: fileContent || '', selected_text: selectedText || '', lang: i18n.language || 'en', chat_id: activeChatId, model_params: ephemeralParams }),
+        body: JSON.stringify({ command: 'run', agent: 'chat_orchestrator', prompt: userText, project_name: activeProject.name, project_path: activeProject.project_path, max_heartbeats: resolveEffectiveMaxHeartbeats(), current_file: selectedFile || '', open_files: editorOpenFiles, split_file: otherEditorGroup(editorLayout)?.activeFile || '', editor_content: fileContent || '', selected_text: selectedText || '', lang: i18n.language || 'en', chat_id: activeChatId, model_params: ephemeralParams }),
       });
       const runConflict = await readRunConflict(res);
       if (runConflict) {
@@ -5689,11 +5940,63 @@ export default function App() {
           )}
 
           {!isBottomMaximized && isEditorLayout && (
+            // The split editor (utils/editorGroups.js). The wrapper is always
+            // rendered, split or not, and each pane is keyed by its group, so
+            // opening, closing or turning the split never remounts a pane that
+            // stays: its Monaco, PDF position and preview survive.
+            <div
+              ref={editorGroupsRef}
+              className={`vscode-editor-panel vscode-editor-groups is-${editorLayout.orientation}${isEditorSplit(editorLayout) ? ' is-split' : ''}${isResizingEditorSplit ? ' is-resizing' : ''}`}
+              style={{ flexDirection: editorLayout.orientation === 'vertical' ? 'column' : 'row' }}
+            >
+            {editorLayout.groups.map((group, groupIndex) => {
+              const isPaneFocused = group.id === focusedEditorGroup.id;
+              const split = isEditorSplit(editorLayout);
+              const other = split ? editorLayout.groups.find(g => g.id !== group.id) : null;
+              const paneFile = group.activeFile;
+              const paneContent = isPaneFocused || sameFilePath(paneFile, selectedFile)
+                ? fileContent
+                : (paneFile ? (fileContents[Object.keys(fileContents).find(k => sameFilePath(k, paneFile)) ?? paneFile] ?? '') : '');
+              const paneFlex = !split ? 1 : (groupIndex === 0 ? editorSplitRatio : 1 - editorSplitRatio);
+              return (
+              <React.Fragment key={group.id}>
+              {groupIndex > 0 && (
+                <div
+                  className="vscode-editor-group-gutter"
+                  role="separator"
+                  aria-orientation={editorLayout.orientation === 'vertical' ? 'horizontal' : 'vertical'}
+                  onMouseDown={startEditorSplitResize}
+                  onDoubleClick={() => setEditorSplitRatio(0.5)}
+                />
+              )}
+              <div
+                className={`vscode-editor-group${split && isPaneFocused ? ' is-focused' : ''}`}
+                style={{ flex: `${paneFlex} 1 0` }}
+                onPointerDownCapture={() => focusEditorPane(group.id)}
+                onFocusCapture={() => focusEditorPane(group.id)}
+              >
             <EditorPanel
               chatModel={activeChatModels.model}
-              selectedFile={selectedFile}
-              openFiles={openFiles}
-              fileContent={fileContent}
+              selectedFile={paneFile}
+              openFiles={group.openFiles}
+              fileContent={paneContent}
+              modelScope={group.id}
+              isFocusedPane={isPaneFocused}
+              splitControls={{
+                isSplit: split,
+                orientation: editorLayout.orientation,
+                otherPaneFile: other?.activeFile || null,
+                onSplit: () => splitEditor(group.id),
+                onJoin: joinEditorPanes,
+                onToggleOrientation: toggleEditorSplitOrientation,
+                onOpenToSide: (filePath) => { focusEditorPane(group.id); openFileToSide(filePath); },
+                onMoveToOtherPane: (filePath) => moveFileToOtherPane(filePath, group.id),
+              }}
+              // A source opened from a PDF (inverse search, "open source")
+              // goes to the other pane when there is one, so the PDF stays.
+              onOpenFromViewer={split
+                ? (filePath, line) => { focusEditorPane(group.id); openFileToSide(filePath, line); }
+                : null}
               originalFileContents={originalFileContents}
               unsavedFiles={unsavedFiles}
               agentChangedFiles={agentChangedFiles}
@@ -5706,18 +6009,23 @@ export default function App() {
               editorWordWrap={editorWordWrap}
               editorMinimap={editorMinimap}
               openTexInPdfView={openTexInPdfView}
-              handleFileSelect={handleFileSelect}
-              handleCloseTab={handleCloseTab}
-              handleCloseOtherTabs={handleCloseOtherTabs}
-              handleCloseAllTabs={handleCloseAllTabs}
+              handleFileSelect={(filePath, line, options) => {
+                focusEditorPane(group.id);
+                return handleFileSelect(filePath, line, options);
+              }}
+              handleCloseTab={(filePath, e) => handleCloseTab(filePath, e, group.id)}
+              handleCloseOtherTabs={(filePath) => handleCloseOtherTabs(filePath, group.id)}
+              handleCloseAllTabs={() => handleCloseAllTabs(group.id)}
               saveFile={saveFile}
-              handleEditorDidMount={handleEditorDidMount}
-              setFileContent={setFileContent}
-              jumpToLine={jumpToLine}
+              handleEditorDidMount={(editor, monaco) => handlePaneEditorDidMount(group.id, editor, monaco)}
+              setFileContent={paneContentSetter(group.id)}
+              // Requests aimed at "the open file" go to the focused pane only:
+              // with the same file in both panes, both would act on them.
+              jumpToLine={isPaneFocused ? jumpToLine : null}
               setJumpToLine={setJumpToLine}
               isMaximized={isEditorMaximized}
               onToggleMaximize={() => setIsEditorMaximized(!isEditorMaximized)}
-              inlinePrompt={inlinePrompt}
+              inlinePrompt={isPaneFocused ? inlinePrompt : null}
               setInlinePrompt={setInlinePrompt}
               onInlineSubmit={handleInlineSubmit}
               isInlineRunning={isInlineRunning}
@@ -5743,7 +6051,7 @@ export default function App() {
                 }
               }}
               activeProject={activeProject}
-              triggerCompileRequest={triggerCompileRequest}
+              triggerCompileRequest={isPaneFocused ? triggerCompileRequest : null}
               onCompileRequestHandled={(requestId) => {
                 setTriggerCompileRequest(prev => (
                   prev?.id === requestId ? null : prev
@@ -5753,15 +6061,20 @@ export default function App() {
               onLatexCompileSuccess={handleLatexCompileSuccess}
               onExternalFileUpdated={handleExternalFileUpdated}
               agentCompile={agentCompile}
-              pdfRevealRequest={pdfRevealRequest}
+              pdfRevealRequest={isPaneFocused ? pdfRevealRequest : null}
               onFixLatexProblem={handleFixLatexProblem}
               onAskAboutPdf={handleAskAboutPdf}
               onAskAboutMarkdown={handleAskAboutMarkdown}
               speechSettingsSignal={speechSettingsSignal}
               isAgentRunning={isAgentRunning}
-              onTextStatsChange={setEditorTextStats}
+              onTextStatsChange={isPaneFocused ? setEditorTextStats : undefined}
               openPreviewByDefault={isStudioLayout || isDocumentLayout}
             />
+              </div>
+              </React.Fragment>
+              );
+            })}
+            </div>
           )}
 
           {/* Studio drag handles. They are grid items like the panels, so they
@@ -6197,6 +6510,7 @@ export default function App() {
         handleCopyNode={handleCopyNode}
         handlePasteNode={handlePasteNode}
         handleOpenInSystem={handleOpenInSystem}
+        handleOpenToSide={(node) => { setContextMenu(null); openFileToSide(node.path); }}
         handleSetMainFile={handleSetMainFile}
         handleMoveToNode={handleOpenMoveModal}
         clipboardNode={clipboardNode}

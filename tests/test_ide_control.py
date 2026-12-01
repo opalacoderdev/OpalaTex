@@ -504,3 +504,19 @@ def test_the_window_tools_read_and_show_in_plan_mode(project, window, terminal_a
     window.answer = lambda c: {"ok": True, "problems": [], "layout": "ide"}
     for tool, kwargs in ((get_problems, {}), (set_layout, {"layout": "ide"}), (read_terminal, {})):
         assert "Execution blocked" not in _call(tool, **kwargs)
+
+
+def test_the_other_panes_file_survives_open_file_and_leaves_with_close_file(project, window):
+    # open_file/close_file act on the focused pane; the other pane keeps its
+    # file until close_file closes that file (which closes it in every pane).
+    _stage(project, current_file="main.tex", open_files=["main.tex", "ref.pdf"],
+           split_file="ref.pdf", editor_content_file="main.tex")
+    window.answer = lambda c: {"ok": True, "open_files": ["main.tex", "ref.pdf", "chapters/intro.tex"],
+                               "current_file": "chapters/intro.tex"}
+    _call(open_file, path="chapters/intro.tex")
+    assert _staged(project)["split_file"] == "ref.pdf"
+
+    window.answer = lambda c: {"ok": True, "open_files": ["main.tex", "chapters/intro.tex"],
+                               "current_file": "chapters/intro.tex"}
+    _call(close_file, path="ref.pdf")
+    assert "split_file" not in _staged(project)

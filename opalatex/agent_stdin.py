@@ -1974,6 +1974,11 @@ def stage_editor_state(project_path: str, data: dict) -> dict:
         except (OSError, ValueError):
             open_files = []
     editor_state["open_files"] = [str(p) for p in open_files if str(p).strip()]
+    # With the editor split, the file the other pane shows. Only the desktop
+    # editor reports it; any other caller leaves it out (no split to report).
+    split_file = str(data.get("split_file") or "").strip()
+    if split_file:
+        editor_state["split_file"] = split_file
 
     try:
         os.makedirs(os.path.dirname(state_file), exist_ok=True)

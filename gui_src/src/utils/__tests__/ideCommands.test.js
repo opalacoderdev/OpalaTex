@@ -18,6 +18,7 @@ function fakeWindow({
   project = '/p/thesis',
   reveal = { ok: true, page: 4 },
   problems = [],
+  splitFile = '',
   snapshot = { cursor: { line: 3, column: 5 }, selection: { text: 'two', start_line: 2, end_line: 2 }, content: 'one\ntwo\nthree\n' },
 } = {}) {
   const calls = [];
@@ -27,6 +28,7 @@ function fakeWindow({
     samePath,
     openFiles: () => tabs,
     selectedFile: () => selected,
+    splitFile: () => splitFile,
     opensOutside: (path) => /\.(png|zip|docx)$/.test(path),
     hasNoLines: (path) => /\.pdf$/.test(path),
     isUnsaved: (path) => unsaved.includes(path),
@@ -41,7 +43,7 @@ function fakeWindow({
     problems: () => problems,
     editorSnapshot: () => { calls.push(['snapshot']); return snapshot; },
   };
-  return { run: createIdeCommandRunner(deps), calls };
+  return { run: createIdeCommandRunner(deps), calls, deps };
 }
 
 const command = (action, args, project = '/p/thesis') => ({ id: '1', action, args, project_path: project });
@@ -230,6 +232,26 @@ test('get_editor_state reads the window live, with the buffer only when asked', 
   });
   const withContent = await run(command('get_editor_state', { include_content: true }));
   assert.equal(withContent.content, 'one\ntwo\nthree\n');
+});
+
+test('close_file reports the focus the window will have when it says so (split editor)', async () => {
+  const { run } = fakeWindow({ tabs: ['main.tex', 'ref.pdf', 'b.tex'], selected: 'ref.pdf' });
+  const plain = await run(command('close_file', { path: 'ref.pdf' }));
+  assert.equal(plain.current_file, 'b.tex', 'without the hook, the last remaining tab');
+
+  const split = fakeWindow({ tabs: ['main.tex', 'ref.pdf', 'b.tex'], selected: 'ref.pdf' });
+  const deps = { tabsAfterClose: () => ({ openFiles: ['main.tex', 'b.tex'], currentFile: 'main.tex' }) };
+  const answer = await createIdeCommandRunner({ ...split.deps, ...deps })(command('close_file', { path: 'ref.pdf' }));
+  assert.deepEqual([answer.open_files, answer.current_file], [['main.tex', 'b.tex'], 'main.tex']);
+});
+
+test('get_editor_state names the file the other pane shows when the editor is split', async () => {
+  const split = fakeWindow({ tabs: ['main.tex', 'ref.pdf'], selected: 'main.tex', splitFile: 'ref.pdf' });
+  const answer = await split.run(command('get_editor_state', {}));
+  assert.equal(answer.split_file, 'ref.pdf');
+  assert.deepEqual(answer.open_files, ['main.tex', 'ref.pdf']);
+  const single = await fakeWindow().run(command('get_editor_state', {}));
+  assert.equal('split_file' in single, false);
 });
 
 test('get_editor_state has no cursor, selection or buffer for a viewer tab or no tab', async () => {

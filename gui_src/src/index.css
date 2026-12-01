@@ -1051,6 +1051,71 @@ input:focus, select:focus, textarea:focus {
   overflow: hidden;
 }
 
+/* Split editor (App.jsx, utils/editorGroups.js): one or two panes, each an
+   EditorPanel with its own tabs. The wrapper is the element the layouts route
+   by `.vscode-editor-panel` (the studio grid, `<main>`'s flex column); the
+   panes size themselves by the flex grow App writes inline. */
+.vscode-editor-groups {
+  min-width: 0;
+  min-height: 0;
+}
+
+.vscode-editor-group {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.vscode-editor-group > .vscode-editor-panel,
+.vscode-editor-group > .vscode-editor-container {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.vscode-editor-group-gutter {
+  flex: 0 0 4px;
+  background-color: var(--vscode-border);
+  cursor: col-resize;
+}
+
+.vscode-editor-groups.is-vertical > .vscode-editor-group-gutter {
+  cursor: row-resize;
+}
+
+.vscode-editor-group-gutter:hover,
+.vscode-editor-groups.is-resizing > .vscode-editor-group-gutter {
+  background-color: var(--vscode-accent);
+}
+
+/* Mid-drag the panes give up the pointer: a PDF canvas or a sandboxed HTML
+   preview would otherwise swallow the mousemove events of the drag. */
+.vscode-editor-groups.is-resizing {
+  user-select: none;
+  cursor: col-resize;
+}
+
+.vscode-editor-groups.is-resizing.is-vertical {
+  cursor: row-resize;
+}
+
+.vscode-editor-groups.is-resizing > .vscode-editor-group {
+  pointer-events: none;
+}
+
+/* Which pane is "the open file" (save, compile, Ctrl+L, the agent's view):
+   an accent line over its tab bar, and the other pane's active tab dimmed. */
+.vscode-editor-groups.is-split > .vscode-editor-group.is-focused > .vscode-editor-panel > .vscode-tabs {
+  box-shadow: inset 0 2px 0 var(--vscode-accent);
+}
+
+.vscode-editor-groups.is-split > .vscode-editor-group:not(.is-focused) .vscode-tab.active {
+  opacity: 0.65;
+}
+
 .vscode-tabs {
   height: 35px;
   background-color: var(--vscode-tab-inactive-bg);
@@ -4239,7 +4304,7 @@ select {
 }
 
 @media print {
-  html, body, #root, .vscode-app, .vscode-main, .vscode-editor-panel, .vscode-editor-container, .vscode-chat, .vscode-chat-history, .markdown-preview-container {
+  html, body, #root, .vscode-app, .vscode-main, .vscode-editor-panel, .vscode-editor-group, .vscode-editor-container, .vscode-chat, .vscode-chat-history, .markdown-preview-container {
     height: auto !important;
     overflow: visible !important;
     position: static !important;
@@ -4343,6 +4408,18 @@ select {
   .vscode-chat-history a, 
   .markdown-preview-container a {
     color: #0056b3 !important;
+  }
+
+  /* Split editor: print the pane whose Print was pressed, full width. */
+  body.printing-editor .vscode-editor-groups.is-split > .vscode-editor-group:not(:has(.is-printing)),
+  body.printing-editor .vscode-editor-group-gutter {
+    display: none !important;
+  }
+  body.printing-editor .vscode-editor-groups {
+    display: block !important;
+  }
+  body.printing-editor .vscode-editor-group {
+    width: 100% !important;
   }
 
   /* Side-by-side Markdown preview: print the rendered pane only, full width.

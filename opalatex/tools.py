@@ -3347,6 +3347,13 @@ def get_editor_state(include_content: bool = False) -> str:
     else:
         lines.append("- **Focused file**: (no file open in the editor)")
 
+    split_file = str(state.get("split_file", "") or "").replace("\\", "/")
+    if split_file:
+        lines.append(
+            f"- **Split editor**: the other pane shows `{split_file}` beside the focused file "
+            "(the selection and buffer below belong to the focused file only)"
+        )
+
     if focus_moved:
         lines.append(
             "- **Focus changed during this turn**: the selection and live buffer below were "
@@ -3422,6 +3429,10 @@ def _record_editor_tabs(project_dir: str, open_files: list, current_file: str) -
     state.setdefault("editor_content_file", state.get("current_file", ""))
     state["open_files"] = [str(p) for p in open_files if str(p).strip()]
     state["current_file"] = current_file
+    # open_file/close_file act on the focused pane, so the other pane keeps its
+    # file — unless close_file closed it, which closes it in every pane.
+    if state.get("split_file") and state["split_file"] not in state["open_files"]:
+        state.pop("split_file", None)
     path = editor_state_path(project_dir)
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -3739,6 +3750,9 @@ async def get_window_state(include_content: bool = False) -> str:
         lines.append("- **Open tabs**: none")
     if current:
         lines.append(f"- **Focused file**: `{current}`" + (" — has unsaved edits" if result.get("unsaved") else ""))
+    split_file = str(result.get("split_file") or "")
+    if split_file:
+        lines.append(f"- **Split editor**: the other pane shows `{split_file}`")
     cursor = result.get("cursor") or None
     if isinstance(cursor, dict) and cursor.get("line"):
         lines.append(f"- **Cursor**: line {cursor['line']}, column {cursor.get('column') or 1}")

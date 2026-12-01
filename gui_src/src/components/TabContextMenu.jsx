@@ -9,7 +9,17 @@ import { useTranslation } from 'react-i18next';
  * when no menu is open. Reuses the editor context menu styling so both menus
  * look the same.
  */
-export default function TabContextMenu({ menu, onClose, onCloseTab, onCloseOthers, onCloseAll, tabCount }) {
+export default function TabContextMenu({
+  menu,
+  onClose,
+  onCloseTab,
+  onCloseOthers,
+  onCloseAll,
+  onOpenToSide,
+  onMoveToOtherPane,
+  isSplit = false,
+  tabCount,
+}) {
   const { t } = useTranslation();
   const ref = useRef(null);
 
@@ -51,6 +61,8 @@ export default function TabContextMenu({ menu, onClose, onCloseTab, onCloseOther
   };
 
   const hasOthers = tabCount > 1;
+  // Moving the only tab of an unsplit editor would leave an empty pane behind.
+  const canMove = Boolean(onMoveToOtherPane) && (isSplit || hasOthers);
 
   return (
     <div ref={ref} className="editor-ctx-menu" style={{ left: menu.x, top: menu.y }}>
@@ -63,6 +75,21 @@ export default function TabContextMenu({ menu, onClose, onCloseTab, onCloseOther
       <button className="editor-ctx-item" onClick={() => run(onCloseAll)}>
         <span className="editor-ctx-label">{t('tabContextMenu.closeAll', 'Close All')}</span>
       </button>
+      {(onOpenToSide || onMoveToOtherPane) && <div className="editor-ctx-separator" />}
+      {onOpenToSide && (
+        <button className="editor-ctx-item" onClick={() => run(onOpenToSide)}>
+          <span className="editor-ctx-label">
+            {isSplit
+              ? t('tabContextMenu.openInOtherPane', 'Open in the Other Pane')
+              : t('tabContextMenu.openToSide', 'Open to the Side')}
+          </span>
+        </button>
+      )}
+      {onMoveToOtherPane && (
+        <button className="editor-ctx-item" onClick={() => run(onMoveToOtherPane)} disabled={!canMove}>
+          <span className="editor-ctx-label">{t('tabContextMenu.moveToOtherPane', 'Move to the Other Pane')}</span>
+        </button>
+      )}
     </div>
   );
 }

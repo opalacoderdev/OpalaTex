@@ -226,6 +226,10 @@
   "editorPanel": {
     "emptyRichText": "No editable content. Open a .tex file with a document body.",
     "noFileOpen": "No File Open",
+    "splitEditor": "Split editor: open this file in a second pane",
+    "splitVertical": "Stack the panes one above the other",
+    "splitHorizontal": "Put the panes side by side",
+    "joinPanes": "Join the panes: keep this pane and move the other pane's tabs into it",
     "openFileHint": "Open a file from the left sidebar.",
     "editorLoading": "Loading editor…",
     "editorLoadFailed": "The code editor could not be loaded.",
@@ -622,12 +626,16 @@
     "paste": "Paste",
     "moveTo": "Move to...",
     "commandPalette": "Command Palette",
-    "openInSystem": "Open with default app"
+    "openInSystem": "Open with default app",
+    "openToSide": "Open to the Side"
   },
   "tabContextMenu": {
     "close": "Close",
     "closeOthers": "Close Others",
-    "closeAll": "Close All"
+    "closeAll": "Close All",
+    "openToSide": "Open to the Side",
+    "openInOtherPane": "Open in the Other Pane",
+    "moveToOtherPane": "Move to the Other Pane"
   },
   "textContextMenu": {
     "label": "Text actions",

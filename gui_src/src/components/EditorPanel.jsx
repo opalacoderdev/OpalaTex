@@ -1,6 +1,6 @@
 import { Suspense, lazy, useRef, useEffect, useState, useCallback, useDeferredValue, useMemo } from 'react';
 import Editor, { DiffEditor } from '@monaco-editor/react';
-import { Files, RefreshCw, Save, X, Maximize2, Minimize2, GitCompare, Eye, EyeOff, Printer, Download, ZoomIn, ZoomOut, PlusSquare, Type, Trash2, FileText, HelpCircle, MoreHorizontal, Zap, PenLine, Columns2, Code2 } from 'lucide-react';
+import { Files, RefreshCw, Save, X, Maximize2, Minimize2, GitCompare, Eye, EyeOff, Printer, Download, ZoomIn, ZoomOut, PlusSquare, Type, Trash2, FileText, HelpCircle, MoreHorizontal, Zap, PenLine, Columns2, Code2, SquareSplitHorizontal, SquareSplitVertical, SquareX } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useCustomDialog } from './modals/CustomDialogProvider';
 import { getLanguage } from '../utils/language';
@@ -13,6 +13,7 @@ import {
 } from '../utils/textStats';
 import { setPreference } from '../utils/preferences';
 import { shouldShowTexPdfOnly } from '../utils/texViewMode';
+import { editorModelPath } from '../utils/editorGroups';
 import InlinePromptOverlay from './InlinePromptOverlay';
 import EditorContextMenuOverlay from './EditorContextMenuOverlay';
 import TabContextMenu from './TabContextMenu';
@@ -100,12 +101,25 @@ export default function EditorPanel({
   // seeds the preview layout flags on entry rather than controlling them, so
   // the toolbar toggles keep working once the user is inside the layout.
   openPreviewByDefault,
+  // Split editor (App.jsx, utils/editorGroups.js). A panel is one pane of the
+  // editor area: `modelScope` keeps its Monaco models apart from the other
+  // pane's, `isFocusedPane` says whether it is the pane the app's "open file"
+  // means (only that one takes the keyboard focus on its own), and
+  // `splitControls` carries the split/join/move actions shown in the toolbar
+  // and the tab menu. `onOpenFromViewer(file, line)` opens a source reached
+  // from a standalone PDF (inverse search) somewhere other than over the PDF.
+  modelScope = '',
+  isFocusedPane = true,
+  splitControls = null,
+  onOpenFromViewer = null,
 }) {
   const { t, i18n } = useTranslation();
   // Monaco ships in the bundle; <Editor>/<DiffEditor> mount only once it is
   // loaded, so their loader never reaches for the CDN (see bundledMonaco.js).
   const bundledMonaco = useBundledMonaco();
   const { showAlert } = useCustomDialog();
+  const isFocusedPaneRef = useRef(isFocusedPane);
+  isFocusedPaneRef.current = isFocusedPane;
   const [isDiffMode, setIsDiffMode] = useState(false);
   const [isPreviewMode, setIsPreviewMode] = useState(false);
   // Side-by-side source + rendered preview for Markdown/HTML, the counterpart
@@ -853,6 +867,10 @@ export default function EditorPanel({
 
   const handlePrintPDF = () => {
     document.body.classList.add('printing-editor');
+    // With the editor split, only the pane whose Print was pressed is printed.
+    const root = editorContainerRef.current;
+    root?.classList.add('is-printing');
+    window.addEventListener('afterprint', () => root?.classList.remove('is-printing'), { once: true });
     window.print();
   };
 
@@ -1047,7 +1065,7 @@ export default function EditorPanel({
         onCycleMode: cycleCountMode,
       }
       : null);
-  }, [documentTextStats, selectionTextStats, countModeOverride, cycleCountMode]);
+  }, [documentTextStats, selectionTextStats, countModeOverride, cycleCountMode, onTextStatsChange]);
 
   // Clear the status bar when the editor panel goes away.
   useEffect(() => () => onTextStatsChangeRef.current?.(null), []);
@@ -1153,6 +1171,12 @@ export default function EditorPanel({
     }
 
     if (normalizedFile !== normalizedSelected) {
+      // A standalone PDF in a split editor opens its source in the other
+      // pane, so the PDF the user clicked in stays on screen.
+      if (isPdfFile && onOpenFromViewer) {
+        onOpenFromViewer(file, line);
+        return;
+      }
       // Switching to a different file — handleFileSelect sets jumpToLine so
       // the editor navigates after the file loads. Exit Rich Text / PDF-only
       // mode first so Monaco mounts and can consume the jump target.
@@ -1421,8 +1445,11 @@ export default function EditorPanel({
     // Delegate to the parent-level mount handler (font-size, Ctrl+S, etc.)
     if (handleEditorDidMount) handleEditorDidMount(actualEditor, monaco);
     
-    // Focus the editor when it is first mounted
+    // Focus the editor when it is first mounted — in the focused pane only:
+    // the other pane remounting its editor must not pull the keyboard (and,
+    // through it, the app's focused pane) away from where the user is.
     setTimeout(() => {
+      if (!isFocusedPaneRef.current) return;
       const pendingLine = pendingEditorLineRef.current;
       if (pendingLine && revealEditorLine(pendingLine)) {
         pendingEditorLineRef.current = null;
@@ -1490,7 +1517,9 @@ export default function EditorPanel({
 
   useEffect(() => {
     if (localEditorRef.current && selectedFile) {
-      setTimeout(() => localEditorRef.current?.focus(), 50);
+      setTimeout(() => {
+        if (isFocusedPaneRef.current) localEditorRef.current?.focus();
+      }, 50);
     }
   }, [selectedFile]);
 
@@ -1564,8 +1593,8 @@ export default function EditorPanel({
         theme={theme === 'light' ? 'light' : 'vs-dark'}
         original={originalFileContents ? (originalFileContents[selectedFile] || '') : ''}
         modified={fileContent}
-        originalModelPath={`original-${selectedFile}`}
-        modifiedModelPath={`modified-${selectedFile}`}
+        originalModelPath={`original-${editorModelPath(modelScope, selectedFile)}`}
+        modifiedModelPath={`modified-${editorModelPath(modelScope, selectedFile)}`}
         keepCurrentOriginalModel
         keepCurrentModifiedModel
         beforeMount={handleBeforeMount}
@@ -1587,7 +1616,7 @@ export default function EditorPanel({
     ) : (
       <Editor
         height="100%"
-        path={selectedFile}
+        path={editorModelPath(modelScope, selectedFile)}
         language={getLanguage(selectedFile)}
         theme={theme === 'light' ? 'light' : 'vs-dark'}
         defaultValue={editorDefaultValue}
@@ -1689,8 +1718,8 @@ export default function EditorPanel({
           theme={theme === 'light' ? 'light' : 'vs-dark'}
           original={originalFileContents ? (originalFileContents[selectedFile] || '') : ''}
           modified={fileContent}
-          originalModelPath={`original-${selectedFile}`}
-          modifiedModelPath={`modified-${selectedFile}`}
+          originalModelPath={`original-${editorModelPath(modelScope, selectedFile)}`}
+          modifiedModelPath={`modified-${editorModelPath(modelScope, selectedFile)}`}
           keepCurrentOriginalModel
           keepCurrentModifiedModel
           beforeMount={handleBeforeMount}
@@ -1712,7 +1741,7 @@ export default function EditorPanel({
       ) : (
         <Editor
           height="100%"
-          path={selectedFile}
+          path={editorModelPath(modelScope, selectedFile)}
           language={getLanguage(selectedFile)}
           theme={theme === 'light' ? 'light' : 'vs-dark'}
           defaultValue={editorDefaultValue}
@@ -2167,6 +2196,40 @@ export default function EditorPanel({
             </button>
           )}
 
+          {splitControls && !splitControls.isSplit && (
+            <button
+              onClick={splitControls.onSplit}
+              className="vscode-editor-action-btn"
+              title={t('editorPanel.splitEditor', 'Split editor: open this file in a second pane')}
+              aria-label={t('editorPanel.splitEditor', 'Split editor: open this file in a second pane')}
+            >
+              <SquareSplitHorizontal size={14} />
+            </button>
+          )}
+          {splitControls?.isSplit && (
+            <button
+              onClick={splitControls.onToggleOrientation}
+              className="vscode-editor-action-btn"
+              title={splitControls.orientation === 'horizontal'
+                ? t('editorPanel.splitVertical', 'Stack the panes one above the other')
+                : t('editorPanel.splitHorizontal', 'Put the panes side by side')}
+              aria-label={splitControls.orientation === 'horizontal'
+                ? t('editorPanel.splitVertical', 'Stack the panes one above the other')
+                : t('editorPanel.splitHorizontal', 'Put the panes side by side')}
+            >
+              {splitControls.orientation === 'horizontal' ? <SquareSplitVertical size={14} /> : <SquareSplitHorizontal size={14} />}
+            </button>
+          )}
+          {splitControls?.isSplit && (
+            <button
+              onClick={splitControls.onJoin}
+              className="vscode-editor-action-btn"
+              title={t('editorPanel.joinPanes', 'Join the panes: keep this pane and move the other pane\'s tabs into it')}
+              aria-label={t('editorPanel.joinPanes', 'Join the panes: keep this pane and move the other pane\'s tabs into it')}
+            >
+              <SquareX size={14} />
+            </button>
+          )}
           <button
             onClick={onToggleMaximize}
             className="vscode-bottom-panel-clear-btn"
@@ -2197,6 +2260,10 @@ export default function EditorPanel({
               unsavedFiles={unsavedFiles}
               onSyncTexNavigate={handleSyncTexNavigate}
               onOpenSourceTex={(texFile, line) => {
+                if (onOpenFromViewer) {
+                  onOpenFromViewer(texFile, line || 1);
+                  return;
+                }
                 setTexViewOverrides((prev) => ({ ...prev, [texFile]: 'code' }));
                 handleFileSelect(texFile, line || 1);
               }}
@@ -2447,6 +2514,9 @@ export default function EditorPanel({
         onCloseTab={handleCloseTab}
         onCloseOthers={handleCloseOtherTabs}
         onCloseAll={handleCloseAllTabs}
+        onOpenToSide={splitControls?.onOpenToSide}
+        onMoveToOtherPane={splitControls?.onMoveToOtherPane}
+        isSplit={Boolean(splitControls?.isSplit)}
         tabCount={openFiles.length}
       />
     </div>

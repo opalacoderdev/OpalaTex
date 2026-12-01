@@ -100,7 +100,8 @@ def test_window_state_is_read_live_from_the_window(project):
                 "unsaved": True, "cursor": {"line": 2, "column": 4},
                 "selection": {"text": "two", "start_line": 2, "end_line": 2}, "content_chars": 14},
         True: {"ok": True, "open_files": ["main.tex"], "current_file": "main.tex", "unsaved": False,
-               "cursor": None, "selection": None, "content_chars": 14, "content": "one\ntwo\nthree\n"},
+               "cursor": None, "selection": None, "content_chars": 14, "content": "one\ntwo\nthree\n",
+               "split_file": "main.pdf"},
     }
 
     async def scenario():
@@ -125,6 +126,9 @@ def test_window_state_is_read_live_from_the_window(project):
     ])
     assert "### Live buffer of `main.tex` (14 chars; may differ from the file on disk)\n```\none\ntwo\nthree\n\n```" in full.content[0]
     assert "- **Selection**: (nothing selected)" in full.content[0]
+    # The split editor's other pane, reported only when the window names one.
+    assert "- **Split editor**: the other pane shows `main.pdf`" in full.content[0]
+    assert "Split editor" not in brief.content[0]
 
 
 def test_a_call_is_refused_before_any_tool_runs_without_a_window_on_the_project(project):

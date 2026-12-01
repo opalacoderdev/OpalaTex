@@ -226,6 +226,10 @@
   "editorPanel": {
     "emptyRichText": "Nenhum conteúdo editável. Abra um arquivo .tex com o corpo do documento.",
     "noFileOpen": "Sem Arquivo Aberto",
+    "splitEditor": "Dividir o editor: abrir este arquivo num segundo painel",
+    "splitVertical": "Empilhar os painéis um sobre o outro",
+    "splitHorizontal": "Colocar os painéis lado a lado",
+    "joinPanes": "Juntar os painéis: manter este painel e trazer para ele as abas do outro",
     "openFileHint": "Abra um arquivo na barra lateral esquerda.",
     "editorLoading": "Carregando editor…",
     "editorLoadFailed": "Não foi possível carregar o editor de código.",
@@ -622,12 +626,16 @@
     "paste": "Colar",
     "moveTo": "Mover para...",
     "commandPalette": "Paleta de Comandos",
-    "openInSystem": "Abrir com app padrão"
+    "openInSystem": "Abrir com app padrão",
+    "openToSide": "Abrir ao lado"
   },
   "tabContextMenu": {
     "close": "Fechar",
     "closeOthers": "Fechar as outras",
-    "closeAll": "Fechar todas"
+    "closeAll": "Fechar todas",
+    "openToSide": "Abrir ao lado",
+    "openInOtherPane": "Abrir no outro painel",
+    "moveToOtherPane": "Mover para o outro painel"
   },
   "textContextMenu": {
     "label": "Ações de texto",
