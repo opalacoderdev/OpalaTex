@@ -9,7 +9,7 @@ import { getPreference, setPreference } from './utils/preferences';
 import { UI_SCALE_DEFAULT, UI_SCALE_KEY_STEP, clampUiScale, readUiScale, roundUiScale, viewportPointToApp, viewportPxToApp } from './utils/uiScale';
 import { enterLayout, layoutAfterOpeningFile, layoutAllowsChatToggle, layoutHasChatSidebar, layoutShowsEditor } from './utils/layoutModes';
 import { compactChatLayoutFor } from './utils/chatCompact';
-import { clearAnsweredRequest, confirmRequestDialog, dialogRequestKey, normalizeInputRequest } from './utils/askQuestion';
+import { clearAnsweredRequest, confirmRequestDialog, dialogRequestKey, isSecretRequest, normalizeInputRequest } from './utils/askQuestion';
 import { readRunConflict, RUN_CONFLICT_TURN_STOPPING } from './utils/agentRunConflict';
 import { isBuiltinSlashCommand, isSlashCommandText } from './utils/slashCommands.js';
 import { interruptedTurnContent } from './utils/turnMarkers.js';
@@ -140,6 +140,12 @@ const numericMessageId = (message) => {
 };
 
 const AGENT_WRITE_TOOLS = new Set(['write_file', 'write_content_pos', 'replace_content_range', 'edit_file']);
+// Agent tools that change the model catalog or the models a chat/project uses
+// (opalatex/catalog_agent_tools.py): the pickers reload after each one.
+const AGENT_CATALOG_TOOLS = new Set([
+  'add_provider_connection', 'set_provider_api_key', 'update_provider_connection', 'remove_provider_connection',
+  'add_catalog_model', 'update_catalog_model', 'remove_catalog_model', 'set_active_model',
+]);
 
 // How long the editor panel gets to show an agent's reveal_in_pdf, loading the
 // PDF included; below the backend's IDE_COMMAND_TIMEOUT, so the agent hears
@@ -721,6 +727,7 @@ export default function App() {
     setDefaultModel: setGlobalDefaultModel,
     loadLocalOllamaModels: loadLocalOllamaCatalogModels,
     connections: providerConnections,
+    refreshConnections: fetchProviderConnections,
     saveConnection: saveProviderConnection,
     deleteConnection: deleteProviderConnection,
   } = useModelCatalog();
@@ -4065,6 +4072,9 @@ export default function App() {
         if (AGENT_WRITE_TOOLS.has(data.tool)) {
           agentFileSyncRef.current?.([...turnWrittenPathsRef.current]);
         }
+        if (AGENT_CATALOG_TOOLS.has(data.tool) && !data.is_error) {
+          agentCatalogSyncRef.current?.(data.tool);
+        }
         break;
       case 'agent_response':
         addLog('info', t('app.responseReceived'));
@@ -4206,7 +4216,7 @@ export default function App() {
         // changing the underlying files could invalidate what is being approved.
         const request = normalizeInputRequest(data);
         if (data.markdown_content) setPlanRequest(request);
-        else if (request.type === 'ask') setAskRequest(request);
+        else if (confirmRequestDialog(request) === 'ask') setAskRequest(request);
         else setConfirmRequest(request);
         addLog('info', t('app.waitingConfirmation', '🔔 Aguardando confirmação: {{prompt}}', { prompt: data.prompt }));
         break;
@@ -4759,6 +4769,27 @@ export default function App() {
     }
     return [];
   };
+  // After an agent tool changed the catalog or a chat's/project's models
+  // (AGENT_CATALOG_TOOLS), reload what the pickers show. Assigned on every
+  // render so the stream handler always calls the current closure.
+  const agentCatalogSyncRef = useRef(null);
+  agentCatalogSyncRef.current = async (tool) => {
+    await Promise.all([fetchGlobalModels(), fetchProviderConnections()]);
+    if (tool !== 'set_active_model' || !activeProject) return;
+    await refreshChatList();
+    try {
+      const res = await fetch('/api/opalatex/list-projects');
+      const data = res.ok ? await res.json() : null;
+      const updated = (data?.projects || []).find(p => p.name === activeProject.name);
+      if (updated) {
+        setActiveProject(prev => (prev && prev.name === updated.name
+          ? { ...prev, model: updated.model, worker_model: updated.worker_model, team_model: updated.team_model }
+          : prev));
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
   const [monitorUnseenEvents, setMonitorUnseenEvents] = useState(0);
   // Reload the history of the chat on screen, when something other than this
   // window wrote to it (a monitor's background turn).
@@ -5118,7 +5149,9 @@ export default function App() {
   const sendAskResponse = async (value) => {
     const current = askRequest;
     if (!current) return;
-    addLog('info', t('app.confirmationValue', { prompt: current.prompt, value }));
+    // A secret's value is never written to the log.
+    const loggedValue = isSecretRequest(current) ? (value ? '••••••' : '') : value;
+    addLog('info', t('app.confirmationValue', { prompt: current.prompt, value: loggedValue }));
     try {
       const res = await fetch('/api/opalatex/input_response', {
         method: 'POST',

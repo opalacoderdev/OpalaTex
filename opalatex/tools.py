@@ -579,6 +579,25 @@ async def authorize_external_tool_call(name: str, question: str, *, always_ask: 
     by a checkpoint. An "always" answer is remembered either way. Returns ``None``
     when the call may proceed, else the "Execution blocked" message.
     """
+    return await _authorize_call(name, question, always_ask=always_ask)
+
+
+async def confirm_tool_call(name: str, question: str) -> str | None:
+    """Ask the user before an OpalaTex tool declared ``always_ask`` acts.
+
+    The tool calls this itself once its arguments are validated, so *question*
+    can describe the exact change and an invalid call is refused without a
+    dialog. ``plan`` blocks; ``edit`` and ``auto`` both ask, and an "always"
+    answer is remembered for the session. A call an external agent's gate has
+    already approved (`external_call_approved`) is not asked twice. Returns
+    ``None`` when the call may proceed, else the "Execution blocked" message.
+    """
+    if _EXTERNAL_CALL_APPROVED.get():
+        return None
+    return await _authorize_call(name, question, always_ask=True)
+
+
+async def _authorize_call(name: str, question: str, *, always_ask: bool) -> str | None:
     mode = getattr(_PROJECT_SESSION, "mode", "auto") if _PROJECT_SESSION else "auto"
     if mode == "plan":
         return "Execution blocked: In 'plan' mode, only reading, memory and communication tools are available."
@@ -633,18 +652,23 @@ def external_call_approved():
         _EXTERNAL_CALL_APPROVED.reset(token)
 
 
-def opalatex_tool(name: str, description: str, is_safe: bool = False):
+def opalatex_tool(name: str, description: str, is_safe: bool = False, always_ask: bool = False):
     """
     Decorator that wraps the agenticblocks tool.
     Enforces 'plan', 'edit', and 'auto' mode safety rules.
+
+    ``always_ask`` declares a tool that asks the user even in ``auto`` mode, with
+    a question naming the exact change. Such a tool is recorded as unsafe, and
+    its gate is its own call to `confirm_tool_call` once its arguments are
+    validated: the decorator does not ask a second, generic question first.
     """
-    TOOL_SAFETY[name] = bool(is_safe)
+    TOOL_SAFETY[name] = bool(is_safe) and not always_ask
 
     def decorator(func):
         is_async = asyncio.iscoroutinefunction(func)
 
         def _check_permission(*args, **kwargs):
-            if _EXTERNAL_CALL_APPROVED.get():
+            if _EXTERNAL_CALL_APPROVED.get() or always_ask:
                 return True
             mode = getattr(_PROJECT_SESSION, "mode", "auto") if _PROJECT_SESSION else "auto"
             

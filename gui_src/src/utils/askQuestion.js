@@ -8,6 +8,12 @@ export const askQuestionOptions = (options) => {
   return filtered.length > 0 ? filtered : null;
 };
 
+// Requests answered with typed text. A `secret` (an API key a tool asks for)
+// is one too, read in a password field and never written to the log.
+const FREE_TEXT_TYPES = new Set(['ask', 'secret']);
+
+export const isSecretRequest = (request) => request?.type === 'secret';
+
 /**
  * Apply defaults according to the request contract. Ask requests must never
  * inherit the yes/no choices or the affirmative default used by confirmations.
@@ -15,13 +21,14 @@ export const askQuestionOptions = (options) => {
 export const normalizeInputRequest = (data = {}) => {
   const type = data.type || 'confirm';
   const request = { ...data, id: data.id, prompt: data.prompt, type };
+  const freeText = FREE_TEXT_TYPES.has(type);
 
   if (data.options === undefined || data.options === null) {
-    if (type !== 'ask') request.options = ['yes', 'no'];
+    if (!freeText) request.options = ['yes', 'no'];
     else delete request.options;
   }
   if (data.default === undefined || data.default === null) {
-    if (type !== 'ask') request.default = 'yes';
+    if (!freeText) request.default = 'yes';
     else delete request.default;
   }
   return request;
@@ -37,7 +44,7 @@ export const normalizeInputRequest = (data = {}) => {
 export const confirmRequestDialog = (request) => {
   if (!request) return null;
   if (request.type === 'interactive_terminal') return 'interactive_terminal';
-  if (request.type === 'ask') return 'ask';
+  if (FREE_TEXT_TYPES.has(request.type)) return 'ask';
   return 'confirm';
 };
 

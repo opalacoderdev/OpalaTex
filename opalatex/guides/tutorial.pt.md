@@ -27,23 +27,111 @@ O OpalaTex tem três partes trabalhando juntas:
    baseado em modelo e compilação local com o Tectonic, sem exigir uma instalação de
    LaTeX no sistema.
 
+O OpalaTex também tem uma espécie de **"consciência de si mesmo"**: o assistente enxerga a
+própria configuração (que provedores e modelos estão cadastrados, em que modelo este chat
+roda) e pode reconfigurá-la quando você pede, em linguagem natural. Peça "cadastre o modelo
+X no meu provedor Y" ou "use o modelo Z neste chat" e ele mesmo faz, com a sua aprovação.
+Veja o tópico *O OpalaTex consegue se configurar sozinho?*
+
 O fluxo normal de trabalho é:
 
 - criar ou importar um projeto (um projeto é uma pasta);
-- cadastrar uma conexão de provedor e um modelo nas Configurações, e depois selecionar o
-  modelo na barra do chat;
+- cadastrar uma conexão de provedor e um modelo nas Configurações (ou pedir ao
+  assistente que cadastre), e depois selecionar o modelo na barra do chat;
 - pedir o que você precisa ao assistente no chat, ou instalar skills/templates pela
   **Asset Store**;
 - compilar e conferir o PDF;
 - revisar as alterações do assistente no modo **Review** antes de mantê-las.
 
-O assistente roda em um de três **modos**, selecionáveis na barra do chat:
+O assistente roda em um de três **modos**, selecionáveis na barra do chat. Um projeto
+novo começa em **auto**:
 
 - **auto** — autonomia total; executa ferramentas sem pedir permissão a cada passo;
 - **plan** — não pode modificar nada; reúne contexto e propõe um plano estruturado que
   você aprova antes;
 - **edit** — edita arquivos diretamente, mas pergunta antes de rodar comandos no
   terminal.
+
+## self-config :: O OpalaTex consegue se configurar sozinho?
+
+Sim. O OpalaTex tem uma espécie de **"consciência de si mesmo"**: o assistente sabe como ele
+próprio está configurado e pode mudar essa configuração quando você pede. Não é preciso
+procurar o formulário certo nas Configurações nem decorar comandos: basta dizer o que você
+quer, por exemplo:
+
+- "Cadastre o DeepSeek V4.1 Flash na minha conexão do OpenCode Go."
+- "Crie uma conexão com a OpenAI e registre o gpt-4o-mini."
+- "Use o glm-5.3 como modelo principal deste chat."
+- "Coloque o qwen3:32b como modelo dos helpers em todo o projeto."
+- "Aumente a janela de contexto do gemma4 para 65000 tokens."
+- "Remova o modelo X do catálogo."
+
+### O que o assistente consegue fazer
+
+- **Consultar** o catálogo: as conexões de provedor (ele só vê *se* há uma chave de API,
+  nunca a chave), os modelos cadastrados com suas configurações, o modelo padrão global e
+  os modelos que este chat usa (principal, worker e time), dizendo de onde vem cada
+  escolha.
+- **Cadastrar, editar e remover conexões de provedor**: rótulo, provedor (o slug do
+  LiteLLM, como `openai`, `anthropic`, `openrouter`, `ollama`) e URL base. Um serviço
+  compatível com a API da OpenAI usa `provider=openai` com a URL base dele.
+- **Pedir a sua chave de API** para uma conexão, ou trocá-la (veja abaixo como).
+- **Cadastrar, editar e remover modelos** do catálogo: nome, janela de contexto
+  (`num_ctx`), suporte a raciocínio, perfil de prompt, política de helpers, temperatura e
+  os demais campos do tópico *Orquestrador, worker e capacidades do modelo*.
+- **Trocar o modelo em uso**: o principal (o próprio assistente), o worker (os helpers) ou
+  o do time, só **neste chat** ou como **padrão do projeto**.
+
+Uma conexão que ainda tem modelos não é removida: o assistente remove os modelos antes, se
+você pedir.
+
+### Sua chave de API nunca passa pelo assistente
+
+Quando uma conexão precisa de chave, o OpalaTex abre um **campo de senha** só para você
+(no terminal, a digitação não aparece). A chave vai direto para o catálogo na sua máquina:
+não aparece no chat nem no histórico, não fica no log e **não é enviada ao provedor do
+modelo de IA**. O assistente fica sabendo apenas se você informou uma chave ou não.
+
+Por isso, **nunca cole uma chave de API no chat**: o que você digita no chat vai para o
+modelo de IA. Se o assistente pedir a chave na conversa, recuse e peça que ele use o
+campo de senha.
+
+### Você aprova cada alteração
+
+O catálogo é compartilhado por todos os projetos e guarda credenciais, por isso **toda
+alteração pede a sua confirmação, inclusive no modo auto**. A pergunta descreve a
+alteração exata (por exemplo, o nome do modelo, a conexão e os campos), e você responde
+*sim*, *não* ou *sempre* (com *sempre*, o assistente deixa de perguntar por aquele mesmo
+tipo de alteração). Consultar o catálogo não pede confirmação.
+
+Um campo desconhecido ou digitado errado é recusado antes de qualquer pergunta, em vez de
+virar uma configuração que não faz nada.
+
+### E no modo plan?
+
+No modo **plan** nada é alterado. O assistente coloca as alterações no plano que propõe;
+quando você aprova o plano, ele as executa, ainda pedindo a confirmação de cada uma. Para
+ele agir direto, use o modo **auto** (o padrão de um projeto novo) ou **edit**.
+
+### Quando a mudança vale
+
+- Uma troca de modelo vale **a partir da sua próxima mensagem**: a resposta em andamento
+  termina no modelo atual.
+- Um modelo escolhido **para este chat** vale só nele. Um modelo escolhido como **padrão
+  do projeto** vale para os chats que não escolheram um modelo próprio: se este chat tem
+  o seu, o assistente avisa que é ele que continua valendo aqui.
+- A seleção de modelos na janela se atualiza sozinha depois de cada alteração.
+
+### Bom saber
+
+- O assistente precisa do **nome do modelo exatamente como o provedor o escreve**. Se não
+  souber, ele pode pesquisar na web; confira o nome na página do provedor quando houver
+  dúvida.
+- Ele não cria contas nem obtém chaves de API: isso é com você, no site do provedor.
+- Só o assistente principal tem esse poder. Helpers, membros de times e agentes externos
+  (Claude Code, Antigravity) não alteram o catálogo.
+- Tudo o que o assistente faz aqui você também pode fazer à mão, nas Configurações (veja
+  *Como cadastro um provedor e um modelo?*) ou pelos comandos `/providers` e `/models`.
 
 ## installation :: Quais sistemas são suportados e como instalo o OpalaTex?
 
@@ -241,8 +329,10 @@ O modelo passa a aparecer no catálogo com o id `<provedor>/<nome>`. É esse id 
 projetos guardam, e ele não muda quando você edita as credenciais da conexão — então
 trocar uma chave de API não quebra nenhum projeto.
 
-Dois atalhos úteis:
+Três atalhos úteis:
 
+- **Peça ao assistente** — "cadastre o modelo X na conexão Y" também funciona; veja *O
+  OpalaTex consegue se configurar sozinho?*
 - **Importar modelos locais do Ollama** — um botão em Editar Modelos consulta o Ollama
   em execução no endereço `http://127.0.0.1:11434/api/tags` e cadastra tudo que
   encontrar.

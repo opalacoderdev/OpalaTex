@@ -75,8 +75,24 @@ def test_guide_covers_the_topics_the_tutorial_promises(lang):
         "providers", "models", "settings", "projects",
         "project-settings", "asset-store", "tools-features",
         "docker-sandbox", "local-models", "local-skills", "cloud-for-big-data",
-        "monitors", "skill-pack",
+        "monitors", "skill-pack", "self-config",
     } <= ids
+
+
+@pytest.mark.parametrize("lang", ["en", "pt"])
+def test_self_config_topic_explains_the_key_the_approval_and_plan_mode(lang):
+    """The assistant configures providers and models itself (PROJECT_DESIGN 2.20.2);
+    the guide must say the key never reaches it, that every change is approved,
+    and what happens in plan mode -- the three things a user needs to trust it."""
+    answer = get_topic("self-config", lang)["answer"]
+    words = {
+        "en": ("password field", "never paste an API key", "even in auto mode", "plan"),
+        "pt": ("campo de senha", "nunca cole uma chave de API", "inclusive no modo auto", "plan"),
+    }[lang]
+    for word in words:
+        assert word in answer, word
+    overview = get_topic("overview", lang)["answer"]
+    assert ("self-awareness" if lang == "en" else "consciência de si mesmo") in overview
 
 
 @pytest.mark.parametrize("lang", ["en", "pt"])

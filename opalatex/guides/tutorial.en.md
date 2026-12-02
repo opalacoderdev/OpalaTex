@@ -26,23 +26,110 @@ OpalaTex has three parts working together:
    between the PDF and the `.tex` line that produced it, a model-based WYSIWYG mode,
    and local compilation with Tectonic, which needs no system-wide LaTeX installation.
 
+OpalaTex also has a kind of **"self-awareness"**: the assistant sees its own configuration
+(which providers and models are registered, which model this chat runs on) and can
+reconfigure it when you ask, in plain language. Ask "register model X on my provider Y"
+or "use model Z in this chat" and it does it itself, with your approval. See the topic
+*Can OpalaTex configure itself?*
+
 The usual workflow is:
 
 - create or import a project (a project is one folder);
-- register a provider connection and a model in Settings, then select the model in the
-  chat toolbar;
+- register a provider connection and a model in Settings (or ask the assistant to
+  register them), then select the model in the chat toolbar;
 - ask the assistant for what you need in the chat, or install skills/templates from the
   **Asset Store**;
 - compile and inspect the PDF;
 - review the assistant's changes in **Review** mode before keeping them.
 
-The assistant runs in one of three **modes**, selectable in the chat toolbar:
+The assistant runs in one of three **modes**, selectable in the chat toolbar. A new
+project starts in **auto**:
 
 - **auto** — full autonomy; it executes tools without asking at each step;
 - **plan** — it may not modify anything; it gathers context and proposes a structured plan
   for you to approve first;
 - **edit** — it edits files directly, but asks for confirmation before running terminal
   commands.
+
+## self-config :: Can OpalaTex configure itself?
+
+Yes. OpalaTex has a kind of **"self-awareness"**: the assistant knows how it is configured
+and can change that configuration when you ask. There is no need to find the right form in
+Settings or to memorise commands: just say what you want, for example:
+
+- "Register DeepSeek V4.1 Flash on my OpenCode Go connection."
+- "Create an OpenAI connection and register gpt-4o-mini."
+- "Use glm-5.3 as the main model of this chat."
+- "Make qwen3:32b the helpers' model for the whole project."
+- "Raise gemma4's context window to 65000 tokens."
+- "Remove model X from the catalog."
+
+### What the assistant can do
+
+- **Read** the catalog: the provider connections (it only sees *whether* an API key is
+  set, never the key), the registered models with their settings, the global default
+  model, and the models this chat uses (main, worker and team), saying where each choice
+  comes from.
+- **Register, edit and remove provider connections**: label, provider (the LiteLLM slug,
+  such as `openai`, `anthropic`, `openrouter`, `ollama`) and base URL. A service compatible
+  with the OpenAI API uses `provider=openai` with its own base URL.
+- **Ask for your API key** for a connection, or replace it (see below how).
+- **Register, edit and remove catalog models**: name, context window (`num_ctx`),
+  reasoning support, prompt profile, helper policy, temperature and the other fields of
+  the topic *Orchestrator, worker, and model capabilities*.
+- **Switch the model in use**: the main one (the assistant itself), the worker (the
+  helpers) or the team's, for **this chat** only or as the **project default**.
+
+A connection that still has models is not removed: the assistant removes the models first,
+if you ask.
+
+### Your API key never passes through the assistant
+
+When a connection needs a key, OpalaTex opens a **password field** for you alone (in the
+terminal, what you type is not shown). The key goes straight to the catalog on your
+machine: it does not appear in the chat or its history, it is not logged, and it is **not
+sent to the AI model's provider**. The assistant only learns whether you gave a key.
+
+So **never paste an API key in the chat**: what you type in the chat goes to the AI
+model. If the assistant asks for the key in the conversation, refuse and ask it to use the
+password field.
+
+### You approve every change
+
+The catalog is shared by every project and holds credentials, so **every change asks for
+your confirmation, even in auto mode**. The question describes the exact change (for
+example the model name, the connection and the fields), and you answer *yes*, *no* or
+*always* (with *always*, the assistant stops asking for that same kind of change). Reading
+the catalog asks nothing.
+
+An unknown or mistyped field is refused before any question, instead of becoming a setting
+that does nothing.
+
+### What about plan mode?
+
+In **plan** mode nothing changes. The assistant puts the changes in the plan it proposes;
+once you approve the plan, it carries them out, still asking you to confirm each one. For
+it to act directly, use **auto** mode (a new project's default) or **edit**.
+
+### When the change applies
+
+- A model switch applies **from your next message**: the answer in progress finishes on
+  the current model.
+- A model chosen **for this chat** applies only there. A model chosen as the **project
+  default** applies to the chats that did not pick their own: if this chat has one, the
+  assistant tells you that it still wins here.
+- The model pickers in the window refresh by themselves after each change.
+
+### Good to know
+
+- The assistant needs the **model name exactly as the provider spells it**. If it does not
+  know it, it can search the web; check the name on the provider's page when in doubt.
+- It does not create accounts or obtain API keys: that is up to you, on the provider's
+  site.
+- Only the main assistant has this power. Helpers, team members and external agents
+  (Claude Code, Antigravity) do not change the catalog.
+- Everything the assistant does here you can also do by hand, in Settings (see *How do I
+  register a provider and a model?*) or with the `/providers` and `/models` commands.
 
 ## installation :: Which systems are supported, and how do I install OpalaTex?
 
@@ -234,8 +321,10 @@ The model then appears in the catalog with the id `<provider>/<name>`. That id i
 projects store, and it never changes when you edit the connection's credentials — so
 rotating an API key does not break any project.
 
-Two useful shortcuts:
+Three useful shortcuts:
 
+- **Ask the assistant** — "register model X on connection Y" works too; see *Can
+  OpalaTex configure itself?*
 - **Import local Ollama models** — one button in Edit Models queries your running
   Ollama at `http://127.0.0.1:11434/api/tags` and registers everything it finds.
 - **Deleting a connection that still has models is refused.** That is intentional: a

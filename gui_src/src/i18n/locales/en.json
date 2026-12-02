@@ -1431,6 +1431,8 @@
     "otherPlaceholder": "Describe what you want…",
     "otherInputLabel": "Custom response",
     "answerInputLabel": "Answer",
+    "secretPlaceholder": "Not shown to the agent",
+    "secretInputLabel": "Secret value",
     "collapse": "Collapse to title bar",
     "expand": "Expand",
     "dragHint": "Drag to move this window",

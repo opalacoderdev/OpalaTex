@@ -516,6 +516,8 @@ async def terminal_input_transport(request: dict) -> str:
     kind = str(request.get("type") or "confirm")
     if kind == "ask":
         ask = _ask_question
+    elif kind == "secret":
+        ask = _ask_secret
     elif kind == "interactive_terminal":
         ask = _run_interactive_command
     else:
@@ -526,6 +528,20 @@ async def terminal_input_transport(request: dict) -> str:
 
 def _read_answer() -> str:
     return input("  → ").strip()
+
+
+def _ask_secret(request: dict) -> str:
+    """A `secret` request (an API key): read without echo, never printed back."""
+    import getpass
+
+    from rich.markup import escape
+
+    T.console.print()
+    T.console.print(f"[bold yellow]?[/bold yellow] {escape(str(request.get('prompt') or '').strip())}")
+    try:
+        return getpass.getpass("  → ").strip()
+    except EOFError:
+        return ""
 
 
 def _confirm(request: dict) -> str:

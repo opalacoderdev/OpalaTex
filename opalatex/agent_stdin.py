@@ -222,9 +222,12 @@ async def request_user_input(
     to refusing, a plan defaults to not approved).
 
     A confirmation carries yes/no choices and a default unless others are given.
-    A free-form request (``ask``, ``interactive_terminal``) carries neither unless
-    given: the desktop app's contract is that an ask never inherits the
-    confirmation's choices (``normalizeInputRequest`` in askQuestion.js).
+    A free-form request (``ask``, ``secret``, ``interactive_terminal``) carries
+    neither unless given: the desktop app's contract is that an ask never
+    inherits the confirmation's choices (``normalizeInputRequest`` in
+    askQuestion.js). A ``secret`` is a free-text answer the front-end reads
+    without showing or logging it (an API key); the event carries only the
+    prompt, and the answer reaches the tool that asked and nothing else.
     ``extra`` adds type-specific fields, such as the interactive terminal's
     ``command`` and ``term_id``.
     """
@@ -240,7 +243,7 @@ async def request_user_input(
     fut = loop.create_future()
     _gui_input_pending[req_id] = fut
 
-    free_form = input_type in ("ask", "interactive_terminal")
+    free_form = input_type in ("ask", "secret", "interactive_terminal")
     request = {
         "id": req_id,
         "prompt": prompt,

@@ -235,6 +235,8 @@ Recognized commands:
 * `/set-worker-model <id>`: set the model helpers run on (the worker model)
 * `/set-team-model <id | none>`: set the model every agent of a team runs on (`none`: the worker model)
 * `/set-model-param <name> <value>`: set a per-project model parameter
+
+When the user asks you to add, configure or switch a provider or model, do it yourself with the catalog tools instead of handing them these commands: `list_model_catalog` first, then `add_provider_connection`, `add_catalog_model`, `set_active_model` (and the update/remove tools). The user approves each change. In plan mode these tools refuse to run: put the exact calls in your plan and submit it with `create_plan`; after approval, call them. Never ask for an API key in the chat: the connection tools ask for it in a password field it never leaves.
 * `/undo`: revert the last change made by the agent
 * `/commit <msg>`: create manual shadow commit
 * `/checkpoints`: list shadow checkpoints

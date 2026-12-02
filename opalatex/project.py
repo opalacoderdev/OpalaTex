@@ -376,7 +376,7 @@ def _init_schema(db_path: str) -> None:
                 name            TEXT PRIMARY KEY,
                 created_at      TEXT NOT NULL,
                 updated_at      TEXT NOT NULL,
-                mode            TEXT NOT NULL DEFAULT 'plan',
+                mode            TEXT NOT NULL DEFAULT 'auto',
                 model           TEXT NOT NULL DEFAULT '',
                 project_name    TEXT NOT NULL DEFAULT '',
                 project_path    TEXT NOT NULL DEFAULT '',
@@ -665,6 +665,8 @@ def _inherit_chat_reasoning_effort(conn, name: str, source_chat_id: str, new_cha
 
 # The per-chat model columns, by the role name the APIs use for them.
 CHAT_MODEL_ROLES = ("model", "worker_model")
+# The project's default model columns, by the role name `set_project_model` takes.
+PROJECT_MODEL_ROLES = ("model", "worker_model", "team_model")
 
 
 def _validated_chat_model(role: str, model_id) -> str:
@@ -757,7 +759,7 @@ class ProjectData:
     # Models picked for `current_chat_id`; "" follows the project's defaults.
     chat_model: str = ""
     chat_worker_model: str = ""
-    mode: str = "plan"
+    mode: str = "auto"
     # The project's default model (stored in `projects.model`). What a turn runs
     # on is `active_model`, which lets the chat override it and falls back to the
     # catalog's global default.
@@ -2097,6 +2099,28 @@ class ProjectStore:
                 raise ChatNotFoundError(
                     f"Chat '{chat_id}' does not exist in project '{name}'"
                 )
+        return stored
+
+    def set_project_model(self, name: str, role: str, model_id) -> str:
+        """Store one of the project's default models and return the stored id.
+
+        *role* is ``"model"`` (main), ``"worker_model"`` or ``"team_model"``.
+        Only that column changes: a caller holding an older copy of the project
+        (an agent turn) must not write its other fields back. An empty id clears
+        the choice; a non-empty one must name a catalog entry, for the reason
+        `_validated_chat_model` gives. Raises ``ValueError`` for an unknown role,
+        model or project.
+        """
+        if role not in PROJECT_MODEL_ROLES:
+            raise ValueError(f"Unknown project model role '{role}'")
+        stored = validated_team_model(model_id)
+        with _conn(self.db_path) as conn:
+            cursor = conn.execute(
+                f"UPDATE projects SET {role} = ?, updated_at = ? WHERE name = ?",
+                (stored, datetime.now(timezone.utc).isoformat(), name),
+            )
+            if not cursor.rowcount:
+                raise ValueError(f"Project '{name}' does not exist")
         return stored
 
     def update_chat_core_memory(self, name: str, chat_id: str, core_memory: str) -> None:

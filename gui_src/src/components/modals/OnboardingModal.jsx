@@ -57,7 +57,7 @@ export default function OnboardingModal({ onClose, onComplete }) {
     const config = {
       project_name: t('onboarding.pilotProjectName'),
       project_path: PILOT_PROJECT_PATH,
-      mode: 'plan'
+      mode: 'auto'
     };
     if (modelId) config.model = modelId;
     return finishOnboarding(config);

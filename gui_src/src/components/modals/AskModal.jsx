@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { MessageCircleQuestion } from 'lucide-react';
 
 import FloatingAgentWindow from '../FloatingAgentWindow';
-import { askQuestionOptions, formatAskResponse } from '../../utils/askQuestion';
+import { askQuestionOptions, formatAskResponse, isSecretRequest } from '../../utils/askQuestion';
 
 const RECT_STORAGE_KEY = 'askQuestionWindowRect';
 const COLLAPSED_STORAGE_KEY = 'askQuestionWindowCollapsed';
@@ -13,11 +13,13 @@ const COLLAPSED_STORAGE_KEY = 'askQuestionWindowCollapsed';
 // agent waits for the answer.
 export default function AskModal({ askRequest, onConfirm }) {
   const { t } = useTranslation();
-  const hasProvidedOptions = Array.isArray(askRequest?.options) && askRequest.options.length > 0;
-  const options = askQuestionOptions(askRequest?.options);
+  // A secret (an API key) is typed in a password field and offers no choices.
+  const isSecret = isSecretRequest(askRequest);
+  const hasProvidedOptions = !isSecret && Array.isArray(askRequest?.options) && askRequest.options.length > 0;
+  const options = isSecret ? null : askQuestionOptions(askRequest?.options);
   const isMultiSelect = Boolean(askRequest?.is_multi_select && options);
   const [inputValue, setInputValue] = useState(() => (
-    hasProvidedOptions ? '' : String(askRequest?.default || '')
+    hasProvidedOptions || isSecret ? '' : String(askRequest?.default || '')
   ));
   const [selectedIndexes, setSelectedIndexes] = useState(() => (
     options && !isMultiSelect ? new Set([0]) : new Set()
@@ -142,7 +144,21 @@ export default function AskModal({ askRequest, onConfirm }) {
             </fieldset>
           )}
 
-          {(!options || isOtherSelected) && (
+          {isSecret && (
+            <input
+              ref={inputRef}
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              className="ask-window-input"
+              value={inputValue}
+              onChange={(event) => setInputValue(event.target.value)}
+              placeholder={t('askModal.secretPlaceholder', 'Not shown to the agent')}
+              aria-label={t('askModal.secretInputLabel', 'Secret value')}
+            />
+          )}
+
+          {!isSecret && (!options || isOtherSelected) && (
             <textarea
               ref={inputRef}
               className="ask-window-input"

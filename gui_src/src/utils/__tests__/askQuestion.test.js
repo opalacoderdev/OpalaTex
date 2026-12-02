@@ -7,6 +7,7 @@ import {
   confirmRequestDialog,
   dialogRequestKey,
   formatAskResponse,
+  isSecretRequest,
   normalizeInputRequest,
 } from '../askQuestion.js';
 
@@ -96,4 +97,13 @@ test('multi-select responses are ordered JSON arrays with optional custom text',
     }),
     JSON.stringify(['Title', 'Author', 'Abstract'])
   );
+});
+
+test('a secret request (an API key a tool asks for) is a free-text ask with no choices or default', () => {
+  const request = normalizeInputRequest({ id: 's1', prompt: 'API key?', type: 'secret' });
+  assert.deepEqual(request, { id: 's1', prompt: 'API key?', type: 'secret' });
+  assert.equal(confirmRequestDialog(request), 'ask');
+  assert.equal(isSecretRequest(request), true);
+  assert.equal(isSecretRequest({ type: 'ask' }), false);
+  assert.equal(isSecretRequest(null), false);
 });

@@ -1562,7 +1562,7 @@ DEFAULT_DB_PATH = os.path.join(
 )
 
 # Execution mode: "auto" | "plan" | "edit"
-DEFAULT_MODE = "plan"
+DEFAULT_MODE = "auto"
 
 def _get_system_lang() -> str:
     env_lang = os.getenv("OPALATEX_LANG")

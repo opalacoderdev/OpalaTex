@@ -1875,6 +1875,15 @@ def build_chat_orchestrator(project, store=None) -> MemGPTAgentBlock:
     from .monitors.agent_tools import build_monitor_tools
     orchestrator_tools.extend(wrap_tool(tool) for tool in build_monitor_tools())
 
+    # The model catalog (PROJECT_DESIGN 2.20.2). Listing is safe and plans may
+    # use it. The changes ask the user in every mode, since the catalog is
+    # shared and holds credentials; they are offered while planning too, where
+    # they refuse and say to put the change in a plan -- a model that could not
+    # see them there told the user it lacked them and handed back commands.
+    from .catalog_agent_tools import build_catalog_tools
+    catalog_read_tools, catalog_change_tools = build_catalog_tools()
+    orchestrator_tools.extend(wrap_tool(tool) for tool in catalog_read_tools)
+
     # `create_plan` halts the turn on an approval dialog, which only means
     # something where the mode is "propose, then execute". In `auto` the mode's
     # own contract is that action is pre-authorized *without* confirmation
@@ -1906,6 +1915,9 @@ def build_chat_orchestrator(project, store=None) -> MemGPTAgentBlock:
     # where the permission gate would block every call anyway.
     from .connectors.agent_tools import build_connector_tools
     orchestrator_tools.extend(wrap_tool(tool) for tool in build_connector_tools())
+    catalog_change_tools = [wrap_tool(tool) for tool in catalog_change_tools]
+    orchestrator_tools.extend(catalog_change_tools)
+    planning_tools.extend(catalog_change_tools)
     if enable_achievements:
         from .tools import update_achievements_memory
         orchestrator_tools.append(wrap_tool(update_achievements_memory))
