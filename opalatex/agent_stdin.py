@@ -562,6 +562,29 @@ def _prompt_budget_from_error(msg: str) -> tuple[int, int] | None:
     return int(match.group(1)), int(match.group(2))
 
 
+def _is_credentials_error(low: str) -> bool:
+    """Whether a lower-cased provider error says the credentials were rejected or absent.
+
+    LiteLLM's OpenAI client words a missing key as "Missing credentials. Please
+    pass an api_key ..." (raised as an InternalServerError), which names neither
+    "authentication" nor "api key".
+    """
+    return (
+        "authentication" in low
+        or "api key" in low
+        or "api_key" in low
+        or "unauthorized" in low
+        or "missing credentials" in low
+    )
+
+
+def _model_in_catalog(model_id: str) -> bool:
+    """Whether *model_id* resolves to an entry of the global model catalog."""
+    from opalatex.models_store import get_model_by_runtime_id
+
+    return get_model_by_runtime_id(model_id) is not None
+
+
 def _friendly_llm_error(exc: Exception, project=None) -> str:
     """Convert a LiteLLM/agent exception into a user-friendly message."""
     msg = str(exc)
@@ -657,7 +680,13 @@ def _friendly_llm_error(exc: Exception, project=None) -> str:
             return _("err_ollama_model_not_found", model=model.replace("ollama/", ""))
         return _("err_model_not_found", model=model)
 
-    if "authentication" in low or "api key" in low or "unauthorized" in low:
+    if _is_credentials_error(low):
+        # A model id with no catalog entry has no connection, so no credentials
+        # reach the provider. That is the cause to report: telling the user to
+        # edit the model's API key points at an entry that does not exist on
+        # this machine (e.g. a project created on another one).
+        if project is not None and _session_main_model(project) and not _model_in_catalog(model):
+            return _("err_model_not_in_catalog", model=model, error=msg)
         return _("err_auth_failed").format(model=model)
 
     if "retired" in low:

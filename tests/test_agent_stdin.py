@@ -1651,3 +1651,57 @@ async def test_thinking_panel_follows_the_resolved_capability_not_a_project_sett
 
     thoughts = [data["content"] for event, data in events if event == "thought"]
     assert thoughts == (["weighing the options"] if expect_published else [])
+
+
+_MISSING_OPENAI_CREDENTIALS = (
+    "litellm.InternalServerError: InternalServerError: OpenAIException - Missing "
+    "credentials. Please pass an api_key, workload_identity, admin_api_key, or set "
+    "the OPENAI_API_KEY or OPENAI_ADMIN_KEY environment variable."
+)
+
+
+def test_missing_credentials_for_uncataloged_model_names_the_missing_registration(monkeypatch):
+    """A project brought from another machine keeps a model id this catalog lacks."""
+    from opalatex import models_store
+    from opalatex.i18n import set_lang
+
+    monkeypatch.setattr(models_store, "get_model_by_runtime_id", lambda _id: None)
+    project = SimpleNamespace(model="openai/beam-free")
+    exc = Exception(_MISSING_OPENAI_CREDENTIALS)
+
+    set_lang("en")
+    en_msg = _friendly_llm_error(exc, project)
+    assert "'openai/beam-free' is not registered in this machine's model catalog" in en_msg
+    assert "Missing credentials" in en_msg
+
+    set_lang("pt")
+    pt_msg = _friendly_llm_error(exc, project)
+    assert "'openai/beam-free' não está cadastrado no catálogo de modelos" in pt_msg
+
+
+def test_missing_credentials_for_cataloged_model_is_an_auth_failure(monkeypatch):
+    from opalatex import models_store
+    from opalatex.i18n import set_lang
+
+    monkeypatch.setattr(
+        models_store, "get_model_by_runtime_id", lambda _id: {"id": "openai/beam-free"}
+    )
+    project = SimpleNamespace(model="openai/beam-free")
+
+    set_lang("en")
+    msg = _friendly_llm_error(Exception(_MISSING_OPENAI_CREDENTIALS), project)
+    assert "Authentication failed for openai/beam-free" in msg
+    assert "not registered" not in msg
+
+
+def test_uncataloged_model_is_not_blamed_for_unrelated_errors(monkeypatch):
+    """Environment credentials can run an uncataloged model; other errors keep their cause."""
+    from opalatex import models_store
+    from opalatex.i18n import set_lang
+
+    monkeypatch.setattr(models_store, "get_model_by_runtime_id", lambda _id: None)
+    project = SimpleNamespace(model="openai/beam-free")
+
+    set_lang("en")
+    msg = _friendly_llm_error(Exception("RateLimitError: 429 rate limit"), project)
+    assert "not registered" not in msg
