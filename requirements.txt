@@ -10,7 +10,8 @@ python-dotenv>=1.0.0
 rich>=13.0.0
 numpy>=1.21.0
 instructor>=1.15.1
-litellm>=1.95.0
+# 1.109.0: first release whose ollama_chat/ transform keeps assistant tool-call ids.
+litellm>=1.109.0
 tiktoken>=0.8.0
 tree-sitter>=0.25.0
 tree-sitter-language-pack>=1.8.0

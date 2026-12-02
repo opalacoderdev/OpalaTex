@@ -31,7 +31,10 @@ dependencies = [
     "rich>=13.0.0",
     "numpy>=1.21.0",
     "instructor>=1.15.1",
-    "litellm>=1.95.0",
+    # 1.109.0 is the first release whose `ollama_chat/` transform keeps the id of
+    # assistant tool calls, so tool results keep their `tool_call_id` on every
+    # route (see tests/test_tool_result_ids_route.py).
+    "litellm>=1.109.0",
     "tiktoken>=0.8.0",
     "chromadb>=0.4.0",
     # Symbol extraction for search_code (opalatex/code_index.py). Declared here

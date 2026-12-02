@@ -1,8 +1,11 @@
-"""Tool results name an id on the wire only when their assistant calls do.
+"""Tool results keep their ``tool_call_id`` on every route, ``ollama_chat/`` included.
 
-LiteLLM's ``ollama_chat/`` transform drops ``id`` from assistant tool calls but
-forwarded ``tool_call_id`` on tool results; mistral-large-4 on ollama.com rejected
-that with ``Unexpected tool call id <id> in tool results``.
+LiteLLM's ``ollama_chat/`` transform used to drop ``id`` from assistant tool
+calls while forwarding ``tool_call_id`` on tool results; mistral-large-4 on
+ollama.com rejected that half-id shape with ``Unexpected tool call id <id> in
+tool results``. The agent blocks then stripped the ids from the results too.
+LiteLLM 1.109.0 keeps the call ids (the minimum OpalaTex requires), so the pair
+now travels intact and the results are no longer altered.
 """
 import copy
 from types import SimpleNamespace
@@ -13,7 +16,6 @@ from litellm.llms.ollama.chat.transformation import OllamaChatConfig
 
 from agenticblocks.blocks.llm.agent import LLMAgentBlock
 from agenticblocks.blocks.llm.memgpt_agent import MemGPTAgentBlock
-from agenticblocks.utils.messages import match_tool_result_ids_to_route
 
 
 def _history(user_content='Times?'):
@@ -38,34 +40,21 @@ async def _sent(agent_class, model, history, monkeypatch):
 
 
 @pytest.mark.parametrize('agent_class', [LLMAgentBlock, MemGPTAgentBlock])
+@pytest.mark.parametrize('model', [
+    'ollama_chat/mistral-large-4:cloud',
+    'ollama/mistral-large-4:cloud',
+    'openai/gpt-test',
+    'gemini/gemini-test',
+])
 @pytest.mark.asyncio
-async def test_ollama_chat_results_lose_the_id_their_calls_lost(agent_class, monkeypatch):
+async def test_every_route_keeps_result_ids(agent_class, model, monkeypatch):
     history = _history()
     original = copy.deepcopy(history)
-    model, sent = await _sent(agent_class, 'ollama_chat/mistral-large-4:cloud', history, monkeypatch)
-
-    assert model == 'ollama_chat/mistral-large-4:cloud'
-    tool_results = [m for m in sent if m['role'] == 'tool']
-    assert [m['content'] for m in tool_results] == ['12:00', '21:00']
-    assert all('tool_call_id' not in m for m in tool_results)
-    assert sent[2] == original[2]
-    assert history == original
-
-    body = OllamaChatConfig().transform_request(model, sent, {}, {}, {})
-    wire = [m for m in body['messages'] if m['role'] in ('assistant', 'tool')]
-    assert all('id' not in call for call in wire[0]['tool_calls'])
-    assert all('tool_call_id' not in m for m in wire[1:])
-
-
-@pytest.mark.parametrize('agent_class', [LLMAgentBlock, MemGPTAgentBlock])
-@pytest.mark.parametrize('model', ['ollama/mistral-large-4:cloud', 'openai/gpt-test', 'gemini/gemini-test'])
-@pytest.mark.asyncio
-async def test_routes_that_keep_call_ids_keep_result_ids(agent_class, model, monkeypatch):
-    history = _history()
     _, sent = await _sent(agent_class, model, history, monkeypatch)
-    assert sent[2] == history[2]
+    assert sent[2] == original[2]
     assert [m.get('tool_call_id') for m in sent if m['role'] == 'tool'] == ['call-a', 'call-b']
     assert [m['content'] for m in sent if m['role'] == 'tool'] == ['12:00', '21:00']
+    assert history == original
 
 
 @pytest.mark.asyncio
@@ -77,13 +66,18 @@ async def test_image_reroute_to_openai_compatible_route_keeps_ids(monkeypatch):
     assert [m.get('tool_call_id') for m in sent if m['role'] == 'tool'] == ['call-a', 'call-b']
 
 
-def test_litellm_ollama_chat_still_drops_assistant_call_ids():
-    """Pins the transport defect the adjustment exists for.
+@pytest.mark.parametrize('agent_class', [LLMAgentBlock, MemGPTAgentBlock])
+@pytest.mark.asyncio
+async def test_ollama_chat_wire_pairs_every_result_with_its_call(agent_class, monkeypatch):
+    """What reaches Ollama: ids on both sides, never on one side only.
 
-    If LiteLLM starts forwarding the assistant call id, this fails, and the ids
-    should be kept on both sides instead of removed from the results.
+    Pins the LiteLLM behavior the minimum version (1.109.0) guarantees. If a
+    LiteLLM release drops the call ids again, this fails before a Mistral-format
+    backend starts rejecting every tool round.
     """
-    body = OllamaChatConfig().transform_request('ollama_chat/m', _history(), {}, {}, {})
+    model, sent = await _sent(agent_class, 'ollama_chat/mistral-large-4:cloud', _history(), monkeypatch)
+    body = OllamaChatConfig().transform_request(model, sent, {}, {}, {})
     assistant = next(m for m in body['messages'] if m['role'] == 'assistant')
-    assert all('id' not in call for call in assistant['tool_calls'])
-    assert match_tool_result_ids_to_route('ollama_chat/m', []) == []
+    results = [m for m in body['messages'] if m['role'] == 'tool']
+    assert [call.get('id') for call in assistant['tool_calls']] == ['call-a', 'call-b']
+    assert [m.get('tool_call_id') for m in results] == ['call-a', 'call-b']
