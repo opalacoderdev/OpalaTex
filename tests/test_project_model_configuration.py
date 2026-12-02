@@ -72,6 +72,9 @@ async def test_handle_run_refuses_project_without_model(monkeypatch):
     import opalatex.agent_stdin as stdin_mod
 
     events = []
+    # Isolated from this machine's global catalog: a global default model
+    # would resolve the chat's model and the turn would not reach the check.
+    monkeypatch.setattr("opalatex.models_store.get_default_model_id", lambda: "")
 
     class FakeMemGPT:
         async def run(self, agent_input):  # pragma: no cover - must not be reached

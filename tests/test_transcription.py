@@ -7,6 +7,7 @@ arbitrary directory, that a partially downloaded model is discarded rather than
 listed as installed, and that a failure arrives classified.
 """
 
+import importlib.util
 import json
 import struct
 from unittest.mock import AsyncMock
@@ -22,6 +23,15 @@ from agenticblocks.blocks.transcription import (
 )
 from opalatex import transcription, transcription_config as tc
 from opalatex.ide_server import AsyncHTTPServer
+
+
+# These tests reach the real `faster_whisper` package (they patch into it, or the
+# server checks that it is installed before anything else). It is an optional
+# dependency (the `speech` extra), so they are skipped when it is absent.
+requires_faster_whisper = pytest.mark.skipif(
+    importlib.util.find_spec("faster_whisper") is None,
+    reason="faster-whisper is not installed (pip install -e .[speech])",
+)
 
 
 def _wav(frames: int = 16, sample_rate: int = 16000) -> bytes:
@@ -236,6 +246,7 @@ def test_a_model_needs_weights_and_a_tokenizer_to_count_as_installed(store):
     assert tc.installed_models() == ["small"]
 
 
+@requires_faster_whisper
 def test_a_partial_download_is_discarded(store, monkeypatch):
     def half_download(size, output_dir=None):
         (tc.models_dir() / size).mkdir(parents=True, exist_ok=True)
@@ -271,6 +282,7 @@ def test_removing_a_model_that_is_not_there_says_so(store):
     assert exc.value.kind == "not_found"
 
 
+@requires_faster_whisper
 def test_each_missing_piece_names_the_one_thing_to_do_next(store):
     assert "disabled" in tc.configuration_problem()
 
@@ -296,6 +308,7 @@ def test_the_block_is_wired_to_the_installed_model(store):
 
 # ─── OpalaTex: the endpoints ─────────────────────────────────────────────────
 
+@requires_faster_whisper
 @pytest.mark.asyncio
 async def test_the_recording_is_the_request_body(store, monkeypatch):
     _install(store, "small")
@@ -340,6 +353,7 @@ async def test_an_unconfigured_install_answers_with_the_instruction(store, monke
     assert _json_body(responses[-1])["kind"] == "not_configured"
 
 
+@requires_faster_whisper
 @pytest.mark.asyncio
 async def test_audio_that_is_not_a_wav_is_a_bad_request(store):
     _install(store, "small")
@@ -359,6 +373,7 @@ async def test_audio_that_is_not_a_wav_is_a_bad_request(store):
     ("bad_request", 400), ("too_long", 400), ("not_configured", 503),
     ("connection", 503), ("unknown", 500),
 ])
+@requires_faster_whisper
 async def test_engine_failures_keep_their_classification(store, monkeypatch, kind, status):
     _install(store, "small")
     tc.save_config({"enabled": True, "model": "small"})

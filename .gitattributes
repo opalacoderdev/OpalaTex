@@ -2,3 +2,10 @@
 
 # Enforce LF for shell scripts
 *.sh text eol=lf
+
+# Skill sources are packed byte-for-byte into the store zips under
+# opalatex/assetstore/skills/, and tests compare those zips with the sources.
+# One line ending on every platform, so a zip built on Windows matches a
+# checkout on Linux and vice versa.
+skills/** text eol=lf
+assetstore_sources/** text eol=lf
