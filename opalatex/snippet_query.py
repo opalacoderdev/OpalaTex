@@ -398,9 +398,19 @@ class SnippetQueryResult:
     answer: str
     truncated: bool = False
     files_read: list[str] = field(default_factory=list)
+    model: str = ""
+    """What answered: the catalog id, or "Claude Code" with its --model."""
 
 
-def build_snippet_query_system_prompt(can_read_project: bool) -> str:
+#: How the system prompt names the read-only tools of each backend.
+PROJECT_READER_TOOLS = "list_project_files, read_project_file and search_project"
+CLAUDE_CODE_READER_TOOLS = "Glob, Grep and Read, which cannot leave the project folder"
+
+
+def build_snippet_query_system_prompt(
+    can_read_project: bool,
+    reader_tools: str = PROJECT_READER_TOOLS,
+) -> str:
     parts = [
         "You answer a one-off question about an excerpt the user selected in a document. "
         "This is not a conversation: answer once, completely, in a form that stands on its own.",
@@ -411,8 +421,8 @@ def build_snippet_query_system_prompt(can_read_project: bool) -> str:
     ]
     if can_read_project:
         parts.append(
-            "You have read-only access to the project's files through list_project_files, "
-            "read_project_file and search_project. Use them when the answer depends on more "
+            f"You have read-only access to the project's files through {reader_tools}. "
+            "Use them when the answer depends on more "
             "than the excerpt: a definition or section elsewhere in the same document, a "
             "figure, a reference, or another file in the project. Do not read what the "
             "question does not need. You cannot change any file, and you do not need to."
@@ -507,13 +517,21 @@ async def execute_snippet_query(
     )
     from opalatex.litellm_compat import wrap_agent_litellm_compat
     from opalatex.memgpt_runtime import _NATIVE_TOOL_CALL_REMINDER, _needs_native_tool_call_reminder
-    from opalatex.translation import strip_model_reasoning, strip_plain_text_wrapper
+
+    from opalatex.context_actions import resolve_route
+
+    # *model* is the chat's; the context-menu setting decides whether it is the
+    # one that answers (opalatex.context_actions).
+    route = resolve_route(model)
+    prompt = build_snippet_query_prompt(text, asked, source or SnippetQuerySource())
+    if route.kind == "claude_code":
+        return await _execute_with_claude_code(route, prompt, project_path)
 
     reader = ProjectReader(project_path) if project_path else None
     files_read: list[str] = []
     tools = reader.tools() if reader else []
 
-    selected_model = str(model or "").strip()
+    selected_model = route.model
     model_kwargs = get_agent_llm_kwargs(
         "orchestrator",
         model_override=selected_model or None,
@@ -565,9 +583,17 @@ async def execute_snippet_query(
         on_iteration=_record_reads,
     )
     wrap_agent_litellm_compat(agent)
-    res = await agent.run(_agent_mod.AgentInput(
-        prompt=build_snippet_query_prompt(text, asked, source or SnippetQuerySource()),
-    ))
+    res = await agent.run(_agent_mod.AgentInput(prompt=prompt))
+    return _query_result(
+        res,
+        files_read,
+        budget=f"{SNIPPET_QUERY_MAX_TOOL_CALLS} file reads and searches",
+        model=route.model or selected_model,
+    )
+
+
+def _query_result(res, files_read: list[str], *, budget: str, model: str = "") -> SnippetQueryResult:
+    from opalatex.translation import strip_model_reasoning, strip_plain_text_wrapper
 
     # The text that ended the turn, without what the model said beside its tool
     # calls ("Let me check page 4"): that is progress, not the answer.
@@ -578,8 +604,8 @@ async def execute_snippet_query(
     answer = strip_plain_text_wrapper(answer)
     if not answer and getattr(res, "budget_exhausted", False):
         raise ValueError(
-            f"The model used its research budget ({SNIPPET_QUERY_MAX_TOOL_CALLS} file reads "
-            "and searches) without writing an answer. Try a more specific question."
+            f"The model used its research budget ({budget}) without writing an answer. "
+            "Try a more specific question."
         )
     if not answer:
         raise ValueError("The model returned an empty answer.")
@@ -587,4 +613,67 @@ async def execute_snippet_query(
         answer=answer,
         truncated=bool(getattr(res, "truncated", False)),
         files_read=files_read,
+        model=model,
+    )
+
+
+#: Claude Code's read-only tools for a lookup. ``--restricted`` (set by the
+#: block's ``isolated``) confines them to the working directory, the project.
+CLAUDE_CODE_LOOKUP_TOOLS = ["Glob", "Grep", "Read"]
+
+
+async def _execute_with_claude_code(route, prompt: str, project_path: str | None) -> SnippetQueryResult:
+    """A lookup through the Claude Code CLI, reading the project with its own tools.
+
+    The research is bounded by ``--max-turns`` (``SNIPPET_QUERY_MAX_ITERATIONS``
+    model turns) instead of OpalaTex's tool-call budget, and the paths come
+    from Claude Code's ``Read`` calls. Claude Code has no forced final answer:
+    a run that spends its turns without answering is reported as such.
+    """
+    import agenticblocks.blocks.llm.agent as _agent_mod
+    from opalatex.context_actions import build_claude_code_agent, claude_code_label
+
+    project_dir = os.path.realpath(project_path) if project_path else ""
+    if project_dir and not os.path.isdir(project_dir):
+        raise ValueError(f"The project folder does not exist: {project_path}")
+    files_read: list[str] = []
+
+    def _record_read(event) -> None:
+        if event.tool != "Read":
+            return
+        try:
+            path = json.loads(event.arguments or "{}").get("file_path")
+        except (TypeError, ValueError, AttributeError):
+            return
+        if not path:
+            return
+        path = str(path)
+        if project_dir:
+            try:
+                relative = os.path.relpath(os.path.realpath(path), project_dir)
+                if not relative.startswith(".."):
+                    path = relative.replace(os.sep, "/")
+            except ValueError:
+                pass
+        if path not in files_read:
+            files_read.append(path)
+
+    agent = build_claude_code_agent(
+        route,
+        name="snippet_query",
+        system_prompt=build_snippet_query_system_prompt(
+            bool(project_dir), reader_tools=CLAUDE_CODE_READER_TOOLS,
+        ),
+        tools=CLAUDE_CODE_LOOKUP_TOOLS if project_dir else None,
+        cwd=project_dir or None,
+        max_turns=SNIPPET_QUERY_MAX_ITERATIONS,
+        effort=SNIPPET_QUERY_REASONING_EFFORT,
+    )
+    agent.on_tool_start = _record_read
+    res = await agent.run(_agent_mod.AgentInput(prompt=prompt))
+    return _query_result(
+        res,
+        files_read,
+        budget=f"{SNIPPET_QUERY_MAX_ITERATIONS} turns",
+        model=claude_code_label(route.model),
     )

@@ -2860,78 +2860,116 @@ async def _handle_run(data: dict):
                     else:
                         print_event("error", {"message": f"Tool '{tname}' not found"})
         
-        model_params = data.get("model_params") or {}
-        model_kwargs = {}
-        if model_params.get("max_tokens") is not None:
-            model_kwargs["max_tokens"] = int(model_params["max_tokens"])
-        if model_params.get("num_ctx") is not None:
-            model_kwargs["num_ctx"] = int(model_params["num_ctx"])
-        if model_params.get("temperature") is not None:
-            model_kwargs["temperature"] = float(model_params["temperature"])
-        if model_params.get("reasoning_effort"):
-            model_kwargs["reasoning_effort"] = model_params["reasoning_effort"]
-        
-        # `think` is deliberately absent here. It is resolved from the selected
-        # model's catalog entry by `get_agent_llm_kwargs` below
-        # (config.resolve_think_request), which is also where a configured
-        # reasoning effort becomes the level sent to the provider. Hardcoding
-        # `True` at this layer overrode that resolution -- these kwargs are
-        # merged *over* the resolved ones -- so every custom agent asked for
-        # full thinking no matter what the catalog said. The resolved value
-        # still gates the Thinking panel (`publish_reasoning`), and
-        # `_apply_model_thinking_capability` still drops it for a model that
-        # does not declare support.
-        # Inline editing applies a single final replacement. It must never expose
-        # partial model output, regardless of a global streaming default.
-        model_kwargs["stream"] = False if agent_type == "inline_editor" else bool(model_params.get("stream", True))
-
-        agent_kwargs = {}
-        if model_params.get("max_iterations") is not None:
-            agent_kwargs["max_iterations"] = int(model_params["max_iterations"])
-        if model_params.get("max_tool_calls") is not None:
-            agent_kwargs["max_tool_calls"] = int(model_params["max_tool_calls"])
-
-        from opalatex.config import (
-            resolve_model_route,
-            get_agent_model,
-            get_agent_llm_kwargs,
-            normalize_ollama_api_base_for_litellm,
-            sanitize_litellm_kwargs_for_model,
-        )
-        
-        _model = model or DEFAULT_MODEL
-        _agent_name = agent_type or "custom_agent"
-        _model = get_agent_model(_agent_name, _model)
-        
-        # Merge global kwargs so we get the cloud API base and keys
-        # The model that will actually run is `_model`, so its own catalog entry
-        # is the one whose parameters (and credentials) must be resolved -- the
-        # role's default model may be a different entry entirely.
-        _global_kwargs = get_agent_llm_kwargs(_agent_name, model_override=_model)
-        _global_kwargs.update(model_kwargs)
-        _global_kwargs = _apply_model_thinking_capability(_model, _global_kwargs)
-        _model = resolve_model_route(_model, _global_kwargs)
-        model_kwargs = sanitize_litellm_kwargs_for_model(_model, _global_kwargs)
-        if model_kwargs.get("api_base"):
-            model_kwargs["api_base"] = normalize_ollama_api_base_for_litellm(
-                _model,
-                model_kwargs["api_base"],
+        # The inline editor is a context-menu action: the context-menu model
+        # setting decides which model answers (opalatex.context_actions).
+        context_route = None
+        if agent_type == "inline_editor":
+            from opalatex.context_actions import (
+                ContextActionError,
+                build_claude_code_agent,
+                resolve_route,
             )
+            try:
+                context_route = resolve_route(model)
+                if context_route.kind == "claude_code":
+                    if tools_list:
+                        raise ContextActionError(
+                            "The inline editor cannot pass OpalaTex tools to the Claude Code CLI."
+                        )
+                    agent = build_claude_code_agent(
+                        context_route,
+                        name=agent_type,
+                        system_prompt=system_prompt,
+                    )
+            except ContextActionError as exc:
+                print_event("error", {"agent": agent_type, "message": str(exc)})
+                print_event("agent_finished", {"agent": agent_type})
+                return
 
-        if _agent_name == "worker":
-            agent_kwargs["use_shared_router"] = False
-        agent = LLMAgentBlock(
-            name=agent_type or "custom_agent",
-            system_prompt=system_prompt,
-            model=_model,
-            tools=tools_list,
-            model_kwargs=model_kwargs,
-            **agent_kwargs
-        )
+        if agent is None:
+            model_params = data.get("model_params") or {}
+            if context_route is not None and not context_route.follows_chat:
+                # The chat's parameters were chosen for the chat's model; a
+                # different model runs with its own catalog parameters.
+                model_params = {}
+            model_kwargs = {}
+            if model_params.get("max_tokens") is not None:
+                model_kwargs["max_tokens"] = int(model_params["max_tokens"])
+            if model_params.get("num_ctx") is not None:
+                model_kwargs["num_ctx"] = int(model_params["num_ctx"])
+            if model_params.get("temperature") is not None:
+                model_kwargs["temperature"] = float(model_params["temperature"])
+            if model_params.get("reasoning_effort"):
+                model_kwargs["reasoning_effort"] = model_params["reasoning_effort"]
+        
+            # `think` is deliberately absent here. It is resolved from the selected
+            # model's catalog entry by `get_agent_llm_kwargs` below
+            # (config.resolve_think_request), which is also where a configured
+            # reasoning effort becomes the level sent to the provider. Hardcoding
+            # `True` at this layer overrode that resolution -- these kwargs are
+            # merged *over* the resolved ones -- so every custom agent asked for
+            # full thinking no matter what the catalog said. The resolved value
+            # still gates the Thinking panel (`publish_reasoning`), and
+            # `_apply_model_thinking_capability` still drops it for a model that
+            # does not declare support.
+            # Inline editing applies a single final replacement. It must never expose
+            # partial model output, regardless of a global streaming default.
+            model_kwargs["stream"] = False if agent_type == "inline_editor" else bool(model_params.get("stream", True))
+
+            agent_kwargs = {}
+            if model_params.get("max_iterations") is not None:
+                agent_kwargs["max_iterations"] = int(model_params["max_iterations"])
+            if model_params.get("max_tool_calls") is not None:
+                agent_kwargs["max_tool_calls"] = int(model_params["max_tool_calls"])
+
+            from opalatex.config import (
+                resolve_model_route,
+                get_agent_model,
+                get_agent_llm_kwargs,
+                normalize_ollama_api_base_for_litellm,
+                sanitize_litellm_kwargs_for_model,
+            )
+        
+            _model = model or DEFAULT_MODEL
+            _agent_name = agent_type or "custom_agent"
+            if context_route is not None and not context_route.follows_chat:
+                # Chosen explicitly in Settings: no agents.yaml role override.
+                _model = context_route.model
+            else:
+                _model = get_agent_model(_agent_name, _model)
+        
+            # Merge global kwargs so we get the cloud API base and keys
+            # The model that will actually run is `_model`, so its own catalog entry
+            # is the one whose parameters (and credentials) must be resolved -- the
+            # role's default model may be a different entry entirely.
+            _global_kwargs = get_agent_llm_kwargs(_agent_name, model_override=_model)
+            _global_kwargs.update(model_kwargs)
+            _global_kwargs = _apply_model_thinking_capability(_model, _global_kwargs)
+            _model = resolve_model_route(_model, _global_kwargs)
+            model_kwargs = sanitize_litellm_kwargs_for_model(_model, _global_kwargs)
+            if model_kwargs.get("api_base"):
+                model_kwargs["api_base"] = normalize_ollama_api_base_for_litellm(
+                    _model,
+                    model_kwargs["api_base"],
+                )
+
+            if _agent_name == "worker":
+                agent_kwargs["use_shared_router"] = False
+            agent = LLMAgentBlock(
+                name=agent_type or "custom_agent",
+                system_prompt=system_prompt,
+                model=_model,
+                tools=tools_list,
+                model_kwargs=model_kwargs,
+                **agent_kwargs
+            )
     from opalatex.litellm_compat import wrap_agent_litellm_compat
     agent.user_prompt_prefix = getattr(current_project, "user_prompt_prefix", "")
-    wrap_agent_litellm_compat(agent)
-    attach_usage_tracking(agent)
+    # The LiteLLM compatibility layer and the per-request usage hook wrap the
+    # agent's completion call; an agent backed by a CLI has none to wrap.
+    if hasattr(agent, "_acompletion"):
+        wrap_agent_litellm_compat(agent)
+        attach_usage_tracking(agent)
 
     # Whether the model's reasoning is published at all (thought events, Thinking
     # panel). Read off the resolved wire flag rather than any user setting: the

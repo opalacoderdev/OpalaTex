@@ -105,6 +105,9 @@ export function useSnippetQuery({ model = '', projectPath = '' } = {}) {
         answer: data.answer || '',
         truncated: Boolean(data.truncated),
         filesRead: Array.isArray(data.files_read) ? data.files_read : [],
+        // What actually answered: the context-menu model setting may differ
+        // from the chat's model this hook was given.
+        model: data.model || model || '',
       };
       setQuery((prev) => (prev ? {
         ...prev,
@@ -163,7 +166,7 @@ export function useSnippetQuery({ model = '', projectPath = '' } = {}) {
         excerpt: current.excerpt,
         exchanges,
         source: current.source,
-        model,
+        model: [...new Set(exchanges.map(e => e.model).filter(Boolean))].join(', ') || model,
         date: new Date(),
       });
       // Named after the first question: it is what the look-up was opened for.

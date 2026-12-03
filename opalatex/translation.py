@@ -154,9 +154,22 @@ async def execute_translation(
 
     import agenticblocks.blocks.llm.agent as _agent_mod
     from opalatex.config import get_agent_model, get_agent_llm_kwargs
+    from opalatex.context_actions import build_claude_code_agent, resolve_route
     from opalatex.litellm_compat import wrap_agent_litellm_compat
 
-    selected_model = str(model or "").strip()
+    # *model* is the chat's; the context-menu setting decides whether it is the
+    # one that answers (opalatex.context_actions).
+    route = resolve_route(model)
+    if route.kind == "claude_code":
+        agent = build_claude_code_agent(
+            route,
+            name="snippet_translation",
+            system_prompt=build_translation_system_prompt(target_language),
+        )
+        res = await agent.run(_agent_mod.AgentInput(prompt=snippet))
+        return _translated_text(res.response)
+
+    selected_model = route.model
     model_kwargs = get_agent_llm_kwargs(
         "orchestrator",
         model_override=selected_model or None,
@@ -176,9 +189,13 @@ async def execute_translation(
     )
     wrap_agent_litellm_compat(agent)
     res = await agent.run(_agent_mod.AgentInput(prompt=snippet))
+    return _translated_text(res.response)
 
-    answer = strip_model_reasoning(res.response)
-    if not answer and str(res.response or "").strip():
+
+def _translated_text(response: str | None) -> str:
+    """The translation in a model's reply, or ``ValueError`` when there is none."""
+    answer = strip_model_reasoning(response)
+    if not answer and str(response or "").strip():
         raise ValueError(
             "The model answered with reasoning only and no translation."
         )

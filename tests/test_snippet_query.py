@@ -375,7 +375,8 @@ async def test_endpoint_returns_the_answer_and_passes_the_source(monkeypatch, pr
 
         captured.update(excerpt=excerpt, question=question, source=source,
                         project_path=project_path, model=model)
-        return SnippetQueryResult(answer="Answer.", truncated=True, files_read=["main.tex"])
+        return SnippetQueryResult(answer="Answer.", truncated=True, files_read=["main.tex"],
+                                  model="ollama/test")
 
     monkeypatch.setattr("opalatex.snippet_query.execute_snippet_query", fake_execute)
     server, responses = _server_with_capture()
@@ -390,7 +391,8 @@ async def test_endpoint_returns_the_answer_and_passes_the_source(monkeypatch, pr
 
     status, body = responses[0]
     assert status == 200
-    assert body == {"success": True, "answer": "Answer.", "truncated": True, "files_read": ["main.tex"]}
+    assert body == {"success": True, "answer": "Answer.", "truncated": True,
+                    "files_read": ["main.tex"], "model": "ollama/test"}
     assert captured["source"].page == 2 and captured["source"].document_path == "main.pdf"
     assert captured["project_path"] == str(project)
     assert captured["model"] == "ollama/test"

@@ -97,6 +97,15 @@ export default function SettingsModal({
   const [promptEvolutionMaxTokens, setPromptEvolutionMaxTokens] = React.useState(4096);
   const [translateTargetLang, setTranslateTargetLang] = React.useState('');
   const [isCustomTranslateLang, setIsCustomTranslateLang] = React.useState(false);
+  // Model of the context-menu actions (Translate, Look up, inline editor);
+  // see opalatex/context_actions.py. `model` is a catalog id for 'catalog'
+  // and Claude Code's --model value for 'claude_code'.
+  const [contextActions, setContextActions] = React.useState({
+    setting: { source: 'chat', model: '' },
+    models: [],
+    claudeCode: { found: false, problem: '', model_suggestions: [] },
+    error: '',
+  });
   const [imageGen, setImageGen] = React.useState({ enabled: true, model: '', size: '1024x1024', output_dir: 'figures' });
   const [externalAccess, setExternalAccess] = React.useState({ enabled: false, mcp_command: [], error: '' });
   const [imageModels, setImageModels] = React.useState([]);
@@ -213,6 +222,19 @@ export default function SettingsModal({
         const saved = String(cfg.translate_target_lang || '');
         setTranslateTargetLang(saved);
         setIsCustomTranslateLang(Boolean(saved) && !TRANSLATE_LANGUAGES.some(l => l.value === saved));
+      })
+      .catch(() => { });
+
+    fetch('/api/settings/context-actions')
+      .then(r => r.ok ? r.json() : null)
+      .then(cfg => {
+        if (!cfg) return;
+        setContextActions(prev => ({
+          ...prev,
+          setting: cfg.context_actions_model || { source: 'chat', model: '' },
+          models: Array.isArray(cfg.models) ? cfg.models : [],
+          claudeCode: cfg.claude_code || prev.claudeCode,
+        }));
       })
       .catch(() => { });
 
@@ -372,6 +394,23 @@ export default function SettingsModal({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ translate_target_lang: value }),
     }).catch(() => { });
+  };
+
+  const saveContextActionsSetting = (setting) => {
+    setContextActions(prev => ({ ...prev, setting, error: '' }));
+    // A catalog choice is saved once a model is picked; the backend refuses
+    // a catalog source without one.
+    if (setting.source === 'catalog' && !setting.model) return;
+    fetch('/api/settings/context-actions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ context_actions_model: setting }),
+    })
+      .then(async r => {
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) setContextActions(prev => ({ ...prev, error: data.error || `HTTP ${r.status}` }));
+      })
+      .catch(err => setContextActions(prev => ({ ...prev, error: String(err?.message || err) })));
   };
 
   const saveThoughtContextTokens = (value) => {
@@ -742,6 +781,80 @@ export default function SettingsModal({
                 )}
                 <span style={{ fontSize: '11px', color: 'var(--vscode-descriptionForeground)' }}>
                   {t('settingsModal.translateToHint', 'Target language used by the "Translate selection" action in the PDF viewer and the Markdown preview.')}
+                </span>
+              </div>
+
+              {/* Context-menu model: which model answers Translate, Look up and
+                  the inline editor. Pronounce is not one of them (speech model). */}
+              <div className="flex flex-col" style={{ gap: '6px' }}>
+                <label className="vscode-sidebar-section-title" style={{ padding: 0 }}>{t('settingsModal.contextActionsModel', 'Context-menu model')}</label>
+                <select
+                  value={contextActions.setting.source}
+                  onChange={(e) => {
+                    const source = e.target.value;
+                    const model = source === 'catalog'
+                      ? (contextActions.models[0]?.id || '')
+                      : '';
+                    saveContextActionsSetting({ source, model });
+                  }}
+                  className="vscode-settings-input"
+                  style={{ width: '100%' }}
+                >
+                  <option value="chat">{t('settingsModal.contextActionsSourceChat', "Same as the chat's model")}</option>
+                  <option value="catalog" disabled={contextActions.models.length === 0}>{t('settingsModal.contextActionsSourceCatalog', 'A model from the catalog')}</option>
+                  <option value="claude_code">{t('settingsModal.contextActionsSourceClaudeCode', 'Claude Code CLI')}</option>
+                </select>
+                {contextActions.setting.source === 'catalog' && (
+                  <select
+                    value={contextActions.setting.model}
+                    onChange={(e) => saveContextActionsSetting({ source: 'catalog', model: e.target.value })}
+                    className="vscode-settings-input"
+                    style={{ width: '100%' }}
+                  >
+                    {!contextActions.models.some(m => m.id === contextActions.setting.model) && (
+                      <option value={contextActions.setting.model}>
+                        {contextActions.setting.model
+                          ? t('settingsModal.contextActionsMissingModel', '{{model}} (not in the catalog)', { model: contextActions.setting.model })
+                          : t('settingsModal.contextActionsPickModel', 'Choose a model')}
+                      </option>
+                    )}
+                    {contextActions.models.map(m => (
+                      <option key={m.id} value={m.id}>
+                        {m.name || m.id}{m.connection_label ? ` (${m.connection_label})` : (m.provider ? ` (${m.provider})` : '')}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {contextActions.setting.source === 'claude_code' && (
+                  <>
+                    <input
+                      type="text"
+                      list="context-actions-claude-models"
+                      value={contextActions.setting.model}
+                      placeholder={t('settingsModal.contextActionsClaudeModelPlaceholder', "Claude Code's default model")}
+                      onChange={(e) => setContextActions(prev => ({ ...prev, setting: { source: 'claude_code', model: e.target.value } }))}
+                      onBlur={(e) => saveContextActionsSetting({ source: 'claude_code', model: e.target.value.trim() })}
+                      className="vscode-settings-input"
+                      style={{ width: '100%' }}
+                    />
+                    <datalist id="context-actions-claude-models">
+                      {(contextActions.claudeCode.model_suggestions || []).map(m => <option key={m} value={m} />)}
+                    </datalist>
+                    {!contextActions.claudeCode.found && (
+                      <span style={{ fontSize: '11px', color: 'var(--vscode-errorForeground, #f48771)' }}>
+                        {contextActions.claudeCode.problem || t('settingsModal.contextActionsClaudeMissing', 'Claude Code was not found.')}
+                      </span>
+                    )}
+                    <span style={{ fontSize: '11px', color: 'var(--vscode-descriptionForeground)' }}>
+                      {t('settingsModal.contextActionsClaudeHint', 'Runs `claude -p` with your Claude Code sign-in, without your CLAUDE.md, hooks, plugins or MCP servers. Look up reads the project with Claude Code\'s Read, Grep and Glob, confined to the project folder. Usage counts against your Claude Code plan or API key.')}
+                    </span>
+                  </>
+                )}
+                {contextActions.error && (
+                  <span style={{ fontSize: '11px', color: 'var(--vscode-errorForeground, #f48771)' }}>{contextActions.error}</span>
+                )}
+                <span style={{ fontSize: '11px', color: 'var(--vscode-descriptionForeground)' }}>
+                  {t('settingsModal.contextActionsHint', 'Model used by "Translate selection", "Look up the selection…", and the editor\'s "Generate Content", "Refine Selection", "Create Illustration" and Ctrl+L prompt. "Ask about" and the PDF\'s "Edit excerpt…" stay on the chat\'s model, and "Pronounce" uses the speech settings below.')}
                 </span>
               </div>
 

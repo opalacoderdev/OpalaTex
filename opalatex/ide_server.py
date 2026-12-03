@@ -7165,6 +7165,25 @@ class AsyncHTTPServer:
                 "translate_target_lang": target_lang,
             }).encode('utf-8'), "application/json")
 
+        elif path == '/api/settings/context-actions' and method == 'GET':
+            from opalatex.context_actions import describe_for_settings
+            try:
+                # Looking Claude Code up asks an interactive shell for its PATH.
+                info = await asyncio.to_thread(describe_for_settings)
+                self.send_response(writer, 200, json.dumps(info).encode('utf-8'), "application/json")
+            except Exception as e:
+                self.send_response(writer, 500, json.dumps({"error": str(e)}).encode('utf-8'), "application/json")
+
+        elif path == '/api/settings/context-actions' and method == 'POST':
+            from opalatex.context_actions import SETTING_KEY, ContextActionError, save_setting
+            try:
+                setting = save_setting(data.get(SETTING_KEY))
+                self.send_response(writer, 200, json.dumps({
+                    "success": True, SETTING_KEY: setting,
+                }).encode('utf-8'), "application/json")
+            except ContextActionError as e:
+                self.send_response(writer, 400, json.dumps({"error": str(e)}).encode('utf-8'), "application/json")
+
         elif path == '/api/settings/sandbox' and method == 'GET':
             from opalatex.sandbox_config import load_config
             from opalatex.docker_sandbox import verify_docker
@@ -7269,6 +7288,7 @@ class AsyncHTTPServer:
                     "answer": result.answer,
                     "truncated": result.truncated,
                     "files_read": result.files_read,
+                    "model": result.model,
                 }).encode('utf-8'), "application/json")
             except ValueError as e:
                 self.send_response(writer, 400, json.dumps({"error": str(e)}).encode('utf-8'), "application/json")
