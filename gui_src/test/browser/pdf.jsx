@@ -41,10 +41,31 @@ const TEXT_PAGES = [
 ];
 const LOOKUP_ANSWER = 'It is a **tropical** rainforest.';
 
+// A document with an outline (bookmarks), for the outline sidebar: four A4
+// pages, sections and subsections pointing at a height on their page (`top`
+// is a PDF y, measured up from the bottom of the 842pt page).
+const OUTLINE_PAGES = [
+  { w: 595, h: 842, rgb: [0.95, 0.95, 0.9] },
+  { w: 595, h: 842, rgb: [0.9, 0.95, 0.95] },
+  { w: 595, h: 842, rgb: [0.95, 0.9, 0.95] },
+  { w: 595, h: 842, rgb: [0.9, 0.9, 0.95] },
+];
+const OUTLINE = [
+  { title: '1 Introduction', page: 0, top: 820, children: [
+    { title: '1.1 Motivation', page: 0, top: 400 },
+    { title: '1.2 Scope', page: 1, top: 820 },
+  ] },
+  { title: '2 Methods', page: 2, top: 820, children: [
+    { title: '2.1 Data', page: 2, top: 300 },
+  ] },
+  { title: '3 Results', page: 3, top: 820 },
+];
+window.__outline = OUTLINE;
+
 // A minimal, well-formed PDF: one filled rectangle per page, optionally a line
-// of Helvetica text over it, and an xref table with real offsets so pdf.js does
-// not have to reconstruct anything.
-function buildPdf(pages) {
+// of Helvetica text over it, optionally an outline, and an xref table with real
+// offsets so pdf.js does not have to reconstruct anything.
+function buildPdf(pages, outline = null) {
   const objects = ['<< /Type /Catalog /Pages 2 0 R >>', null];
   const kids = [];
   pages.forEach((page, i) => {
@@ -61,6 +82,29 @@ function buildPdf(pages) {
     kids.push(`${pageNumber} 0 R`);
   });
   objects[1] = `<< /Type /Pages /Kids [${kids.join(' ')}] /Count ${pages.length} >>`;
+  if (outline) {
+    // Object numbers are 1-based: the next free one is objects.length + 1.
+    const rootNumber = objects.length + 1;
+    objects.push(null);
+    const addLevel = (items, parentNumber) => {
+      const numbers = items.map(() => { objects.push(null); return objects.length; });
+      items.forEach((item, i) => {
+        const childNumbers = item.children ? addLevel(item.children, numbers[i]) : [];
+        const links = [`/Parent ${parentNumber} 0 R`];
+        if (i > 0) links.push(`/Prev ${numbers[i - 1]} 0 R`);
+        if (i < items.length - 1) links.push(`/Next ${numbers[i + 1]} 0 R`);
+        if (childNumbers.length) {
+          links.push(`/First ${childNumbers[0]} 0 R /Last ${childNumbers[childNumbers.length - 1]} 0 R /Count ${childNumbers.length}`);
+        }
+        objects[numbers[i] - 1] = `<< /Title (${item.title}) ${links.join(' ')}`
+          + ` /Dest [${3 + item.page * 2} 0 R /XYZ 0 ${item.top} null] >>`;
+      });
+      return numbers;
+    };
+    const top = addLevel(outline, rootNumber);
+    objects[rootNumber - 1] = `<< /Type /Outlines /First ${top[0]} 0 R /Last ${top[top.length - 1]} 0 R /Count ${top.length} >>`;
+    objects[0] = `<< /Type /Catalog /Pages 2 0 R /Outlines ${rootNumber} 0 R >>`;
+  }
 
   let out = '%PDF-1.4\n';
   const offsets = objects.map((body, i) => {
@@ -75,7 +119,7 @@ function buildPdf(pages) {
   return out;
 }
 
-const pdfUrlFor = (pages) => URL.createObjectURL(new Blob([buildPdf(pages)], { type: 'application/pdf' }));
+const pdfUrlFor = (pages, outline) => URL.createObjectURL(new Blob([buildPdf(pages, outline)], { type: 'application/pdf' }));
 
 // The checks read menu labels and the text the viewer writes into a note, so
 // the language is fixed rather than taken from the machine running the suite.
@@ -129,6 +173,7 @@ window.fetch = async (input, init = {}) => {
 function Harness() {
   const [urls, setUrls] = React.useState(() => ({
     main: pdfUrlFor(PAGES), other: pdfUrlFor(OTHER_PAGES), text: pdfUrlFor(TEXT_PAGES),
+    outline: pdfUrlFor(OUTLINE_PAGES, OUTLINE),
   }));
   const [tab, setTab] = React.useState('main');
   const viewStates = React.useRef({});

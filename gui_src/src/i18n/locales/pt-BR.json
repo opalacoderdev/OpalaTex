@@ -34,6 +34,10 @@
         "name": "Studio",
         "description": "Editor e pré-visualização em cima, chat e terminal embaixo"
       },
+      "study": {
+        "name": "Estudo",
+        "description": "Um leitor de PDF: o documento com seu sumário e o chat para perguntar sobre ele"
+      },
       "cli": {
         "name": "CLI",
         "description": "O terminal ocupa a janela; arquivos e chat se expandem ao lado"
@@ -349,7 +353,10 @@
     "latexHelpSnippets": "Insere snippets LaTeX comuns.",
     "showLatexCode": "Ver código LaTeX",
     "codeButton": "Código",
-    "showPdfOnly": "Ver apenas o PDF"
+    "showPdfOnly": "Ver apenas o PDF",
+    "studyNoPdf": "Nenhum PDF aberto",
+    "studyNoPdfHint": "Abra um dos PDFs do projeto para lê-lo aqui.",
+    "studyOpenPdf": "Abrir um PDF"
   },
   "pdfPreview": {
     "annotationSelectionLost": "Não foi possível ler a área selecionada. Selecione o texto novamente e tente de novo.",
@@ -380,7 +387,14 @@
     "searchPlaceholder": "Buscar no PDF...",
     "technicalDetails": "Ver detalhes tecnicos (log completo)",
     "toggleAnnotations": "Alternar anotações do PDF",
-    "viewLatexCode": "Ver código LaTeX"
+    "viewLatexCode": "Ver código LaTeX",
+    "outlineTitle": "Sumário",
+    "outlineShow": "Mostrar sumário",
+    "outlineHide": "Ocultar sumário",
+    "outlineExpand": "Expandir",
+    "outlineCollapse": "Recolher",
+    "outlineUntitled": "(sem título)",
+    "outlineEmpty": "Este PDF não tem sumário."
   },
   "graphicPreview": {
     "rendering": "renderizando...",
@@ -2246,5 +2260,13 @@
     "system": "Sistema",
     "note": "nota",
     "round": "rodada {{round}}"
+  },
+  "studyPdfPicker": {
+    "title": "Abrir um PDF para estudar",
+    "close": "Fechar",
+    "cancel": "Cancelar",
+    "filter": "Filtrar pelo nome",
+    "noMatch": "Nenhum PDF corresponde ao filtro.",
+    "none": "Este projeto não tem arquivos PDF. Adicione um ao projeto, ou compile um documento LaTeX, e abra-o pelo explorer."
   }
 }

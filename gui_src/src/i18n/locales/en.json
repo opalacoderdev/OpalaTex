@@ -34,6 +34,10 @@
         "name": "Studio",
         "description": "Editor and preview on top, chat and terminal below"
       },
+      "study": {
+        "name": "Study",
+        "description": "A PDF reader: the document with its outline, and the chat to ask about it"
+      },
       "cli": {
         "name": "CLI",
         "description": "The terminal fills the window; files and chat expand beside it"
@@ -349,7 +353,10 @@
     "latexHelpSnippets": "Insert common LaTeX snippets.",
     "showLatexCode": "View LaTeX code",
     "codeButton": "Code",
-    "showPdfOnly": "View PDF only"
+    "showPdfOnly": "View PDF only",
+    "studyNoPdf": "No PDF open",
+    "studyNoPdfHint": "Open one of the project's PDFs to read it here.",
+    "studyOpenPdf": "Open a PDF"
   },
   "pdfPreview": {
     "annotationSelectionLost": "Could not read the selected area. Select the text again and retry.",
@@ -380,7 +387,14 @@
     "searchPlaceholder": "Search PDF...",
     "technicalDetails": "View Technical Details (Full Log)",
     "toggleAnnotations": "Toggle PDF annotations",
-    "viewLatexCode": "View LaTeX code"
+    "viewLatexCode": "View LaTeX code",
+    "outlineTitle": "Outline",
+    "outlineShow": "Show outline",
+    "outlineHide": "Hide outline",
+    "outlineExpand": "Expand",
+    "outlineCollapse": "Collapse",
+    "outlineUntitled": "(untitled)",
+    "outlineEmpty": "This PDF has no outline."
   },
   "graphicPreview": {
     "rendering": "rendering...",
@@ -2193,5 +2207,13 @@
     "system": "System",
     "note": "note",
     "round": "round {{round}}"
+  },
+  "studyPdfPicker": {
+    "title": "Open a PDF to study",
+    "close": "Close",
+    "cancel": "Cancel",
+    "filter": "Filter by name",
+    "noMatch": "No PDF matches the filter.",
+    "none": "This project has no PDF files. Add one to the project, or compile a LaTeX document, and open it from the explorer."
   }
 }

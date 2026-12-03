@@ -6,7 +6,7 @@ import { viewportPointToApp, viewportPxToApp } from '../utils/uiScale';
 import { clampViewAnchor, isAnchorLaidOut, scrollTopForAnchor, viewAnchorAt } from '../utils/pdfViewState';
 import { useTranslation } from 'react-i18next';
 import { useCustomDialog } from './modals/CustomDialogProvider';
-import { ArrowLeft, Download, PanelRightClose, ZoomIn, ZoomOut, RotateCcw, ChevronUp, ChevronDown, Search, X, MessageSquareOff, MessageSquare, Sparkles, MonitorPlay, RefreshCw, Code2 } from 'lucide-react';
+import { ArrowLeft, Download, PanelRightClose, ZoomIn, ZoomOut, RotateCcw, ChevronUp, ChevronDown, Search, X, MessageSquareOff, MessageSquare, Sparkles, MonitorPlay, RefreshCw, Code2, ListTree } from 'lucide-react';
 import PdfContextMenu, { ANNOTATION_COLORS } from './PdfContextMenu';
 import TranslationPopup from './TranslationPopup';
 import SpeechPopup from './SpeechPopup';
@@ -21,6 +21,8 @@ import { writeClipboard } from '../utils/clipboard';
 import PdfAnnotationLayer from './PdfAnnotationLayer';
 import PdfNotePopup from './PdfNotePopup';
 import PdfPresentMode from './PdfPresentMode';
+import PdfOutlinePanel from './PdfOutlinePanel';
+import { resolvePdfOutline } from '../utils/pdfOutline';
 import { getPreference, setPreference } from '../utils/preferences.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(
@@ -33,6 +35,11 @@ const PDF_DOCUMENT_OPTIONS = {
 };
 
 const DEFAULT_PDF_SCALE = 1.2;
+
+// The reading line the outline's current section is measured at, as a fraction
+// of the view's height from its top: a heading scrolled this far up has been
+// reached.
+const OUTLINE_READING_LINE = 0.25;
 
 // How long a restored position may wait for the pages above it to be laid out.
 // react-pdf sizes a page as soon as pdf.js loads it, before painting it, so this
@@ -72,6 +79,17 @@ const PdfPreview = forwardRef(({ chatModel = '', base64Pdf, sourceUrl, directUrl
   const [annotationError, setAnnotationError] = useState('');
   const [annotationTooltip, setAnnotationTooltip] = useState(null);
   const [isPresenting, setIsPresenting] = useState(false);
+  // The document's outline (utils/pdfOutline.js) and whether its sidebar is
+  // open. It starts hidden in every viewer and layout: only the toolbar's
+  // outline button shows it.
+  const [outline, setOutline] = useState([]);
+  const [isOutlineOpen, setIsOutlineOpen] = useState(false);
+  // Where the reader is, `{ page, offset }` as `viewAnchorAt` gives it, taken
+  // at a reading line a little below the top of the view: what the outline
+  // marks as the current section. Tracked only while the outline is open.
+  const [readingPosition, setReadingPosition] = useState(null);
+  const isOutlineOpenRef = useRef(isOutlineOpen);
+  isOutlineOpenRef.current = isOutlineOpen;
   const containerRef = useRef(null);
 
   // Translating an excerpt is not a PDF feature — the same request, the same
@@ -233,7 +251,20 @@ const PdfPreview = forwardRef(({ chatModel = '', base64Pdf, sourceUrl, directUrl
       pageScrollRafRef.current = null;
       updateCurrentPageFromScroll();
       rememberViewAnchor();
+      updateReadingPosition();
     });
+  };
+
+  const updateReadingPosition = () => {
+    const container = containerRef.current;
+    if (!container || !isOutlineOpenRef.current) return;
+    const anchor = viewAnchorAt(container.scrollTop + container.clientHeight * OUTLINE_READING_LINE, pageLayout());
+    if (!anchor) return;
+    const position = { ...anchor, atEnd: container.scrollTop + container.clientHeight >= container.scrollHeight - 2 };
+    setReadingPosition((prev) => (
+      prev && prev.page === position.page && prev.atEnd === position.atEnd
+        && Math.abs(prev.offset - position.offset) < 0.002 ? prev : position
+    ));
   };
 
   // A zoom with no scroll after it must still be remembered.
@@ -1220,6 +1251,30 @@ const PdfPreview = forwardRef(({ chatModel = '', base64Pdf, sourceUrl, directUrl
     }
   };
 
+  // Opening the outline, a new outline or a zoom: measure where the reader is
+  // without waiting for the next scroll.
+  useEffect(() => {
+    if (!isOutlineOpen || !numPages) return undefined;
+    const timer = window.setTimeout(updateReadingPosition, 0);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOutlineOpen, outline, numPages, scale]);
+
+  const setOutlineOpen = (open) => setIsOutlineOpen(open);
+
+  // Go to an outline entry: the spot its destination names, a little below the
+  // top of the view, or the top of its page when it names no height.
+  const handleOutlineNavigate = (node) => {
+    const container = containerRef.current;
+    if (!container || node.pageNumber == null) return;
+    const pageEl = container.querySelector(`.pdf-page-wrapper[data-page-number="${node.pageNumber}"]`);
+    if (!pageEl) return;
+    const offsetInPage = (node.topFraction ?? 0) * pageEl.offsetHeight;
+    pushNavigationHistory();
+    container.scrollTo({ top: Math.max(0, pageEl.offsetTop + offsetInPage - 12), behavior: 'smooth' });
+    setCurrentPage(node.pageNumber);
+  };
+
   const handlePageNavSubmit = () => {
     const n = parseInt(pageInput, 10);
     if (!isNaN(n)) {
@@ -1392,6 +1447,9 @@ const PdfPreview = forwardRef(({ chatModel = '', base64Pdf, sourceUrl, directUrl
     pdfDocumentRef.current = pdfDocument;
     setNumPages(pdfDocument.numPages);
     setCurrentPage(1);
+    resolvePdfOutline(pdfDocument)
+      .then((nodes) => { if (pdfDocumentRef.current === pdfDocument) setOutline(nodes); })
+      .catch(() => { if (pdfDocumentRef.current === pdfDocument) setOutline([]); });
     // Only the first load after mounting returns to a remembered position; a
     // later reload (recompile, annotation toggle) keeps the scroll it had.
     const rememberedAnchor = clampViewAnchor(pendingViewAnchorRef.current, pdfDocument.numPages);
@@ -1753,6 +1811,26 @@ const PdfPreview = forwardRef(({ chatModel = '', base64Pdf, sourceUrl, directUrl
           <MonitorPlay size={18} />
         </button>
         <button
+          type="button"
+          onClick={() => setOutlineOpen(!isOutlineOpen)}
+          disabled={!numPages}
+          className="flex items-center justify-center rounded-md transition-colors"
+          style={{
+            width: '32px',
+            height: '32px',
+            background: isOutlineOpen ? 'var(--vscode-button-bg)' : 'var(--vscode-input-bg)',
+            border: `1px solid ${isOutlineOpen ? 'var(--vscode-button-bg)' : 'var(--vscode-border)'}`,
+            color: isOutlineOpen ? '#ffffff' : (numPages ? 'var(--vscode-text-fg)' : 'var(--vscode-descriptionForeground)'),
+            opacity: numPages ? 1 : 0.5,
+            cursor: numPages ? 'pointer' : 'default',
+          }}
+          title={isOutlineOpen ? t('pdfPreview.outlineHide', 'Hide outline') : t('pdfPreview.outlineShow', 'Show outline')}
+          aria-label={isOutlineOpen ? t('pdfPreview.outlineHide', 'Hide outline') : t('pdfPreview.outlineShow', 'Show outline')}
+          aria-pressed={isOutlineOpen}
+        >
+          <ListTree size={18} />
+        </button>
+        <button
           onClick={handleSearchToggle}
           className="flex items-center justify-center rounded-md transition-colors"
           style={{
@@ -2072,6 +2150,15 @@ const PdfPreview = forwardRef(({ chatModel = '', base64Pdf, sourceUrl, directUrl
         )}
       </div>
       
+      <div className="pdf-preview-body">
+      {isOutlineOpen && numPages > 0 && (
+        <PdfOutlinePanel
+          outline={outline}
+          readingPosition={readingPosition}
+          onNavigate={handleOutlineNavigate}
+          onClose={() => setOutlineOpen(false)}
+        />
+      )}
       <div 
         className="pdf-preview-scroll w-full h-full overflow-y-auto overflow-x-auto flex flex-col items-start"
         ref={containerRef}
@@ -2178,6 +2265,7 @@ const PdfPreview = forwardRef(({ chatModel = '', base64Pdf, sourceUrl, directUrl
             ))}
           </Document>
         )}
+      </div>
       </div>
 
       <PdfContextMenu

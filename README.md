@@ -246,6 +246,7 @@ The layout selector at the right end of the status bar switches between layouts,
 | **Chat** | The conversation, with the chat history and project explorer beside it |
 | **Chat with bottom panel** | The chat plus the output, problems, agent-thinking and terminal panel |
 | **Studio** | Editor and preview on top, chat and terminal below (screenshot at the top of this page) |
+| **Study** | A PDF reader: the PDF fills the window and the chat is on the right, to ask about what you read; the PDF toolbar's list button shows its outline (sections and subsections) |
 | **CLI** | The terminal fills the window; the workspace files and the chat expand beside it |
 | **Review** | The changed files next to the editor, to stage, discard or restore an agent checkpoint |
 

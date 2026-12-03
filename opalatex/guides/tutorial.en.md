@@ -22,7 +22,7 @@ OpalaTex has three parts working together:
    research) to helper agents.
 2. **The workspace** — a source editor with a file explorer, terminal and Git, plus
    previews for Markdown, HTML and PDF, and a rich-text mode. The window's layout (IDE,
-   Studio, CLI, Chat…) is chosen in the selector at the right end of the status bar,
+   Studio, Study, CLI, Chat…) is chosen in the selector at the right end of the status bar,
    next to the buttons that show and hide the workspace files, the terminal and the
    chat. In the **CLI layout** the terminal fills the window.
 3. **Document tools** — LaTeX projects get a PDF preview side by side, SyncTeX to jump
@@ -1016,6 +1016,15 @@ can show and undo them (see below). If the access is off, OpalaTex asks to turn 
 first. Antigravity CLI has no per-session setting, so the first time OpalaTex asks to
 register its server once in Antigravity's configuration, and runs `agy mcp add` only if
 you agree.
+
+**The Study layout.** Choose **Study** in the layout selector to turn the window into a
+PDF reader. It shows the open tab when that is a PDF, or a LaTeX source (as its compiled
+PDF); otherwise it asks which of the project's PDFs to open, and it asks again when you
+switch to another project inside it. The PDF fills the centre and the chat is on the right,
+to ask about what you read; the workspace files and the terminal start retracted. The list
+button of the PDF toolbar (in this and every other layout) shows the outline on the left:
+the sections and subsections as a tree you can expand and collapse. Click one to go to
+it; the section you are reading stays marked as you scroll.
 
 **The CLI layout.** Choose **CLI** in the layout selector, at the right end of the status
 bar, to give the whole window to the terminal, which suits working with a terminal agent.

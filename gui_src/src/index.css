@@ -4144,6 +4144,138 @@ input:focus, select:focus, textarea:focus {
   scrollbar-width: thin;
 }
 
+/* The outline sidebar (PdfOutlinePanel.jsx) and the pages side by side. */
+.pdf-preview-body {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.pdf-preview-body > .pdf-preview-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.pdf-outline-panel {
+  flex: 0 0 auto;
+  width: 260px;
+  max-width: 40%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--vscode-sidebar-bg);
+  border-right: 1px solid var(--vscode-border);
+  color: var(--vscode-text-fg);
+}
+
+.pdf-outline-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 8px 8px 12px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--vscode-border);
+}
+
+.pdf-outline-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 0 12px;
+  scrollbar-width: thin;
+}
+
+.pdf-outline-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.pdf-outline-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 8px;
+  border-left: 2px solid transparent;
+}
+
+.pdf-outline-row:hover {
+  background: var(--vscode-hover-item);
+}
+
+.pdf-outline-row.is-active {
+  background: var(--vscode-hover-item);
+  border-left-color: var(--vscode-accent);
+}
+
+.pdf-outline-twisty {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+  cursor: pointer;
+}
+
+span.pdf-outline-twisty {
+  cursor: default;
+}
+
+.pdf-outline-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 12.5px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pdf-outline-row.is-active .pdf-outline-title {
+  font-weight: 600;
+}
+
+.pdf-outline-row.is-disabled .pdf-outline-title {
+  cursor: default;
+  color: var(--vscode-descriptionForeground);
+}
+
+.pdf-outline-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pdf-outline-page {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-outline-empty {
+  margin: 12px;
+  font-size: 12px;
+  color: var(--vscode-descriptionForeground);
+}
+
 .pdf-preview-scroll {
   gap: 18px;
   padding-top: 32px;

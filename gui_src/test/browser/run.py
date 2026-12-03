@@ -357,6 +357,112 @@ async def check_pdf_tab_switch(page: Page, check: Checks) -> None:
           f"top={shrunk and shrunk['top']} page 2 at={page_two}")
 
 
+OUTLINE_ROWS = (
+    "[...document.querySelectorAll('.pdf-outline-row')].map(r => ({"
+    "  title: r.querySelector('.pdf-outline-text')?.textContent,"
+    "  page: r.querySelector('.pdf-outline-page')?.textContent,"
+    "  indent: parseFloat(r.style.paddingLeft),"
+    "  active: r.classList.contains('is-active')}))"
+)
+
+
+PDF_SCROLL_TOP = "document.querySelector('.pdf-preview-scroll').scrollTop"
+
+
+async def check_pdf_outline(page: Page, check: Checks) -> None:
+    """The outline sidebar lists the PDF's sections and takes the reader to them.
+
+    What only a browser can answer: that the panel sits beside the pages rather
+    than over them, that a real click on an entry lands the view on the height
+    its destination names (pdf.js coordinates turned into the app's scroll
+    pixels, under the interface scale), and that the entry marked as current
+    follows the scroll. It starts hidden: only the toolbar button shows it.
+    """
+    if not check("pdf viewer renders for the outline", await open_pdf_harness(page)):
+        return
+    await page.js("window.__openTab('outline')")
+    if not check("the outline fixture renders", await wait_for_pdf_pages(page, 4)):
+        return
+    await asyncio.sleep(0.5)
+
+    check("the outline starts hidden", await page.js("!document.querySelector('.pdf-outline-panel')"))
+    toggle = await page.js(
+        "(() => { const i = document.querySelector('.pdf-preview-controls .lucide-list-tree');"
+        "  const b = i && i.closest('button'); if (!b) return null; const r = b.getBoundingClientRect();"
+        "  return {x: r.left + r.width / 2, y: r.top + r.height / 2}; })()"
+    )
+    if not check("pdf outline button found", toggle is not None):
+        return
+    await page.click(toggle["x"], toggle["y"])
+    rows = await wait_js(page, f"(() => {{ const r = {OUTLINE_ROWS}; return r.length ? r : null; }})()")
+    titles = [r["title"] for r in rows or []]
+    check("the outline lists every section, the subsections under theirs",
+          titles == ["1 Introduction", "1.1 Motivation", "1.2 Scope", "2 Methods", "2.1 Data", "3 Results"],
+          f"titles={titles}")
+    if len(titles) != 6:
+        return
+    check("each entry shows its page", [r["page"] for r in rows] == ["1", "1", "2", "3", "3", "4"],
+          f"pages={[r['page'] for r in rows]}")
+    check("subsections are indented under their section",
+          rows[1]["indent"] > rows[0]["indent"] and rows[4]["indent"] > rows[3]["indent"]
+          and rows[3]["indent"] == rows[0]["indent"])
+
+    panel = await page.rect(".pdf-outline-panel")
+    scroller = await page.rect(".pdf-preview-scroll")
+    check("the outline sits beside the pages, not over them",
+          panel is not None and scroller is not None and scroller["x"] >= panel["right"] - 1,
+          f"panel={panel} scroller={scroller}")
+
+    entry = await wait_js(page, element_with_text(".pdf-outline-title", "2.1 Data"))
+    await page.click(entry["x"], entry["y"])
+    expected = await page.js(
+        "(() => { const p = document.querySelector('.pdf-page-wrapper[data-page-number=\"3\"]');"
+        "  return p.offsetTop + (842 - 300) / 842 * p.offsetHeight - 12; })()"
+    )
+    landed = await wait_js(
+        page,
+        "(() => { const c = document.querySelector('.pdf-preview-scroll');"
+        f"  return Math.abs(c.scrollTop - {expected}) <= 3 ? c.scrollTop : null; }})()",
+    )
+    check("clicking an entry lands the view on the height it points at", landed is not None,
+          f"expected={expected} top={await page.js(PDF_SCROLL_TOP)}")
+    await asyncio.sleep(0.4)
+    active = [r["title"] for r in await page.js(OUTLINE_ROWS) if r["active"]]
+    check("the clicked entry is marked as the current one", active == ["2.1 Data"], f"active={active}")
+
+    await page.js(
+        "(() => { const c = document.querySelector('.pdf-preview-scroll');"
+        "  c.scrollTop = document.querySelector('.pdf-page-wrapper[data-page-number=\"4\"]').offsetTop; })()"
+    )
+    active = await wait_js(
+        page,
+        f"(() => {{ const a = {OUTLINE_ROWS}.filter(r => r.active).map(r => r.title);"
+        "  return a.length === 1 && a[0] === '3 Results' ? a : null; })()",
+    )
+    check("scrolling on moves the mark to the section in view", active is not None,
+          f"active={[r['title'] for r in await page.js(OUTLINE_ROWS) if r['active']]}")
+    await page.js("document.querySelector('.pdf-preview-scroll').scrollTop = 0")
+    active = await wait_js(
+        page,
+        f"(() => {{ const a = {OUTLINE_ROWS}.filter(r => r.active).map(r => r.title);"
+        "  return a.length === 1 && a[0] === '1 Introduction' ? a : null; })()",
+    )
+    check("and back to the first section at the top", active is not None,
+          f"active={[r['title'] for r in await page.js(OUTLINE_ROWS) if r['active']]}")
+
+    twisty = await page.rect(".pdf-outline-row button.pdf-outline-twisty")
+    await page.click(twisty["cx"], twisty["cy"])
+    await asyncio.sleep(SETTLE)
+    titles = [r["title"] for r in await page.js(OUTLINE_ROWS)]
+    check("a section collapses to hide its subsections",
+          titles == ["1 Introduction", "2 Methods", "2.1 Data", "3 Results"], f"titles={titles}")
+
+    close = await page.rect(".pdf-outline-header button")
+    await page.click(close["cx"], close["cy"])
+    await asyncio.sleep(SETTLE)
+    check("the outline closes", await page.js("!document.querySelector('.pdf-outline-panel')"))
+
+
 PDF_TEXT_SPAN = (
     "(() => { const s = [...document.querySelectorAll('.textLayer span')]"
     "    .find(e => e.textContent.includes('Amazon'));"
@@ -1317,6 +1423,7 @@ SUITE = (
     check_terminal_selection,
     check_pdf_tab_switch,
     check_pdf_presentation,
+    check_pdf_outline,
     check_pdf_lookup,
     check_pdf_translation_popup,
     check_chat_message_edit,

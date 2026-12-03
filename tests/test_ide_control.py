@@ -337,7 +337,7 @@ def test_set_layout_switches_the_window(project, window):
 
 
 def test_an_unknown_layout_lists_the_real_ones_without_asking_the_window(project, window):
-    with pytest.raises(ValueError, match="`ide`, `studio`, `cli`, `chat`, `chat-bottom`, `review`"):
+    with pytest.raises(ValueError, match="`ide`, `studio`, `study`, `cli`, `chat`, `chat-bottom`, `review`"):
         _call(set_layout, layout="zen")
     assert window.commands == []
 

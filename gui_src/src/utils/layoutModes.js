@@ -1,14 +1,15 @@
 // Which layout modes keep the editor and its preview on screen.
 //
-// Two of them do: `ide` and `studio`. The chat-first layouts (`chat`,
+// Three of them do: `ide`, `studio` and `study` (where the editor shows a PDF
+// to read). The chat-first layouts (`chat`,
 // `chat-bottom`) put a conversation where the editor would be, `review` puts
 // the checkpoint sidebar there, and `cli` gives the whole centre to the
 // terminal. Opening a file only has to leave the layouts that hide the editor
 // (`App.jsx`'s `revealEditorLayout`), so picking a file in the explorer never
-// drops the user out of the studio; from the CLI layout, which has no editor to
+// drops the user out of the studio or the study layout; from the CLI layout, which has no editor to
 // show it in, it moves to the IDE layout.
 
-export const EDITOR_LAYOUTS = ['ide', 'studio'];
+export const EDITOR_LAYOUTS = ['ide', 'studio', 'study'];
 
 const EDITOR_LAYOUT_SET = new Set(EDITOR_LAYOUTS);
 
@@ -39,6 +40,7 @@ export const layoutAfterOpeningFile = (mode) => (layoutShowsEditor(mode) ? mode 
 const PANELS = {
   ide: { workspace: 'docked', terminal: 'toggle', chat: 'toggle' },
   studio: { workspace: 'docked', terminal: 'toggle', chat: 'toggle' },
+  study: { workspace: 'docked', terminal: 'toggle', chat: 'toggle' },
   cli: { workspace: 'docked', terminal: 'pinned', chat: 'toggle' },
   chat: { workspace: 'chat-sidebar', terminal: null, chat: 'layout' },
   'chat-bottom': { workspace: 'chat-sidebar', terminal: 'toggle', chat: 'layout' },
@@ -68,7 +70,7 @@ export const layoutAllowsChatToggle = (mode) => layoutPanels(mode).chat === 'tog
 // Every layout the window has, in the order the layout selector lists them.
 // The agent's `set_layout` tool offers these same names (opalatex/tools.py
 // IDE_LAYOUTS).
-export const LAYOUT_MODES = ['ide', 'studio', 'cli', 'chat', 'chat-bottom', 'review'];
+export const LAYOUT_MODES = ['ide', 'studio', 'study', 'cli', 'chat', 'chat-bottom', 'review'];
 
 /**
  * What entering `mode` sets besides the mode itself; a field left out is left
@@ -82,12 +84,17 @@ export const LAYOUT_MODES = ['ide', 'studio', 'cli', 'chat', 'chat-bottom', 'rev
  *   - The CLI layout gives the whole area to the terminal: the workspace
  *     sidebar and the chat start retracted, and the centre opens on the
  *     terminal tab. Both panels can then be expanded beside it.
+ *   - The study layout makes the window a PDF reader: the PDF fills the
+ *     centre with the chat beside it, to ask about what is being read; the
+ *     workspace sidebar and the terminal start retracted. Which PDF it shows
+ *     is `App.jsx`'s business (utils/studyLayout.js).
  *   - The review layout replaces the sidebar with its checkpoint list.
  */
 export function layoutEntry(mode) {
   if (mode === 'studio') {
     return { sidebarTab: null, chatVisible: true, terminalCollapsed: false, bottomTab: 'terminal' };
   }
+  if (mode === 'study') return { sidebarTab: null, chatVisible: true, terminalCollapsed: true };
   if (mode === 'cli') return { sidebarTab: null, chatVisible: false, bottomTab: 'terminal' };
   if (mode === 'review') return { sidebarTab: null };
   return {};

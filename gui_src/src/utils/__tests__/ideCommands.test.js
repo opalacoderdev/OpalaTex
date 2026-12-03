@@ -191,7 +191,7 @@ test('set_layout switches to a known layout and refuses an unknown one', async (
   const { run, calls } = fakeWindow();
   assert.deepEqual(await run(command('set_layout', { layout: 'cli' })), { ok: true, layout: 'cli' });
   const unknown = await run(command('set_layout', { layout: 'zen' }));
-  assert.match(unknown.error, /no 'zen' layout\. Layouts: ide, studio, cli, chat/);
+  assert.match(unknown.error, /no 'zen' layout\. Layouts: ide, studio, study, cli, chat/);
   assert.deepEqual(calls, [['layout', 'cli']]);
 });
 

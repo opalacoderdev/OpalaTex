@@ -120,6 +120,8 @@ import CloudSyncModal from './components/modals/CloudSyncModal';
 import CloudDownloadModal from './components/modals/CloudDownloadModal';
 import OnboardingModal from './components/modals/OnboardingModal';
 import DirPickerModal from './components/modals/DirPickerModal';
+import StudyPdfPickerModal from './components/modals/StudyPdfPickerModal';
+import { projectPdfFiles, shouldOfferStudyPicker, studyNeedsPdfPicker } from './utils/studyLayout.js';
 import DeleteProjectModal from './components/modals/DeleteProjectModal';
 import { useCustomDialog } from './components/modals/CustomDialogProvider';
 
@@ -380,6 +382,10 @@ export default function App() {
     }, []);
   };
   const [files, setFiles] = useState([]);
+  // The project `files` was listed for: a project switch resets the editor at
+  // once but lists the new tree asynchronously, and the study layout must not
+  // offer the old project's PDFs for the new one.
+  const [filesProjectPath, setFilesProjectPath] = useState('');
   // The split editor (utils/editorGroups.js): one or two groups of tabs, one of
   // them focused. `selectedFile` and `openFiles` below are the focused group's,
   // so every single-file path (save, compile, the inline prompt, the agent's
@@ -572,6 +578,19 @@ export default function App() {
   // the bottom) fills the centre, with the workspace sidebar to its left and the
   // chat to its right, both retractable and retracted on entry.
   const isCliLayout = layoutPinsTerminal(layoutMode);
+  // The study layout: a PDF reader, the document in the centre (its outline
+  // open beside it) and the chat docked right to ask about it. Placed like the
+  // IDE layout; what differs is what it opens and how the editor shows it.
+  // See utils/studyLayout.js.
+  const isStudyLayout = layoutMode === 'study';
+  // Docks the chat as a panel on the right, as the IDE layout does.
+  const docksChatRight = layoutMode === 'ide' || isStudyLayout || isCliLayout;
+  // Asks which PDF to open, when the study layout is entered on a tab that is
+  // not one (StudyPdfPickerModal).
+  const [isStudyPdfPickerOpen, setIsStudyPdfPickerOpen] = useState(false);
+  // The project the study layout last offered its picker for, so that it asks
+  // once on entering the layout and once per project switched to inside it.
+  const studyPromptedProjectRef = useRef(null);
   // Layouts that show the editor and its preview. See utils/layoutModes.js.
   const isEditorLayout = layoutShowsEditor(layoutMode);
   // Layouts that dock the explorer/source-control sidebar and its resize
@@ -722,13 +741,22 @@ export default function App() {
   const panelTogglesRef = useRef({});
   panelTogglesRef.current = { workspace: toggleWorkspacePanel, terminal: toggleTerminalPanel, chat: toggleChatPanel };
 
-  const selectLayout = (mode) => enterLayout(mode, {
-    setLayoutMode,
-    setActiveSidebarTab,
-    setIsChatVisible,
-    setIsTerminalCollapsed,
-    setActiveBottomTab,
-  });
+  const selectLayout = (mode) => {
+    enterLayout(mode, {
+      setLayoutMode,
+      setActiveSidebarTab,
+      setIsChatVisible,
+      setIsTerminalCollapsed,
+      setActiveBottomTab,
+    });
+    // The study layout shows the open tab when it is a PDF to read, and asks
+    // for one otherwise. Read through the ref: the agent's set_layout reaches
+    // this from a handler registered before the last render.
+    if (mode === 'study') {
+      studyPromptedProjectRef.current = documentContextRef.current?.projectPath || null;
+      if (studyNeedsPdfPicker(documentContextRef.current?.selectedFile)) setIsStudyPdfPickerOpen(true);
+    }
+  };
 
   // ── Modals ─────────────────────────────────────────────────────────────────
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
@@ -1062,6 +1090,21 @@ export default function App() {
     projectPath: activeProject?.project_path, selectedFile,
     getContent: getCurrentTextFileContent,
   };
+
+  // Switching projects inside the study layout closes every tab, which would
+  // leave the reader with nothing to read. Once the new project's files are
+  // listed, it asks for a PDF, as entering the layout does.
+  useEffect(() => {
+    const projectPath = activeProject?.project_path;
+    if (layoutMode !== 'study' || !projectPath || filesProjectPath !== projectPath) return;
+    const offer = shouldOfferStudyPicker({
+      layoutMode, projectPath, filesProjectPath, promptedProject: studyPromptedProjectRef.current, selectedFile,
+    });
+    // Asked for once the new project's files are in, whether or not a PDF was
+    // already open: opening another tab later must not bring the picker back.
+    studyPromptedProjectRef.current = projectPath;
+    if (offer) setIsStudyPdfPickerOpen(true);
+  }, [layoutMode, activeProject?.project_path, filesProjectPath, selectedFile]);
   const gitStatusRequestRef = useRef(null);
   const lastEditorInputAtRef = useRef(0);
   const importFileInputRef = useRef(null);
@@ -1560,7 +1603,7 @@ export default function App() {
       setActiveProject(prev => prev ? { ...prev, current_chat_id: chatId } : null);
       setChatMessages(data.history || []);
 
-      if (layoutMode === 'ide') setIsChatVisible(true);
+      if (layoutMode === 'ide' || layoutMode === 'study') setIsChatVisible(true);
     } catch (err) {
       setAlertMessage(err.message);
     }
@@ -2193,7 +2236,11 @@ export default function App() {
     if (!activeProject) return;
     try {
       const res = await fetch(`/api/files?projectPath=${encodeURIComponent(activeProject.project_path)}&showHiddenFiles=${showHiddenOverride ? 'true' : 'false'}`);
-      if (res.ok) { const data = await res.json(); setFiles(data.files || []); }
+      if (res.ok) {
+        const data = await res.json();
+        setFiles(data.files || []);
+        setFilesProjectPath(activeProject.project_path);
+      }
       else { const e = await res.json(); addLog('error', t('app.failedToListFiles', { error: e.error })); }
     } catch (err) { addLog('error', t('app.fileCallError', { error: err.message })); }
   };
@@ -6147,6 +6194,8 @@ export default function App() {
               isAgentRunning={isAgentRunning}
               onTextStatsChange={isPaneFocused ? setEditorTextStats : undefined}
               openPreviewByDefault={isStudioLayout}
+              studyView={isStudyLayout}
+              onOpenStudyPdf={() => setIsStudyPdfPickerOpen(true)}
             />
               </div>
               </React.Fragment>
@@ -6246,7 +6295,7 @@ export default function App() {
               : {
                 display: isStudioLayout
                   ? (isEditorMaximized || isTerminalCollapsed ? 'none' : 'flex')
-                  : (isEditorMaximized || (layoutMode !== 'ide' && layoutMode !== 'chat-bottom') ? 'none' : 'contents'),
+                  : (isEditorMaximized || (layoutMode !== 'ide' && !isStudyLayout && layoutMode !== 'chat-bottom') ? 'none' : 'contents'),
               }}
           >
             <BottomPanel
@@ -6278,7 +6327,7 @@ export default function App() {
         </main>
 
         {/* Right resize handle */}
-        {!isEditorMaximized && isChatVisible && (layoutMode === 'ide' || isCliLayout) && (
+        {!isEditorMaximized && isChatVisible && docksChatRight && (
           <div className="vscode-resizer-horizontal" onMouseDown={(e) => startResizing(e, 'right')} />
         )}
 
@@ -6421,6 +6470,19 @@ export default function App() {
       )}
 
       <AlertModal message={alertMessage} onClose={() => setAlertMessage('')} />
+      {isStudyPdfPickerOpen && (
+        <StudyPdfPickerModal
+          pdfFiles={projectPdfFiles(files)}
+          onClose={() => setIsStudyPdfPickerOpen(false)}
+          onPick={(filePath) => {
+            setIsStudyPdfPickerOpen(false);
+            // Back to the reading arrangement: the explorer may have been
+            // opened to switch projects.
+            if (layoutMode === 'study') setActiveSidebarTab(null);
+            handleFileSelect(filePath);
+          }}
+        />
+      )}
 
       {showInstallPrompt && (
         <InstallDepsPrompt

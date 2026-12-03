@@ -32,6 +32,14 @@ const DIAGRAMS = {
       <rect x="12" y="10" width="11" height="5" />
     </>
   ),
+  study: (
+    <>
+      <rect x="1" y="1" width="4" height="14" />
+      <rect x="6" y="1" width="11" height="14" className="is-main" />
+      <path d="M8 4 H15 M8 6.5 H15 M8 9 H15 M8 11.5 H13" className="is-glyph" />
+      <rect x="18" y="1" width="5" height="14" />
+    </>
+  ),
   cli: (
     <>
       <rect x="1" y="1" width="22" height="14" className="is-main" />

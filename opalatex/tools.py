@@ -3601,6 +3601,8 @@ IDE_LAYOUTS = {
     "ide": "the editor with its PDF/preview pane, the file explorer, the chat panel and the "
            "bottom panel (terminal, Problems)",
     "studio": "editor, PDF/preview, chat and terminal on one screen",
+    "study": "a PDF reader: the open PDF (or a LaTeX source's compiled PDF) fills the centre with "
+             "its outline, and the chat is beside it; with no PDF open the user is asked which to open",
     "cli": "the terminal fills the window; the workspace files and the chat can be expanded beside it",
     "chat": "the conversation fills the window; the editor is hidden",
     "chat-bottom": "the conversation above the bottom panel (terminal, Problems); the editor is hidden",

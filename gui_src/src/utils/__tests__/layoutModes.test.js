@@ -15,8 +15,8 @@ import {
   layoutShowsEditor,
 } from '../layoutModes.js';
 
-test('the layouts that show the editor are the IDE and the studio', () => {
-  assert.deepEqual(EDITOR_LAYOUTS, ['ide', 'studio']);
+test('the layouts that show the editor are the IDE, the studio and the study layout', () => {
+  assert.deepEqual(EDITOR_LAYOUTS, ['ide', 'studio', 'study']);
   for (const mode of EDITOR_LAYOUTS) assert.equal(layoutShowsEditor(mode), true);
 });
 
@@ -33,7 +33,7 @@ test('an unknown or missing mode is treated as not showing the editor', () => {
 });
 
 test('the editor layouts and the CLI layout dock the workspace sidebar', () => {
-  for (const mode of ['ide', 'studio', 'cli']) assert.equal(layoutHasDockedSidebar(mode), true);
+  for (const mode of ['ide', 'studio', 'study', 'cli']) assert.equal(layoutHasDockedSidebar(mode), true);
   for (const mode of ['chat', 'chat-bottom', 'review', undefined]) {
     assert.equal(layoutHasDockedSidebar(mode), false);
   }
@@ -48,6 +48,7 @@ test('only the CLI layout pins the terminal', () => {
 
 test('opening a file keeps a layout that already shows the editor', () => {
   assert.equal(layoutAfterOpeningFile('studio'), 'studio');
+  assert.equal(layoutAfterOpeningFile('study'), 'study');
   assert.equal(layoutAfterOpeningFile('ide'), 'ide');
 });
 
@@ -58,7 +59,7 @@ test('opening a file leaves a layout that hides the editor', () => {
 });
 
 test('the chat can be toggled in the layouts that dock it as a panel', () => {
-  for (const mode of ['ide', 'studio', 'cli']) {
+  for (const mode of ['ide', 'studio', 'study', 'cli']) {
     assert.equal(layoutAllowsChatToggle(mode), true);
   }
 });
@@ -72,7 +73,7 @@ test('the chat cannot be toggled where it is the layout or is not rendered', () 
 });
 
 test('the terminal can be toggled only where the bottom panel is docked', () => {
-  for (const mode of ['ide', 'studio', 'chat-bottom']) {
+  for (const mode of ['ide', 'studio', 'study', 'chat-bottom']) {
     assert.equal(layoutAllowsTerminalToggle(mode), true);
   }
   // Pinned in the CLI layout, not rendered in the chat and review layouts.
@@ -105,7 +106,7 @@ test('the chat-first layouts dock the chat-list sidebar', () => {
 });
 
 test('no other layout docks the chat-list sidebar', () => {
-  for (const mode of ['ide', 'studio', 'cli', 'review', undefined]) {
+  for (const mode of ['ide', 'studio', 'study', 'cli', 'review', undefined]) {
     assert.equal(layoutHasChatSidebar(mode), false);
   }
 });
@@ -127,7 +128,7 @@ function setters() {
 }
 
 test('every layout the window renders can be entered', () => {
-  assert.deepEqual([...LAYOUT_MODES].sort(), ['chat', 'chat-bottom', 'cli', 'ide', 'review', 'studio']);
+  assert.deepEqual([...LAYOUT_MODES].sort(), ['chat', 'chat-bottom', 'cli', 'ide', 'review', 'studio', 'study']);
   for (const mode of EDITOR_LAYOUTS) assert.ok(LAYOUT_MODES.includes(mode));
 });
 
@@ -137,6 +138,12 @@ test('the studio opens with its four surfaces and the explorer retracted', () =>
   assert.deepEqual(calls, {
     layout: 'studio', sidebar: null, chat: true, terminalCollapsed: false, bottomTab: 'terminal',
   });
+});
+
+test('the study layout opens on the document with the chat beside it', () => {
+  const { calls, deps } = setters();
+  enterLayout('study', deps);
+  assert.deepEqual(calls, { layout: 'study', sidebar: null, chat: true, terminalCollapsed: true });
 });
 
 test('the CLI layout opens on the terminal with the sidebar and chat retracted', () => {

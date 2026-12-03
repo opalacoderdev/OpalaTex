@@ -1,6 +1,6 @@
 import { Suspense, lazy, useRef, useEffect, useState, useCallback, useDeferredValue, useMemo } from 'react';
 import Editor, { DiffEditor } from '@monaco-editor/react';
-import { Files, RefreshCw, Save, X, Maximize2, Minimize2, GitCompare, Eye, EyeOff, Printer, Download, ZoomIn, ZoomOut, PlusSquare, Type, Trash2, FileText, HelpCircle, MoreHorizontal, Zap, PenLine, Columns2, Code2, SquareSplitHorizontal, SquareSplitVertical, SquareX } from 'lucide-react';
+import { BookOpen, Files, RefreshCw, Save, X, Maximize2, Minimize2, GitCompare, Eye, EyeOff, Printer, Download, ZoomIn, ZoomOut, PlusSquare, Type, Trash2, FileText, HelpCircle, MoreHorizontal, Zap, PenLine, Columns2, Code2, SquareSplitHorizontal, SquareSplitVertical, SquareX } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useCustomDialog } from './modals/CustomDialogProvider';
 import { getLanguage } from '../utils/language';
@@ -101,6 +101,12 @@ export default function EditorPanel({
   // seeds the preview layout flags on entry rather than controlling them, so
   // the toolbar toggles keep working once the user is inside the layout.
   openPreviewByDefault,
+  // Set by the study layout, which makes the window a PDF reader: a LaTeX
+  // source shows its compiled PDF alone (unless the user asked for its code
+  // with the PDF toolbar's Code button).
+  studyView = false,
+  // Opens the study layout's PDF picker, from its empty state.
+  onOpenStudyPdf = null,
   // Split editor (App.jsx, utils/editorGroups.js). A panel is one pane of the
   // editor area: `modelScope` keeps its Monaco models apart from the other
   // pane's, `isFocusedPane` says whether it is the pane the app's "open file"
@@ -305,11 +311,17 @@ export default function EditorPanel({
     openTexInPdfView,
     hasPdf: Boolean(pdfUrl),
     hasCompileError: Boolean(pdfErrorLog),
-    explicitMode: selectedFile ? (texViewOverrides[selectedFile] || null) : null,
+    explicitMode: selectedFile ? (texViewOverrides[selectedFile] || (studyView ? 'pdf' : null)) : null,
     isRichTextMode,
     isWysiwygMode,
     isDiffMode,
   });
+
+  // Entering the study layout shows every LaTeX source as its PDF, including
+  // one the user had switched to its code in another layout.
+  useEffect(() => {
+    if (studyView) setTexViewOverrides((prev) => (Object.values(prev).includes('code') ? {} : prev));
+  }, [studyView]);
 
   const handleShowTexSourceCode = useCallback(() => {
     if (!selectedFile) return;
@@ -1538,6 +1550,23 @@ export default function EditorPanel({
     setIsSplitPreview(true);
     setIsPdfPreviewCollapsed(false);
   }, [openPreviewByDefault]);
+
+  if (!selectedFile && studyView) {
+    return (
+      <div className="vscode-editor-container" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+        <div style={{ textAlign: 'center' }}>
+          <BookOpen size={64} style={{ color: 'var(--vscode-border)', marginBottom: '16px' }} />
+          <h3 style={{ fontSize: '14px', fontWeight: 'bold', color: 'var(--vscode-text-fg)', marginBottom: '4px' }}>{t('editorPanel.studyNoPdf', 'No PDF open')}</h3>
+          <p style={{ fontSize: '12px', color: 'var(--vscode-descriptionForeground)', marginBottom: '12px' }}>{t('editorPanel.studyNoPdfHint', "Open one of the project's PDFs to read it here.")}</p>
+          {onOpenStudyPdf && (
+            <button type="button" className="vscode-button" onClick={onOpenStudyPdf}>
+              {t('editorPanel.studyOpenPdf', 'Open a PDF')}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   if (!selectedFile) {
     return (

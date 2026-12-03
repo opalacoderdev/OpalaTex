@@ -22,7 +22,7 @@ O OpalaTex tem três partes trabalhando juntas:
    pesquisa na web) para agentes helpers.
 2. **O espaço de trabalho** — editor de código-fonte com explorador de arquivos,
    terminal e Git, além de pré-visualização de Markdown, HTML e PDF e modo rich text.
-   O layout da janela (IDE, Studio, CLI, Chat…) é escolhido no seletor da ponta direita
+   O layout da janela (IDE, Studio, Estudo, CLI, Chat…) é escolhido no seletor da ponta direita
    da barra de status, ao lado dos botões que mostram e ocultam os arquivos do workspace,
    o terminal e o chat. No **layout CLI** o terminal ocupa a janela.
 3. **Ferramentas de documentos** — projetos LaTeX têm pré-visualização do PDF lado a
@@ -1053,6 +1053,15 @@ para o Review mostrá-los e desfazê-los (veja abaixo). Se o acesso estiver desl
 OpalaTex pede para ligá-lo antes. O Antigravity CLI não tem configuração por sessão, então
 na primeira vez o OpalaTex pede para registrar o servidor uma única vez na configuração do
 Antigravity, e só roda `agy mcp add` se você concordar.
+
+**O layout Estudo.** Escolha **Estudo** no seletor de layout para transformar a janela
+num leitor de PDF. Ele mostra a aba aberta quando ela é um PDF, ou um fonte LaTeX (como seu
+PDF compilado); senão, pergunta qual dos PDFs do projeto abrir, e pergunta de novo quando
+você troca de projeto dentro dele. O PDF ocupa o centro e o chat fica à direita, para
+perguntar sobre o que você lê; os arquivos do workspace e o terminal começam recolhidos. O
+botão de lista da barra de ferramentas do PDF (neste e nos outros layouts) mostra o
+sumário à esquerda: as seções e subseções em uma árvore que se expande e recolhe. Clique
+em uma para ir até ela; a seção que você está lendo fica marcada enquanto você rola.
 
 **O layout CLI.** Escolha **CLI** no seletor de layout, na ponta direita da barra de
 status, para dar a janela inteira ao terminal, o que combina com o trabalho com um agente
