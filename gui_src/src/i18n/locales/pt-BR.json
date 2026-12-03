@@ -1429,7 +1429,12 @@
     "pilotModelLabel": "Modelo do projeto piloto",
     "pilotModelNone": "Nenhum modelo (configurar depois)",
     "pilotModelHint": "Opcional. Você também pode escolher depois na barra do chat.",
-    "skipModelBtn": "Pular (configuro depois)"
+    "skipModelBtn": "Pular (configuro depois)",
+    "openRouterReadyTitle": "Conectado ao OpenRouter",
+    "openRouterReadyMessage": "Configuramos um modelo gratuito para você. Ele já está pronto para uso no projeto piloto:",
+    "openRouterReadyUpgradeHint": "Modelos gratuitos podem ser mais lentos ou menos capazes. Se quiser um modelo mais potente, clique em \"Configurar outro modelo\" — ou faça isso depois em Editar Modelos.",
+    "openRouterNoDefaultModel": "A conexão com o OpenRouter foi salva, mas nenhum modelo gratuito foi retornado. Configure um modelo para continuar.",
+    "configureOtherModelBtn": "Configurar outro modelo"
   },
   "common": {
     "actions": "Acões",

@@ -1429,7 +1429,12 @@
     "pilotModelLabel": "Model for the pilot project",
     "pilotModelNone": "No model (configure later)",
     "pilotModelHint": "Optional. You can also choose it later in the chat toolbar.",
-    "skipModelBtn": "Skip (I'll configure it later)"
+    "skipModelBtn": "Skip (I'll configure it later)",
+    "openRouterReadyTitle": "Connected to OpenRouter",
+    "openRouterReadyMessage": "We set up a free model for you. It is ready to use in the pilot project:",
+    "openRouterReadyUpgradeHint": "Free models can be slower or less capable. If you want a more powerful model, click \"Configure another model\" — or do it later under Edit Models.",
+    "openRouterNoDefaultModel": "The OpenRouter connection was saved, but no free model was returned. Configure a model to continue.",
+    "configureOtherModelBtn": "Configure another model"
   },
   "common": {
     "actions": "Actions",

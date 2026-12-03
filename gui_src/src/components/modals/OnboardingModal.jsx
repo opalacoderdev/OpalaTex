@@ -115,6 +115,17 @@ export default function OnboardingModal({ onClose, onComplete }) {
     setStep(5);
   };
 
+  // Signing in with OpenRouter from the welcome step already provisions a free
+  // model, so the user lands on a one-click confirmation instead of the full
+  // registration form; the form stays one click away for a stronger model.
+  const handleWelcomeOAuthConnected = (result) => {
+    setRegisterError('');
+    const defaultModelId = result?.default_model?.id || '';
+    setPilotModel(defaultModelId);
+    setSavedModelId(defaultModelId);
+    setStep(6);
+  };
+
   const handleDiscoverLocalOllama = async () => {
     setIsDiscovering(true);
     setDiscoveryResult(null);
@@ -229,7 +240,7 @@ export default function OnboardingModal({ onClose, onComplete }) {
                 buttonClassName="vscode-button-secondary"
                 buttonStyle={{ padding: '14px', fontSize: '15px', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', width: '100%' }}
                 buttonLabel={t('openRouterOAuth.onboardingBtn', 'Sign in with OpenRouter (Free Model Included)')}
-                onSuccess={handleOAuthConnected}
+                onSuccess={handleWelcomeOAuthConnected}
               />
             </div>
           </div>
@@ -367,6 +378,47 @@ export default function OnboardingModal({ onClose, onComplete }) {
               <button className="vscode-button" onClick={() => createPilotProject(pilotModel)}>
                 {t('onboarding.createPilotBtn')}
               </button>
+            </div>
+          </div>
+        )}
+
+        {step === 6 && (
+          <div>
+            <h2 style={{ fontSize: '20px', fontWeight: 'bold', marginBottom: '16px', color: 'var(--vscode-text-fg)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <CheckCircle size={20} color="var(--battery-good)" />
+              {t('onboarding.openRouterReadyTitle')}
+            </h2>
+
+            {savedModelId ? (
+              <>
+                <p style={{ color: 'var(--vscode-text-fg)', marginBottom: '12px', fontSize: '14px', lineHeight: '1.5' }}>
+                  {t('onboarding.openRouterReadyMessage')}
+                </p>
+                <div style={{ padding: '8px 12px', marginBottom: '16px', border: '1px solid rgba(74, 222, 128, 0.35)', background: 'rgba(74, 222, 128, 0.12)', borderRadius: '6px', fontFamily: 'monospace', fontSize: '13px', color: 'var(--vscode-text-fg)' }}>
+                  {savedModelId}
+                </div>
+                <p style={{ color: 'var(--vscode-descriptionForeground)', marginBottom: '24px', fontSize: '13px', lineHeight: '1.5' }}>
+                  {t('onboarding.openRouterReadyUpgradeHint')}
+                </p>
+              </>
+            ) : (
+              // The OAuth result always names the free model; if it does not,
+              // say so instead of creating a pilot project with no model.
+              <div role="alert" style={{ padding: '8px', marginBottom: '24px', border: '1px solid rgba(244, 135, 113, 0.35)', background: 'rgba(244, 135, 113, 0.12)', color: 'var(--vscode-errorForeground)', fontSize: '12px' }}>
+                {t('onboarding.openRouterNoDefaultModel')}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
+              <button className="vscode-button-secondary" onClick={() => setStep(5)}>
+                <Settings2 size={14} />
+                {t('onboarding.configureOtherModelBtn')}
+              </button>
+              {savedModelId && (
+                <button className="vscode-button" onClick={() => createPilotProject(savedModelId)}>
+                  {t('onboarding.createPilotBtn')}
+                </button>
+              )}
             </div>
           </div>
         )}
