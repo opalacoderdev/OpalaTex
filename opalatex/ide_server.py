@@ -4206,6 +4206,7 @@ class AsyncHTTPServer:
                     return
             if "description" in data:
                 project.description = data["description"]
+            previous_mode = project.mode
             if "mode" in data and data["mode"]:
                 project.mode = data["mode"]
             if "project_path" in data and data["project_path"]:
@@ -4297,6 +4298,7 @@ class AsyncHTTPServer:
                 project.worker_api_base = data["worker_api_base"]
 
             store.save(project)
+            store.record_mode_change(project, previous_mode, "the desktop app's project settings")
             
             # Only a real model *change* pre-fetches. This endpoint patches any
             # project field -- main file, git root, compile flags -- and pulling on

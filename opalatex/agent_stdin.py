@@ -3587,6 +3587,7 @@ async def handle_update_project(data: dict):
         return
         
     project = store.load(project_name)
+    previous_mode = project.mode
     if "display_name" in data:
         project.project_name = data["display_name"]
     if "model" in data:
@@ -3620,6 +3621,7 @@ async def handle_update_project(data: dict):
         project.worker_model_params = sanitize_model_params(data["worker_model_params"])
         
     store.save(project)
+    store.record_mode_change(project, previous_mode, "a project update request")
     print_event("project_updated", {
         "name": project.name,
         "project_name": project.project_name,

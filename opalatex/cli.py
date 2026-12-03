@@ -272,8 +272,10 @@ def _apply_mode_override(project: ProjectData, store: ProjectStore, args) -> Non
     the GUI too.
     """
     if getattr(args, "mode", None):
+        previous_mode = project.mode
         project.mode = args.mode
         store.save(project)
+        store.record_mode_change(project, previous_mode, "the CLI's --mode option")
 
 
 async def resolve_project(store: ProjectStore, args, *, pick: bool = False) -> ProjectData:

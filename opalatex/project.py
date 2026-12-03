@@ -1489,6 +1489,40 @@ class ProjectStore:
             )
             return int(cursor.lastrowid)
 
+    def record_mode_change(self, project: ProjectData, previous_mode: str, source: str) -> None:
+        """Record who changed a project's stored mode.
+
+        The mode decides what the agent may do, and several front-ends write it
+        (the desktop app's project settings, the CLI's ``/mode`` and ``--mode``).
+        Without a record a project found in an unexpected mode left no trace of
+        how it got there. Call after assigning ``project.mode``; an unchanged
+        mode records nothing.
+
+        Every change is appended to ``logs/mode_changes.log`` beside the
+        database, because a new project has no chat and so no activity log to
+        write to -- and the minutes after creation are when an unexpected mode
+        must be explained. When a chat is open, the change is also written to
+        its activity, next to the ``[MODE] Agent turn started`` rows of its turns.
+        """
+        previous = str(previous_mode or "")
+        current = str(project.mode or "")
+        if previous == current:
+            return
+        now = datetime.now(timezone.utc).isoformat()
+        content = f"[MODE] Project mode changed from '{previous}' to '{current}' by {source}."
+        log_dir = os.path.join(os.path.dirname(os.path.abspath(self.db_path)), "logs")
+        os.makedirs(log_dir, exist_ok=True)
+        with open(os.path.join(log_dir, "mode_changes.log"), "a", encoding="utf-8") as f:
+            f.write(f"{now} project={project.name} {content}\n")
+        if project.current_chat_id:
+            self.append_activity(
+                project,
+                "mode",
+                content=content,
+                payload={"previous_mode": previous, "mode": current, "source": source},
+                timestamp=now,
+            )
+
     def thought_windows(self, name: str, chat_id: str, history: list[dict]) -> list[dict]:
         """Which stored reasoning belongs to each assistant message, counted only.
 

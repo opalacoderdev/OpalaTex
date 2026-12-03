@@ -1016,8 +1016,10 @@ async def cmd_mode(state: REPLState, args: list[str]) -> str | None:
     if mode not in _MODES:
         T.error(_("cli_usage_mode"))
         return "continue"
+    previous_mode = state.project.mode
     state.project.mode = mode
     state.store.save(state.project)
+    state.store.record_mode_change(state.project, previous_mode, "the CLI's /mode command")
     # The mode is read from the live session object by the tool permission gate
     # (opalatex/tools.py), so the context has to be re-pointed at the saved project.
     from .tools import set_project_context

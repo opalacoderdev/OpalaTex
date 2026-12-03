@@ -1076,3 +1076,60 @@ def test_a_legacy_think_value_is_not_reported_as_a_live_setting(store, tmp_path)
     listed = [p for p in store.list_projects() if p["name"] == project.name][0]
     assert "think" not in listed["model_params"]
     assert "think" not in listed["worker_model_params"]
+
+
+# ─── Mode-change trace ────────────────────────────────────────────────────────
+
+def _mode_rows(store, project):
+    with store._activity_conn() as conn:
+        return conn.execute(
+            "SELECT content, payload FROM project_activity WHERE project=? AND event='mode'",
+            (project.name,),
+        ).fetchall()
+
+
+def _mode_log(store):
+    path = os.path.join(os.path.dirname(store.db_path), "logs", "mode_changes.log")
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        return f.read().splitlines()
+
+
+def test_record_mode_change_logs_a_project_without_chat(store):
+    project = store.create(**_base_args(mode="auto"))
+    assert not project.current_chat_id
+    project.mode = "plan"
+    store.save(project)
+    store.record_mode_change(project, "auto", "the desktop app's project settings")
+
+    lines = _mode_log(store)
+    assert len(lines) == 1
+    assert lines[0].endswith(
+        "project=myproj [MODE] Project mode changed from 'auto' to 'plan' "
+        "by the desktop app's project settings."
+    )
+
+
+def test_record_mode_change_also_writes_the_open_chat_activity(store):
+    import json
+    project = store.create(**_base_args(mode="auto"))
+    store.create_chat(project.name, "chat-1", "Main")
+    project = store.load(project.name, chat_id="chat-1")
+    assert project.current_chat_id
+    project.mode = "plan"
+    store.save(project)
+    store.record_mode_change(project, "auto", "the CLI's /mode command")
+
+    rows = _mode_rows(store, project)
+    assert len(rows) == 1
+    assert rows[0][0] == "[MODE] Project mode changed from 'auto' to 'plan' by the CLI's /mode command."
+    assert json.loads(rows[0][1]) == {"previous_mode": "auto", "mode": "plan", "source": "the CLI's /mode command"}
+    assert len(_mode_log(store)) == 1
+
+
+def test_record_mode_change_ignores_unchanged_mode(store):
+    project = store.create(**_base_args(mode="auto"))
+    store.record_mode_change(project, "auto", "the desktop app's project settings")
+    assert _mode_log(store) == []
+    assert _mode_rows(store, project) == []
