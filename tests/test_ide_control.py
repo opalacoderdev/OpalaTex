@@ -330,14 +330,14 @@ def test_reveal_in_pdf_passes_on_why_the_pane_could_not_show_it(project, window)
 
 
 def test_set_layout_switches_the_window(project, window):
-    window.answer = lambda c: {"ok": True, "layout": "document"}
-    out = _call(set_layout, layout="document")
-    assert window.commands[0]["args"] == {"layout": "document"}
-    assert "`document` layout" in out and "preview" in out
+    window.answer = lambda c: {"ok": True, "layout": "cli"}
+    out = _call(set_layout, layout="cli")
+    assert window.commands[0]["args"] == {"layout": "cli"}
+    assert "`cli` layout" in out and "terminal" in out
 
 
 def test_an_unknown_layout_lists_the_real_ones_without_asking_the_window(project, window):
-    with pytest.raises(ValueError, match="`ide`, `studio`, `document`, `chat`, `chat-bottom`, `review`"):
+    with pytest.raises(ValueError, match="`ide`, `studio`, `cli`, `chat`, `chat-bottom`, `review`"):
         _call(set_layout, layout="zen")
     assert window.commands == []
 

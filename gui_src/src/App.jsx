@@ -7,7 +7,7 @@ import i18n from './i18n/index.js';
 // Utils
 import { getPreference, setPreference } from './utils/preferences';
 import { UI_SCALE_DEFAULT, UI_SCALE_KEY_STEP, clampUiScale, readUiScale, roundUiScale, viewportPointToApp, viewportPxToApp } from './utils/uiScale';
-import { enterLayout, layoutAfterOpeningFile, layoutAllowsChatToggle, layoutHasChatSidebar, layoutShowsEditor } from './utils/layoutModes';
+import { enterLayout, layoutAfterOpeningFile, layoutAllowsChatToggle, layoutAllowsTerminalToggle, layoutHasChatSidebar, layoutHasDockedSidebar, layoutPinsTerminal, layoutShowsEditor } from './utils/layoutModes';
 import { compactChatLayoutFor } from './utils/chatCompact';
 import { clearAnsweredRequest, confirmRequestDialog, dialogRequestKey, isSecretRequest, normalizeInputRequest } from './utils/askQuestion';
 import { readRunConflict, RUN_CONFLICT_TURN_STOPPING } from './utils/agentRunConflict';
@@ -47,6 +47,7 @@ import { useModelCatalog } from './contexts/ModelCatalogProvider.jsx';
 // Layout components
 import ActivityBar from './components/ActivityBar';
 import StatusBar from './components/StatusBar';
+import LayoutControls from './components/LayoutControls';
 import ExplorerSidebar from './components/ExplorerSidebar';
 import GitSidebar from './components/GitSidebar';
 import EditorPanel from './components/EditorPanel';
@@ -567,15 +568,15 @@ export default function App() {
   // The studio: editor + preview across the top, chat and terminal side by side
   // beneath, workspace explorer docked left. See utils/studioLayout.js.
   const isStudioLayout = layoutMode === 'studio';
-  // The document layout: the open .tex/.md and its own preview (the PDF for
-  // LaTeX, the rendered document for Markdown/HTML) across the full width, with
-  // neither chat nor terminal on screen. It renders the same EditorPanel as the
-  // IDE layout and only seeds the panel's preview flags, so every toolbar
-  // toggle keeps working once the user is inside it.
-  const isDocumentLayout = layoutMode === 'document';
-  // Layouts that show the editor and its preview, and therefore share the IDE
-  // layout's docked sidebar and resize handle. See utils/layoutModes.js.
+  // The CLI layout: the terminal (the same BottomPanel the IDE layout docks at
+  // the bottom) fills the centre, with the workspace sidebar to its left and the
+  // chat to its right, both retractable and retracted on entry.
+  const isCliLayout = layoutPinsTerminal(layoutMode);
+  // Layouts that show the editor and its preview. See utils/layoutModes.js.
   const isEditorLayout = layoutShowsEditor(layoutMode);
+  // Layouts that dock the explorer/source-control sidebar and its resize
+  // handle: the editor layouts and the CLI layout.
+  const hasDockedSidebar = layoutHasDockedSidebar(layoutMode);
   const [isChatVisible, setIsChatVisible] = useState(false);
   const [activeSidebarTab, setActiveSidebarTab] = useState('explorer');
   // The chat-first layouts' own sidebar (chat list + explorer). It has no tab to
@@ -647,6 +648,11 @@ export default function App() {
   const [studioChatWidth, setStudioChatWidth] = useState(STUDIO_CHAT_WIDTH_DEFAULT);
   const [studioBottomHeight, setStudioBottomHeight] = useState(STUDIO_BOTTOM_HEIGHT_DEFAULT);
   const [isEditorMaximized, setIsEditorMaximized] = useState(false);
+  // The CLI layout has no editor to maximize, and a maximized editor would hide
+  // the sidebar and chat it lets the user expand, so entering it un-maximizes.
+  useEffect(() => {
+    if (isCliLayout) setIsEditorMaximized(false);
+  }, [isCliLayout]);
   const [isBottomMaximized, setIsBottomMaximized] = useState(false);
   // The studio's whole geometry is this one grid template: the panels below are
   // the IDE's own components kept at their existing positions in the tree — so
@@ -660,6 +666,69 @@ export default function App() {
     isEditorMaximized,
     isBottomMaximized,
   }), [studioChatWidth, studioBottomHeight, isChatVisible, isTerminalCollapsed, isEditorMaximized, isBottomMaximized]);
+
+  // ── Panel toggles ─────────────────────────────────────────────────────────
+  // The workspace sidebar, the terminal and the chat, as the status bar's
+  // LayoutControls and the Ctrl+J / Ctrl+T shortcuts show and hide them. What
+  // each can do in each layout is `layoutPanels` (utils/layoutModes.js); these
+  // only act on the panels the current layout offers as toggles. A maximized
+  // editor hides every panel, so showing one un-maximizes it.
+
+  // The sidebar view to restore when the workspace toggle reopens the docked
+  // sidebar: the one last shown there, Explorer or Source Control.
+  const lastSidebarTabRef = useRef('explorer');
+  useEffect(() => {
+    if (activeSidebarTab) lastSidebarTabRef.current = activeSidebarTab;
+  }, [activeSidebarTab]);
+
+  const isWorkspacePanelVisible = !isEditorMaximized && (
+    isChatLayout ? isChatSidebarVisible : (hasDockedSidebar && !!activeSidebarTab)
+  );
+  const isTerminalPanelVisible = !isEditorMaximized && !isTerminalCollapsed;
+  const isChatPanelVisible = !isEditorMaximized && isChatVisible;
+
+  const toggleWorkspacePanel = () => {
+    if (isEditorMaximized) setIsEditorMaximized(false);
+    if (isChatLayout) {
+      setIsChatSidebarVisible(isEditorMaximized ? true : !isChatSidebarVisible);
+      return;
+    }
+    if (isWorkspacePanelVisible) setActiveSidebarTab(null);
+    else setActiveSidebarTab(activeSidebarTab || lastSidebarTabRef.current || 'explorer');
+  };
+
+  const toggleTerminalPanel = () => {
+    if (isEditorMaximized) {
+      setIsEditorMaximized(false);
+      setIsTerminalCollapsed(false);
+    } else if (isBottomMaximized) {
+      setIsBottomMaximized(false);
+    } else {
+      setIsTerminalCollapsed(!isTerminalCollapsed);
+    }
+  };
+
+  // Opening the chat also puts the caret in its composer, so the toggle (and
+  // Ctrl+T) leads straight to typing.
+  const toggleChatPanel = () => {
+    const nextVisible = !isChatPanelVisible;
+    if (isEditorMaximized) setIsEditorMaximized(false);
+    setIsChatVisible(nextVisible);
+    if (nextVisible) setChatInputFocusSignal((prev) => prev + 1);
+  };
+
+  // The keyboard handler is registered once per layout; it reaches the current
+  // toggles through this ref instead of re-registering on every state change.
+  const panelTogglesRef = useRef({});
+  panelTogglesRef.current = { workspace: toggleWorkspacePanel, terminal: toggleTerminalPanel, chat: toggleChatPanel };
+
+  const selectLayout = (mode) => enterLayout(mode, {
+    setLayoutMode,
+    setActiveSidebarTab,
+    setIsChatVisible,
+    setIsTerminalCollapsed,
+    setActiveBottomTab,
+  });
 
   // ── Modals ─────────────────────────────────────────────────────────────────
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
@@ -1568,26 +1637,16 @@ export default function App() {
     const handleKeyDown = (e) => {
       const isCtrl = e.ctrlKey || e.metaKey;
       if (isCtrl && (e.key === 's' || e.code === 'KeyS')) { e.preventDefault(); saveFileRef.current?.(); }
+      // Ctrl+J and Ctrl+T do what the status bar's terminal and chat toggles
+      // do (LayoutControls), and are no-ops in the layouts where those toggles
+      // are disabled.
       else if (isCtrl && (e.key === 'j' || e.code === 'KeyJ')) {
         e.preventDefault();
-        if (isBottomMaximized) {
-          setIsBottomMaximized(false);
-        } else if (isTerminalCollapsed) {
-          setIsTerminalCollapsed(false);
-        } else {
-          setIsTerminalCollapsed(true);
-        }
+        if (layoutAllowsTerminalToggle(layoutMode)) panelTogglesRef.current.terminal();
       }
-      // Ctrl+T does what the Activity Bar chat button does, and is a no-op in
-      // the layouts where that button is disabled. Opening the chat also puts
-      // the caret in its composer, so the shortcut leads straight to typing.
       else if (isCtrl && !e.shiftKey && !e.altKey && (e.key === 't' || e.code === 'KeyT')) {
         e.preventDefault();
-        if (!layoutAllowsChatToggle(layoutMode)) return;
-        const nextVisible = !isChatVisible;
-        setIsChatVisible(nextVisible);
-        if (isEditorMaximized) setIsEditorMaximized(false);
-        if (nextVisible) setChatInputFocusSignal((prev) => prev + 1);
+        if (layoutAllowsChatToggle(layoutMode)) panelTogglesRef.current.chat();
       }
       // Interface scale — Shift distinguishes these from the editor's own
       // Ctrl +/- font size, which stays bound to the focused editor. With Shift
@@ -1608,7 +1667,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isBottomMaximized, isTerminalCollapsed, uiScale, applyUiScale, layoutMode, isChatVisible, isEditorMaximized]);
+  }, [uiScale, applyUiScale, layoutMode]);
 
   useEffect(() => {
     setPreference('theme', theme);
@@ -2959,14 +3018,7 @@ export default function App() {
       return { openFiles: allEditorGroupFiles(next, sameFilePath), currentFile: focusedGroup(next).activeFile || '' };
     },
     revealInPdf: requestPdfReveal,
-    setLayout: (mode) => enterLayout(mode, {
-      hasOpenDocument: !!selectedFile,
-      setLayoutMode,
-      setActiveSidebarTab,
-      setIsChatVisible,
-      setIsTerminalCollapsed,
-      setActiveBottomTab,
-    }),
+    setLayout: (mode) => selectLayout(mode),
     problems: () => problems,
     // The focused text tab as Monaco holds it now (get_editor_state of an
     // external agent). Same guard as getCurrentTextFileContent: a binary or
@@ -5780,11 +5832,6 @@ export default function App() {
             setActiveSidebarTab(tab);
             if (isEditorMaximized) setIsEditorMaximized(false);
           }}
-          isChatVisible={isChatVisible}
-          setIsChatVisible={(val) => {
-            setIsChatVisible(val);
-            if (isEditorMaximized) setIsEditorMaximized(false);
-          }}
           gitChangesCount={gitChanges.length}
           onOpenSettings={() => setIsSettingsOpen(true)}
           onEditModels={() => setShowEditModelsModal(true)}
@@ -5803,16 +5850,14 @@ export default function App() {
             setIsChatSidebarVisible(val);
             if (isEditorMaximized) setIsEditorMaximized(false);
           }}
-          hasOpenDocument={!!selectedFile}
-          isTerminalCollapsed={isTerminalCollapsed}
-          setIsTerminalCollapsed={setIsTerminalCollapsed}
-          setActiveBottomTab={setActiveBottomTab}
+          isChatPanelVisible={isChatPanelVisible}
+          onToggleChatPanel={toggleChatPanel}
           onOpenProjectSettings={(e) => { if (activeProject) openEditModal(e, activeProject); }}
           hasActiveProject={!!activeProject}
         />
 
         {/* Left Sidebar */}
-        {!isEditorMaximized && activeSidebarTab && isEditorLayout && (
+        {!isEditorMaximized && activeSidebarTab && hasDockedSidebar && (
           <aside className="vscode-sidebar" style={{ width: `${sidebarWidth}px` }}>
             {activeSidebarTab === 'explorer' ? (
               <ExplorerSidebar
@@ -5934,7 +5979,7 @@ export default function App() {
         )}
 
         {/* Left resize handle */}
-        {!isEditorMaximized && ((activeSidebarTab && isEditorLayout) || (isChatLayout && isChatSidebarVisible)) && (
+        {!isEditorMaximized && ((activeSidebarTab && hasDockedSidebar) || (isChatLayout && isChatSidebarVisible)) && (
           <div className="vscode-resizer-horizontal" onMouseDown={(e) => startResizing(e, 'left')} />
         )}
 
@@ -6101,7 +6146,7 @@ export default function App() {
               speechSettingsSignal={speechSettingsSignal}
               isAgentRunning={isAgentRunning}
               onTextStatsChange={isPaneFocused ? setEditorTextStats : undefined}
-              openPreviewByDefault={isStudioLayout || isDocumentLayout}
+              openPreviewByDefault={isStudioLayout}
             />
               </div>
               </React.Fragment>
@@ -6194,16 +6239,20 @@ export default function App() {
           )}
           <div
             className={isStudioLayout ? 'vscode-studio-terminal-cell' : undefined}
-            style={{
-              display: isStudioLayout
-                ? (isEditorMaximized || isTerminalCollapsed ? 'none' : 'flex')
-                : (isEditorMaximized || (layoutMode !== 'ide' && layoutMode !== 'chat-bottom') ? 'none' : 'contents'),
-            }}
+            style={isCliLayout
+              // The CLI layout's centre is the panel, whatever the collapse and
+              // maximize flags the other layouts keep say.
+              ? { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0 }
+              : {
+                display: isStudioLayout
+                  ? (isEditorMaximized || isTerminalCollapsed ? 'none' : 'flex')
+                  : (isEditorMaximized || (layoutMode !== 'ide' && layoutMode !== 'chat-bottom') ? 'none' : 'contents'),
+              }}
           >
             <BottomPanel
               activeBottomTab={activeBottomTab}
               setActiveBottomTab={setActiveBottomTab}
-              isTerminalCollapsed={isTerminalCollapsed}
+              isTerminalCollapsed={isCliLayout ? false : isTerminalCollapsed}
               setIsTerminalCollapsed={setIsTerminalCollapsed}
               terminalLogs={terminalLogs}
               thinkingFocus={thinkingFocus}
@@ -6218,22 +6267,23 @@ export default function App() {
               terminalInstanceRef={terminalInstanceRef}
               logEndRef={logEndRef}
               startResizing={startResizing}
-              isBottomMaximized={isBottomMaximized}
+              isBottomMaximized={isCliLayout ? false : isBottomMaximized}
               onToggleMaximizeBottom={() => setIsBottomMaximized(!isBottomMaximized)}
               theme={theme}
               uiScale={uiScale}
-              fillContainer={isStudioLayout}
+              fillContainer={isStudioLayout || isCliLayout}
+              isPinned={isCliLayout}
             />
           </div>
         </main>
 
         {/* Right resize handle */}
-        {!isEditorMaximized && isChatVisible && layoutMode === 'ide' && (
+        {!isEditorMaximized && isChatVisible && (layoutMode === 'ide' || isCliLayout) && (
           <div className="vscode-resizer-horizontal" onMouseDown={(e) => startResizing(e, 'right')} />
         )}
 
         {/* Chat Panel */}
-        {(!isEditorMaximized && layoutMode !== 'review' && layoutMode !== 'chat-bottom' && !isDocumentLayout && !isStudioLayout && (isChatVisible || layoutMode === 'chat')) && (
+        {(!isEditorMaximized && layoutMode !== 'review' && layoutMode !== 'chat-bottom' && !isStudioLayout && (isChatVisible || layoutMode === 'chat')) && (
           <>
             <ChatPanel
               isChatMode={layoutMode === 'chat'}
@@ -6332,6 +6382,17 @@ export default function App() {
         onOpenCloudDownload={openCloudDownload}
         onOpenDownloadedProject={handleOpenDownloadedProject}
         onDismissCloudDownload={handleDismissCloudDownload}
+        layoutControls={(
+          <LayoutControls
+            layoutMode={layoutMode}
+            onSelectLayout={selectLayout}
+            panels={{
+              workspace: { visible: isWorkspacePanelVisible, onToggle: toggleWorkspacePanel },
+              terminal: { visible: isTerminalPanelVisible, onToggle: toggleTerminalPanel },
+              chat: { visible: isChatPanelVisible, onToggle: toggleChatPanel },
+            }}
+          />
+        )}
       />
 
       {/* ── Overlays / Modals ── */}

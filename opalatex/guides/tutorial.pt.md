@@ -22,6 +22,9 @@ O OpalaTex tem três partes trabalhando juntas:
    pesquisa na web) para agentes helpers.
 2. **O espaço de trabalho** — editor de código-fonte com explorador de arquivos,
    terminal e Git, além de pré-visualização de Markdown, HTML e PDF e modo rich text.
+   O layout da janela (IDE, Studio, CLI, Chat…) é escolhido no seletor da ponta direita
+   da barra de status, ao lado dos botões que mostram e ocultam os arquivos do workspace,
+   o terminal e o chat. No **layout CLI** o terminal ocupa a janela.
 3. **Ferramentas de documentos** — projetos LaTeX têm pré-visualização do PDF lado a
    lado, SyncTeX para pular entre o PDF e a linha `.tex` que o gerou, modo WYSIWYG
    baseado em modelo e compilação local com o Tectonic, sem exigir uma instalação de
@@ -1050,6 +1053,14 @@ para o Review mostrá-los e desfazê-los (veja abaixo). Se o acesso estiver desl
 OpalaTex pede para ligá-lo antes. O Antigravity CLI não tem configuração por sessão, então
 na primeira vez o OpalaTex pede para registrar o servidor uma única vez na configuração do
 Antigravity, e só roda `agy mcp add` se você concordar.
+
+**O layout CLI.** Escolha **CLI** no seletor de layout, na ponta direita da barra de
+status, para dar a janela inteira ao terminal, o que combina com o trabalho com um agente
+de terminal. Os arquivos do workspace (com a lista de projetos) e o chat começam
+recolhidos: os botões ao lado do seletor os expandem e recolhem, os arquivos à esquerda e
+o chat (Ctrl+T) à direita; os botões Explorador, Controle de Código-Fonte e chat da barra
+de atividades fazem o mesmo. Abrir um arquivo muda para o layout IDE, já que o layout CLI
+não tem editor; escolha outro layout no mesmo seletor para sair dele.
 
 **De outro terminal.** Também funciona, sem checkpoints. Com o acesso ligado, as
 Configurações mostram o comando exato para registrar o servidor em cada agente

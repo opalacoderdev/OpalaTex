@@ -21,7 +21,7 @@ const memoryStorage = () => {
 test('only the studio layout offers the compact chat', () => {
   assert.deepEqual(COMPACT_CHAT_LAYOUTS, ['studio']);
   assert.equal(compactChatLayoutFor('studio'), 'studio');
-  for (const mode of ['ide', 'chat', 'chat-bottom', 'document', 'review', undefined]) {
+  for (const mode of ['ide', 'chat', 'chat-bottom', 'cli', 'review', undefined]) {
     assert.equal(compactChatLayoutFor(mode), null);
   }
 });

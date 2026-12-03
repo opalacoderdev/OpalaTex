@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Files, GitBranch, MessageSquare, Settings, Cpu, LayoutTemplate, LayoutGrid, PanelBottom, Terminal, History, Columns2, Store, GraduationCap, Cloud, CloudOff, Plug, Radar, Cable } from 'lucide-react';
+import { Files, GitBranch, MessageSquare, Settings, Cpu, Store, GraduationCap, Cloud, CloudOff, Plug, Radar, Cable } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
   ACTIVITY_BAR_DEFAULT_DENSITY,
@@ -7,14 +7,19 @@ import {
   pickActivityBarDensity,
 } from '../utils/activityBarDensity';
 import { readUiScale } from '../utils/uiScale';
-import { enterLayout, layoutAllowsChatToggle, layoutHasChatSidebar, layoutShowsEditor } from '../utils/layoutModes';
+import { layoutHasChatSidebar, layoutHasDockedSidebar, layoutPanels } from '../utils/layoutModes';
 
 // Left-side vertical activity bar (VSCode-style icon strip).
+//
+// At the top: the views of the left sidebar (Explorer, Source Control) and the
+// chat toggle — the panels a user opens to work in. At the bottom: the tools
+// that open a window of their own. Layouts are not here: they live in the
+// status bar's LayoutControls, so the strip never mixes "what I open" with
+// "how the window is arranged". The chat toggle is the same one as the status
+// bar's (App.jsx's toggleChatPanel), with the same availability per layout.
 export default function ActivityBar({
   activeSidebarTab,
   setActiveSidebarTab,
-  isChatVisible,
-  setIsChatVisible,
   gitChangesCount,
   onOpenSettings,
   onEditModels,
@@ -30,33 +35,30 @@ export default function ActivityBar({
   setLayoutMode,
   isChatSidebarVisible,
   setIsChatSidebarVisible,
-  hasOpenDocument,
-  isTerminalCollapsed,
-  setIsTerminalCollapsed,
-  setActiveBottomTab,
+  isChatPanelVisible,
+  onToggleChatPanel,
   onOpenProjectSettings,
   hasActiveProject
 }) {
   const { t } = useTranslation();
   // Layouts that dock the explorer/source-control sidebar to their left, and so
   // can open one without being switched away from.
-  const hasDockedSidebar = layoutShowsEditor(layoutMode);
+  const hasDockedSidebar = layoutHasDockedSidebar(layoutMode);
   // The chat-first layouts dock their own sidebar (chat list + explorer), which
   // the Explorer button retracts and restores in place.
   const hasChatSidebar = layoutHasChatSidebar(layoutMode);
-  // The visibility toggle has nothing to switch in the layouts that do not
-  // render the chat as a panel, so it is disabled rather than silently inert.
-  const isChatToggleDisabled = !layoutAllowsChatToggle(layoutMode);
-  // What a layout button sets on entry lives in layoutModes.js, shared with the
-  // agent's set_layout command, so both switch layouts the same way.
-  const layoutSetters = {
-    hasOpenDocument,
-    setLayoutMode,
-    setActiveSidebarTab,
-    setIsChatVisible,
-    setIsTerminalCollapsed,
-    setActiveBottomTab,
-  };
+  // `toggle`: the chat is a panel shown and hidden at will; `layout`: the chat
+  // is the layout itself (always on screen); null: the layout renders no chat.
+  // Only the first can be clicked; the others say why in the tooltip.
+  const chatCapability = layoutPanels(layoutMode).chat;
+  const canToggleChat = chatCapability === 'toggle';
+  const isChatOnScreen = chatCapability === 'layout' || (canToggleChat && isChatPanelVisible);
+  const layoutName = t(`layout.modes.${layoutMode}.name`, layoutMode);
+  const chatTitle = chatCapability === 'layout'
+    ? t('layout.panels.chat.isLayout', { layout: layoutName })
+    : chatCapability === null
+      ? t('layout.panels.chat.absent', { layout: layoutName })
+      : t(`layout.panels.chat.${isChatPanelVisible ? 'hide' : 'show'}`);
 
   const barRef = useRef(null);
   const [densityName, setDensityName] = useState(ACTIVITY_BAR_DEFAULT_DENSITY.name);
@@ -141,55 +143,18 @@ export default function ActivityBar({
     >
       <div className="vscode-activitybar-top">
         <button
-          onClick={() => setLayoutMode(layoutMode === 'chat' ? 'ide' : 'chat')}
-          className={`vscode-activitybar-btn ${layoutMode === 'chat' ? 'active' : ''}`}
-          title={layoutMode === 'chat' ? t('activityBar.editMode') : t('activityBar.chatMode')}
-        >
-          <LayoutTemplate size={density.iconSize} />
-        </button>
-
-        <button
-          onClick={() => setLayoutMode(layoutMode === 'chat-bottom' ? 'ide' : 'chat-bottom')}
-          className={`vscode-activitybar-btn ${layoutMode === 'chat-bottom' ? 'active' : ''}`}
-          title={layoutMode === 'chat-bottom' ? t('activityBar.editMode') : t('activityBar.chatBottomMode')}
-        >
-          <PanelBottom size={density.iconSize} />
-        </button>
-
-        <button
           onClick={() => {
-            if (layoutMode === 'studio') {
-              setLayoutMode('ide');
+            if (hasChatSidebar) {
+              setIsChatSidebarVisible(!isChatSidebarVisible);
               return;
             }
-            enterLayout('studio', layoutSetters);
+            if (!hasDockedSidebar) setLayoutMode('ide');
+            setActiveSidebarTab(activeSidebarTab === 'explorer' ? null : 'explorer');
           }}
-          className={`vscode-activitybar-btn ${layoutMode === 'studio' ? 'active' : ''}`}
-          title={layoutMode === 'studio' ? t('activityBar.editMode') : t('activityBar.studioMode')}
+          className={`vscode-activitybar-btn ${(hasChatSidebar ? isChatSidebarVisible : activeSidebarTab === 'explorer' && hasDockedSidebar) ? 'active' : ''}`}
+          title={t('activityBar.explorer')}
         >
-          <LayoutGrid size={density.iconSize} />
-        </button>
-
-        <button
-          onClick={() => {
-            if (layoutMode === 'document') {
-              setLayoutMode('ide');
-              return;
-            }
-            enterLayout('document', layoutSetters);
-          }}
-          className={`vscode-activitybar-btn ${layoutMode === 'document' ? 'active' : ''}`}
-          title={layoutMode === 'document' ? t('activityBar.editMode') : t('activityBar.documentMode')}
-        >
-          <Columns2 size={density.iconSize} />
-        </button>
-
-        <button
-          onClick={() => enterLayout('review', layoutSetters)}
-          className={`vscode-activitybar-btn ${layoutMode === 'review' ? 'active' : ''}`}
-          title={t('activityBar.reviewMode')}
-        >
-          <History size={density.iconSize} />
+          <Files size={density.iconSize} />
         </button>
 
         <button
@@ -225,36 +190,15 @@ export default function ActivityBar({
         </button>
 
         <button
-          onClick={() => {
-            if (hasChatSidebar) {
-              setIsChatSidebarVisible(!isChatSidebarVisible);
-              return;
-            }
-            if (!hasDockedSidebar) setLayoutMode('ide');
-            setActiveSidebarTab(activeSidebarTab === 'explorer' ? null : 'explorer');
-          }}
-          className={`vscode-activitybar-btn ${(hasChatSidebar ? isChatSidebarVisible : activeSidebarTab === 'explorer' && hasDockedSidebar) ? 'active' : ''}`}
-          title={t('activityBar.explorer')}
-        >
-          <Files size={density.iconSize} />
-        </button>
-
-        <button
-          onClick={() => { if (!isChatToggleDisabled) setIsChatVisible(!isChatVisible); }}
-          className={`vscode-activitybar-btn ${isChatVisible || layoutMode === 'chat' || layoutMode === 'chat-bottom' ? 'active' : ''}`}
-          title={t('activityBar.opalatexCodes', 'OpalaTex Chat (Ctrl+T)')}
-          disabled={isChatToggleDisabled}
-          style={{ opacity: isChatToggleDisabled ? 0.5 : 1, cursor: isChatToggleDisabled ? 'not-allowed' : 'pointer' }}
+          onClick={canToggleChat ? onToggleChatPanel : undefined}
+          className={`vscode-activitybar-btn ${isChatOnScreen ? 'active' : ''}`}
+          title={chatTitle}
+          aria-label={chatTitle}
+          aria-pressed={canToggleChat ? isChatOnScreen : undefined}
+          disabled={!canToggleChat}
+          style={{ opacity: canToggleChat ? 1 : 0.5, cursor: canToggleChat ? 'pointer' : 'not-allowed' }}
         >
           <MessageSquare size={density.iconSize} />
-        </button>
-
-        <button
-          onClick={() => setIsTerminalCollapsed(!isTerminalCollapsed)}
-          className={`vscode-activitybar-btn ${!isTerminalCollapsed ? 'active' : ''}`}
-          title="Alternar Painel Inferior (Terminal)"
-        >
-          <Terminal size={density.iconSize} />
         </button>
       </div>
 

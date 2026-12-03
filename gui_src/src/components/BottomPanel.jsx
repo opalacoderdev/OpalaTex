@@ -42,6 +42,9 @@ export default function BottomPanel({
   // The studio layout gives the panel a grid cell of its own, so it fills that
   // cell and the row is resized by the layout's handle instead of the panel's.
   fillContainer,
+  // The CLI layout makes the panel the centre of the window, so it can be
+  // neither collapsed nor maximized there and those two buttons are not shown.
+  isPinned = false,
 }) {
   const { t } = useTranslation();
   const contentRef = useRef(null);
@@ -264,6 +267,7 @@ export default function BottomPanel({
                 </button>
               </div>
             )}
+            {!isPinned && (
             <button
               onClick={() => {
                 if (isBottomMaximized) {
@@ -277,7 +281,8 @@ export default function BottomPanel({
             >
               {isTerminalCollapsed ? <ChevronUp size={14} /> : isBottomMaximized ? <Minimize2 size={12} /> : <ChevronDown size={14} />}
             </button>
-            {!isTerminalCollapsed && !isBottomMaximized && (
+            )}
+            {!isPinned && !isTerminalCollapsed && !isBottomMaximized && (
               <button
                 onClick={onToggleMaximizeBottom}
                 style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--vscode-text-subtle)' }}

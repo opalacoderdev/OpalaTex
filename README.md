@@ -238,14 +238,15 @@ flowchart LR
 
 ## 🖥️ The workspace
 
-The buttons at the top of the activity bar switch between layouts, so you can give the chat or the files the space they need:
+The layout selector at the right end of the status bar switches between layouts, so you can give the chat, the files or the terminal the space they need. Next to it, three buttons show and hide the workspace files, the terminal and the chat within the current layout (Ctrl+J and Ctrl+T toggle the last two). The activity bar on the left holds the sidebar views (Explorer, Source Control), the chat button and the tools.
 
 | Layout | What it shows |
 |--------|---------------|
+| **IDE** | The editor and its preview, with the workspace files, the chat and the terminal around it |
 | **Chat** | The conversation, with the chat history and project explorer beside it |
 | **Chat with bottom panel** | The chat plus the output, problems, agent-thinking and terminal panel |
 | **Studio** | Editor and preview on top, chat and terminal below (screenshot at the top of this page) |
-| **Document** | The open file and its preview, side by side |
+| **CLI** | The terminal fills the window; the workspace files and the chat expand beside it |
 | **Review** | The changed files next to the editor, to stage, discard or restore an agent checkpoint |
 
 <p align="center">

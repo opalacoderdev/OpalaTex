@@ -20,6 +20,9 @@ export default function StatusBar({
   onOpenCloudDownload,
   onOpenDownloadedProject,
   onDismissCloudDownload,
+  // The window's layout selector and panel toggles (LayoutControls), drawn at
+  // the right end of the bar.
+  layoutControls = null,
 }) {
   const { t, i18n } = useTranslation();
 
@@ -334,6 +337,7 @@ export default function StatusBar({
         <span>UTF-8</span>
         <span>LF</span>
         <span>JSON IPC Bridge</span>
+        {layoutControls}
       </div>
     </footer>
   );

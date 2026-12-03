@@ -3601,7 +3601,7 @@ IDE_LAYOUTS = {
     "ide": "the editor with its PDF/preview pane, the file explorer, the chat panel and the "
            "bottom panel (terminal, Problems)",
     "studio": "editor, PDF/preview, chat and terminal on one screen",
-    "document": "only the open file and its preview, side by side",
+    "cli": "the terminal fills the window; the workspace files and the chat can be expanded beside it",
     "chat": "the conversation fills the window; the editor is hidden",
     "chat-bottom": "the conversation above the bottom panel (terminal, Problems); the editor is hidden",
     "review": "the checkpoint history of the agent's changes, where the user reviews or restores them",
@@ -3612,8 +3612,8 @@ IDE_LAYOUTS = {
     name="set_layout",
     is_safe=True,
     description=(
-        "Switch the user's IDE window to another layout, as the layout buttons of the activity bar "
-        "do. Layouts: "
+        "Switch the user's IDE window to another layout, as the layout selector in its status bar "
+        "does. Layouts: "
         + "; ".join(f"`{name}`: {what}" for name, what in IDE_LAYOUTS.items())
         + ". Change the layout only when the user asks for it or when what you are about to show "
         "needs it (for example `review` after a change the user wants to inspect); the layout is "

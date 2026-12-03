@@ -5,15 +5,8 @@
     "close": "Close message"
   },
   "activityBar": {
-    "chatBottomMode": "Switch to chat with bottom panel",
-    "documentMode": "Document layout: the open file and its preview",
-    "studioMode": "Studio layout: editor, preview, chat and terminal",
     "explorer": "Explorer",
-    "chatMode": "Chat Mode",
-    "editMode": "Edit Mode",
-    "reviewMode": "Review Mode",
     "sourceControl": "Source Control",
-    "opalatexCodes": "OpalaTex Chat (Ctrl+T)",
     "hardware": "Hardware",
     "connectionsAndModels": "Connections and models",
     "assetStore": "Asset Store",
@@ -28,6 +21,56 @@
     "monitors": "Monitors",
     "monitorsNewEvents": "Monitors: {{count}} new event(s)",
     "connectors": "Connectors (MCP)"
+  },
+  "layout": {
+    "selectorTitle": "Choose the window layout",
+    "menuHeading": "Layout",
+    "modes": {
+      "ide": {
+        "name": "IDE",
+        "description": "Editor with its preview, workspace files, chat and terminal"
+      },
+      "studio": {
+        "name": "Studio",
+        "description": "Editor and preview on top, chat and terminal below"
+      },
+      "cli": {
+        "name": "CLI",
+        "description": "The terminal fills the window; files and chat expand beside it"
+      },
+      "chat": {
+        "name": "Chat",
+        "description": "The conversation fills the window, with the chat list and files"
+      },
+      "chat-bottom": {
+        "name": "Chat + terminal",
+        "description": "The conversation above the terminal"
+      },
+      "review": {
+        "name": "Review",
+        "description": "The checkpoints of the agent's changes, to inspect or undo"
+      }
+    },
+    "panels": {
+      "workspace": {
+        "show": "Show workspace files",
+        "hide": "Hide workspace files",
+        "absent": "The {{layout}} layout has no side panel",
+        "isLayout": "Workspace files are always shown in the {{layout}} layout"
+      },
+      "terminal": {
+        "show": "Show terminal panel (Ctrl+J)",
+        "hide": "Hide terminal panel (Ctrl+J)",
+        "absent": "The {{layout}} layout has no terminal panel",
+        "isLayout": "The terminal is the {{layout}} layout itself"
+      },
+      "chat": {
+        "show": "Show chat (Ctrl+T)",
+        "hide": "Hide chat (Ctrl+T)",
+        "absent": "The {{layout}} layout has no chat panel",
+        "isLayout": "The chat is the {{layout}} layout itself"
+      }
+    }
   },
   "tutorial": {
     "menuTitle": "Tutorial topics",

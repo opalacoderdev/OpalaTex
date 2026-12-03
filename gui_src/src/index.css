@@ -2616,6 +2616,147 @@ input:focus, select:focus, textarea:focus {
   border-bottom-color: var(--vscode-active-border);
 }
 
+/* Layout controls (components/LayoutControls.jsx): the layout selector and the
+   workspace/terminal/chat toggles at the right end of the status bar. */
+.layout-controls {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.layout-controls-selector {
+  gap: 6px;
+}
+
+.layout-controls-selector.is-open {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+.layout-controls-separator {
+  width: 1px;
+  height: 12px;
+  margin: 0 4px;
+  background-color: currentColor;
+  opacity: 0.35;
+}
+
+.layout-controls-panel {
+  padding: 2px 4px;
+  opacity: 0.6;
+}
+
+.layout-controls-panel.is-active {
+  opacity: 1;
+}
+
+.layout-controls-panel:disabled {
+  cursor: not-allowed;
+  opacity: 0.35;
+}
+
+.layout-controls-panel:disabled:hover {
+  background: none;
+}
+
+.layout-diagram {
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1;
+}
+
+.layout-diagram .is-main {
+  fill: currentColor;
+  fill-opacity: 0.3;
+}
+
+.layout-diagram .is-glyph {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.layout-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  min-width: 300px;
+  padding: 4px 0;
+  background-color: var(--vscode-sidebar-bg);
+  border: 1px solid var(--vscode-border);
+  border-radius: 4px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+  color: var(--vscode-text-fg);
+  z-index: 1000;
+}
+
+.layout-menu-heading {
+  padding: 4px 12px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--vscode-descriptionForeground, var(--vscode-text-subtle));
+}
+
+.layout-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 12px;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.layout-menu-item:hover,
+.layout-menu-item:focus-visible {
+  background-color: var(--vscode-button-bg);
+  color: #ffffff;
+  outline: none;
+}
+
+.layout-menu-item .layout-diagram {
+  width: 36px;
+  height: 24px;
+}
+
+.layout-menu-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.layout-menu-name {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.layout-menu-item.is-current .layout-menu-name {
+  color: var(--vscode-fg-link, inherit);
+}
+
+.layout-menu-item:hover .layout-menu-name,
+.layout-menu-item:focus-visible .layout-menu-name {
+  color: inherit;
+}
+
+.layout-menu-description {
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+.layout-menu-check {
+  width: 14px;
+  display: flex;
+  justify-content: center;
+}
+
 /* Custom Context Menu */
 .vscode-context-menu {
   position: fixed;

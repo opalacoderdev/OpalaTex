@@ -5,15 +5,8 @@
     "close": "Fechar mensagem"
   },
   "activityBar": {
-    "chatBottomMode": "Alternar para chat com painel inferior",
-    "documentMode": "Layout Documento: o arquivo aberto e sua pré-visualização",
-    "studioMode": "Layout Studio: editor, pré-visualização, chat e terminal",
     "explorer": "Explorer",
-    "chatMode": "Modo Chat",
-    "editMode": "Modo Edição",
-    "reviewMode": "Modo Review",
     "sourceControl": "Source Control",
-    "opalatexCodes": "OpalaTex Chat (Ctrl+T)",
     "hardware": "Hardware",
     "connectionsAndModels": "Conexões e modelos",
     "assetStore": "Loja de Assets",
@@ -28,6 +21,56 @@
     "monitors": "Monitores",
     "monitorsNewEvents": "Monitores: {{count}} evento(s) novo(s)",
     "connectors": "Conectores (MCP)"
+  },
+  "layout": {
+    "selectorTitle": "Escolher o layout da janela",
+    "menuHeading": "Layout",
+    "modes": {
+      "ide": {
+        "name": "IDE",
+        "description": "Editor com pré-visualização, arquivos do workspace, chat e terminal"
+      },
+      "studio": {
+        "name": "Studio",
+        "description": "Editor e pré-visualização em cima, chat e terminal embaixo"
+      },
+      "cli": {
+        "name": "CLI",
+        "description": "O terminal ocupa a janela; arquivos e chat se expandem ao lado"
+      },
+      "chat": {
+        "name": "Chat",
+        "description": "A conversa ocupa a janela, com a lista de chats e os arquivos"
+      },
+      "chat-bottom": {
+        "name": "Chat + terminal",
+        "description": "A conversa acima do terminal"
+      },
+      "review": {
+        "name": "Review",
+        "description": "Os checkpoints das alterações do agente, para inspecionar ou desfazer"
+      }
+    },
+    "panels": {
+      "workspace": {
+        "show": "Mostrar arquivos do workspace",
+        "hide": "Ocultar arquivos do workspace",
+        "absent": "O layout {{layout}} não tem painel lateral",
+        "isLayout": "Os arquivos do workspace sempre aparecem no layout {{layout}}"
+      },
+      "terminal": {
+        "show": "Mostrar painel do terminal (Ctrl+J)",
+        "hide": "Ocultar painel do terminal (Ctrl+J)",
+        "absent": "O layout {{layout}} não tem painel de terminal",
+        "isLayout": "O terminal é o próprio layout {{layout}}"
+      },
+      "chat": {
+        "show": "Mostrar chat (Ctrl+T)",
+        "hide": "Ocultar chat (Ctrl+T)",
+        "absent": "O layout {{layout}} não tem painel de chat",
+        "isLayout": "O chat é o próprio layout {{layout}}"
+      }
+    }
   },
   "tutorial": {
     "menuTitle": "Tópicos do tutorial",
