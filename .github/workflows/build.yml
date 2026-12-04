@@ -134,6 +134,31 @@ jobs:
         run: |
           Compress-Archive -Path dist\OpalaTex\* -DestinationPath OpalaTex-windows-x64.zip -Force
 
+      # The setup program the winget manifest installs (packaging/windows/OpalaTex.iss).
+      # The version is the release tag when there is one, so the Installed-apps
+      # entry matches the release; a branch build falls back to pyproject.toml.
+      - name: Build Windows Setup (Inno Setup)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || '' }}
+        run: |
+          $iscc = (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --no-progress -y
+            if ($LASTEXITCODE -ne 0) { throw "Could not install Inno Setup" }
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          if ($env:RELEASE_TAG) {
+            $version = $env:RELEASE_TAG -replace '^v', ''
+          } else {
+            $version = python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])"
+          }
+          & $iscc /Q "/DAppVersion=$version" packaging\windows\OpalaTex.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+          Move-Item dist\OpalaTex-windows-x64-setup.exe . -Force
+
       - name: Package Release Assets (Linux)
         if: startsWith(matrix.os, 'ubuntu-')
         run: |
@@ -150,7 +175,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: OpalaTex-windows-x64
-          path: OpalaTex-windows-x64.zip
+          path: |
+            OpalaTex-windows-x64.zip
+            OpalaTex-windows-x64-setup.exe
 
       - name: Upload Linux Asset
         if: startsWith(matrix.os, 'ubuntu-')
@@ -186,6 +213,7 @@ jobs:
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
           files: |
             release-assets/OpalaTex-windows-x64/OpalaTex-windows-x64.zip
+            release-assets/OpalaTex-windows-x64/OpalaTex-windows-x64-setup.exe
             release-assets/OpalaTex-linux-x64/OpalaTex-linux-x64.tar.gz
             release-assets/OpalaTex-macos-arm64/OpalaTex-macos-arm64.zip
         env:

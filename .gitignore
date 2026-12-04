@@ -82,6 +82,7 @@ MANIFEST
 
 # --- Installer and packaging inputs ---
 *.iss
+!packaging/windows/OpalaTex.iss
 *.aip
 *.wixobj
 *.wixpdb

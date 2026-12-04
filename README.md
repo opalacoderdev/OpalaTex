@@ -201,6 +201,8 @@ Get-Content .\install.ps1
 
 The application is installed under `%LOCALAPPDATA%\OpalaTex`. The installer adds its executable directory to the user `PATH` and creates shortcuts on the Desktop and in the Start menu.
 
+Alternatively, download `OpalaTex-windows-x64-setup.exe` from the [latest release](https://github.com/opalacoderdev/OpalaTex/releases/latest) and run it. It installs for your user only, without administrator rights, under `%LOCALAPPDATA%\Programs\OpalaTex`, and is removed from **Settings › Apps › Installed apps**. Install with only one of the two methods: they use different folders.
+
 ### Command line only
 
 To install the agent without the desktop window:
