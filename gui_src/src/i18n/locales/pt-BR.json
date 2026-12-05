@@ -1083,8 +1083,13 @@
       "full": "Completo",
       "fullHint": "O system prompt completo, com todas as instruções de segurança e exemplos. Recomendado para modelos grandes/capazes.",
       "light": "Enxuto",
-      "lightHint": "Um system prompt condensado (regras essenciais + lista de ferramentas/skills apenas). Use para modelos onde um prompt mais curto economiza tokens/latência sem prejudicar a confiabilidade."
+      "lightHint": "Um system prompt condensado (regras essenciais + lista de ferramentas/skills apenas). Use para modelos onde um prompt mais curto economiza tokens/latência sem prejudicar a confiabilidade.",
+      "tiny": "Mínimo",
+      "tinyHint": "Poucas linhas de instruções e só 11 ferramentas (ler e buscar arquivos, buscar na web, guardar e recuperar memórias de conversas, escrever e editar arquivos, rodar um comando, perguntar a você). Para modelos pequenos ou locais rodando na CPU, onde o conjunto completo de ferramentas faz cada requisição levar minutos. Sem helpers, equipes, monitores, conectores nem controle da IDE."
     },
+    "promptProfileMinContext": "Janela de contexto mínima para este perfil: {{value}} tokens.",
+    "contextBelowProfileMinimum": "A janela de contexto deste modelo ({{window}} tokens) está abaixo do mínimo do perfil {{profile}} ({{minimum}} tokens). As instruções e ferramentas do agente não cabem: o Ollama corta o início da requisição, e outros provedores a recusam. Aumente a janela de contexto ou escolha um perfil menor.",
+    "contextBelowProfileMinimumShort": "Janela de contexto abaixo do mínimo do perfil ({{minimum}} tokens)",
     "orchestratorPolicyLabel": "Trabalho auxiliar (helpers)",
     "orchestratorPolicy": {
       "direct": "Direta",

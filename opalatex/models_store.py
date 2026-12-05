@@ -134,8 +134,8 @@ def normalize_model_entry(model: Dict[str, Any]) -> Dict[str, Any]:
     entry["api_base"] = str(entry.get("api_base", "") or "")
     entry["supports_thinking"] = bool(entry.get("supports_thinking", False))
     entry["requires_single_system_message"] = bool(entry.get("requires_single_system_message", False))
-    _profile = str(entry.get("prompt_profile", "") or "full").strip().lower()
-    entry["prompt_profile"] = _profile if _profile in ("full", "light") else "full"
+    from .prompt_profiles import normalize_profile
+    entry["prompt_profile"] = normalize_profile(entry.get("prompt_profile"))
     # Orthogonal to prompt_profile on purpose: the profile says how verbose this
     # model's prompt should be, the policy says whether it may touch files when it
     # runs as the chat orchestrator. Keeping them in separate fields is what makes

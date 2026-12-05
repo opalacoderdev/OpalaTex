@@ -5506,6 +5506,7 @@ class AsyncHTTPServer:
         elif path == '/api/settings/models' and method == 'GET':
             from opalatex.models_store import load_models
             from opalatex.config import auto_num_ctx
+            from opalatex.prompt_profiles import MIN_CONTEXT_TOKENS
             try:
                 models = load_models()
                 # What "Auto" means for each entry, so the list can say it: a
@@ -5515,7 +5516,12 @@ class AsyncHTTPServer:
                     window, source = auto_num_ctx(model.get("id"), allow_network=False)
                     model["auto_num_ctx"] = window
                     model["auto_num_ctx_source"] = source
-                self.send_response(writer, 200, json.dumps({"models": models}).encode('utf-8'), "application/json")
+                # The smallest window each prompt profile works in, so the model
+                # form can warn about a num_ctx below it (prompt_profiles.py).
+                self.send_response(writer, 200, json.dumps({
+                    "models": models,
+                    "prompt_profile_min_context": MIN_CONTEXT_TOKENS,
+                }).encode('utf-8'), "application/json")
             except Exception as e:
                 self.send_response(writer, 500, json.dumps({"error": str(e)}).encode('utf-8'), "application/json")
                 

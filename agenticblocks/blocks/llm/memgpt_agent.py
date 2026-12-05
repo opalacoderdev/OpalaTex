@@ -248,6 +248,15 @@ class MemGPTAgentBlock(AgentBlock[AgentInput, AgentOutput]):
     A value of ``1.0`` or higher disables the warning -- the exhausted-budget
     alert already covers the last step -- and ``0`` warns from the first."""
     tool_call_limits: Dict[str, int] = Field(default_factory=dict)
+    describe_tools_in_system_prompt: bool = True
+    """Whether the framework rules repeat each tool's description in the prompt.
+
+    Every request already declares the tools natively, with their descriptions
+    and parameter schemas, so the ``AVAILABLE TOOLS`` list in the system prompt
+    restates them. With a large toolset that restatement is several thousand
+    tokens, which a small or CPU-bound model pays on every request. ``False``
+    lists only the tool names (with any ``tool_call_limits``) and points at the
+    native declarations; the native tool schemas are unaffected."""
     response_schema: Optional[type[BaseModel]] = None
     """Optional Pydantic model class to enforce a structured response schema."""
     debug: bool = False
@@ -770,11 +779,19 @@ class MemGPTAgentBlock(AgentBlock[AgentInput, AgentOutput]):
     def _build_system_prompt(self) -> str:
         tool_descriptions_list = []
         for t in self.tools:
-            desc = f"- **{t.name}**: {getattr(t, 'description', 'No description.')}"
+            if self.describe_tools_in_system_prompt:
+                desc = f"- **{t.name}**: {getattr(t, 'description', 'No description.')}"
+            else:
+                desc = f"- **{t.name}**"
             if t.name in self.tool_call_limits:
                 desc += f" [LIMIT: at most {self.tool_call_limits[t.name]} call(s) per turn]"
             tool_descriptions_list.append(desc)
         tool_descriptions = "\n".join(tool_descriptions_list)
+        if not self.describe_tools_in_system_prompt:
+            tool_descriptions = (
+                "Each tool's description and parameters come with its native declaration.\n"
+                + tool_descriptions
+            )
         
         heartbeat_line = (
             f"- **{HEARTBEAT_TOOL_NAME}**: Keeps your turn open for one more step without "

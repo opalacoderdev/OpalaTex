@@ -481,26 +481,20 @@ def build_monitor_tools():
     return [register_monitor, list_monitors, cancel_monitor, pause_monitor]
 
 
+#: When to reach for a monitor. How to configure one (actions, wake_in, once,
+#: check types, the recurring-monitor rules) is in `register_monitor`'s own
+#: description, which every request already carries; it is not restated here
+#: (PROJECT_DESIGN 2.8).
 MONITORS_PROMPT_BLOCK = (
     "\n## Monitors: waiting and watching in the background\n"
     "When a task depends on something that finishes later (a long build, a download, a job you "
-    "started with run_background_command), do not poll it in a loop and do not keep the turn open. "
-    "Register a monitor with register_monitor (action='resume_chat', with resume_prompt saying "
-    "what to do next), tell the user in one sentence what you are waiting for, and end your turn. "
-    "The chat is woken with a [Monitor event] message: if the work is done, continue; if the "
-    "monitor ran out of checks, either register another one or say so in your reply and let the user "
-    "decide there. A monitor's turn runs with nobody present and cannot ask anything outside its "
-    "chat, so settle the details with the user BEFORE registering and write a resume_prompt complete "
-    "enough to act on without questions (what to look for, where, in what form to report it). The wake-up runs in this chat by default; wake_in='new_chat' "
-    "opens a fresh chat for each wake-up instead, for recurring work that should not crowd this "
-    "conversation. A recurring monitor (once=False or wake_in='new_chat') stays active and schedules "
-    "every cycle itself: never instruct resume_prompt to call register_monitor again, and in a woken "
-    "chat never re-create or renew a monitor that is still active. A turn woken by a recurring monitor "
-    "may still register a monitor that fires once (once=true) for a purpose of its own, such as waiting "
-    "for a result its work produces.\n"
-    "When the user asks to be told about something later (a price, a page, a file, a condition), "
-    "register a monitor with action='notify'; it shows an OS notification and keeps working while "
-    "OpalaTex is closed. Read a value from a JSON API with json_path when one exists; use an llm "
-    "check only for conditions that need judgment. list_monitors, pause_monitor and cancel_monitor "
-    "manage them; the user also manages them in the Monitors panel and with `opalatex monitors`.\n"
+    "started with run_background_command), do not poll it in a loop and do not keep the turn open: "
+    "register a monitor with register_monitor, tell the user in one sentence what you are waiting "
+    "for, and end your turn. When the user asks to be told about something later (a price, a page, "
+    "a file, a condition), register one that notifies them. Settle the details with the user BEFORE "
+    "registering: the woken turn runs with nobody present. When the chat is woken with a [Monitor "
+    "event] message, continue if the work is done; if the monitor ran out of checks, register "
+    "another one or say so in your reply and let the user decide. list_monitors, pause_monitor and "
+    "cancel_monitor manage them; the user also manages them in the Monitors panel and with "
+    "`opalatex monitors`.\n"
 )

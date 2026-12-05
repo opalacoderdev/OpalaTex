@@ -129,7 +129,7 @@ def test_chat_orchestrator_exposes_search_code_for_targeted_search(tmp_path):
     names = {getattr(t, "name", None) for t in m.tools}
 
     assert "search_code" in names
-    assert "Never guess high line numbers" in m.system_prompt
+    assert "before reading a range; never guess them" in m.system_prompt
     assert "rg -n" not in m.system_prompt
 
 
@@ -139,8 +139,8 @@ def test_chat_orchestrator_exposes_document_creation_tools(tmp_path):
     m = build_chat_orchestrator(project, None)
     names = {getattr(t, "name", None) for t in m.tools}
     assert {"create_docx_file", "create_pptx_file"} <= names
-    assert "You can use `create_docx_file`" in m.system_prompt
-    assert "You can use `create_pptx_file`" in m.system_prompt
+    assert "Office files come from `create_docx_file`, `create_pptx_file`" in m.system_prompt
+    assert "never from raw binary writes" in m.system_prompt
 
 
 def test_chat_orchestrator_context_limit_defaults_to_project_num_ctx(tmp_path):

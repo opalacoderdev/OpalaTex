@@ -5,7 +5,10 @@ system prompts are. ``full`` is the unabridged prompt, aimed at large/capable
 models. ``light`` renders a condensed prompt for models that don't need (or
 can't reliably follow) the full guardrail prose, saving context tokens and
 latency. The two differ in length, never in what they instruct: a rule changed
-in one is changed in the other.
+in one is changed in the other. ``tiny`` is the exception: for small or
+CPU-bound local models it also gives the main agent a small core toolset
+(``TINY_TOOL_NAMES``) and a few lines of instructions, so it does less, not
+just the same in fewer words.
 
 Each role resolves its own profile from the model assigned to it
 (``opalatex/config.py: model_prompt_profile``, mirroring how
@@ -18,7 +21,7 @@ file next to their ``SKILL.md`` (see ``opalatex/skills.py: parse_skill_md``).
 Frontmatter (name/description/model/extends) always comes from the canonical
 ``SKILL.md``; only the body (Level-2 instructions) is overridden.
 
-Adding a third profile is registering one more entry in ``PROMPT_PROFILES``
+Adding a profile is registering one more entry in ``PROMPT_PROFILES``
 below; no call site elsewhere in the codebase needs to change.
 
 A profile says how *verbose* a prompt is, never what an agent does. How much
@@ -232,6 +235,56 @@ def _light_achievements_instructions() -> str:
     return f"{ACHIEVEMENTS_POLICY}\n"
 
 
+# ---------------------------------------------------------------------------
+# tiny profile — for small or CPU-bound local models, where every request's
+# prompt is read from scratch at a few hundred tokens per second. Measured on
+# a CPU-only host (PROJECT_DESIGN 2.8): the full/light chat prompt was ~26k
+# tokens, and is still ~18-23k after removing its repetitions, most of them
+# tool declarations; it took minutes before the first token. The prose alone cannot fix that, so tiny also narrows the main
+# agent's toolset to TINY_TOOL_NAMES and drops the catalog, helper, team,
+# monitor, connector and IDE blocks (memgpt_runtime.chat_orchestrator_system_prompt).
+# Its worker texts are the light ones: a helper running a tiny-profile model
+# receives the helper toolset either way.
+# ---------------------------------------------------------------------------
+
+#: The main agent's tools under the tiny profile: read, search the project and
+#: the web, remember, change files, run a command, ask. `web_search` and the
+#: two memory tools cost a few hundred tokens each and are what make a small
+#: model useful in a plain conversation: looking up what it does not know,
+#: keeping a fact for later chats, recalling an earlier one. Core memory is
+#: already in the prompt, so `read_core_memory` is not needed; achievements
+#: only feed helpers, which tiny has none of.
+#: The planning set is offered in plan mode too, with `create_plan` added; the
+#: write and command tools are withheld there exactly as under the other
+#: profiles (memory writes stay allowed, as they do for every profile).
+TINY_PLANNING_TOOL_NAMES = (
+    "ask_question",
+    "get_project_overview",
+    "search_code",
+    "read_file",
+    "read_content_pos",
+    "web_search",
+    "append_core_memory",
+    "search_conversation_history",
+)
+TINY_ACTION_TOOL_NAMES = (
+    "write_file",
+    "edit_file",
+    "run_command",
+)
+TINY_TOOL_NAMES = TINY_PLANNING_TOOL_NAMES + TINY_ACTION_TOOL_NAMES
+
+
+def _tiny_mode_instructions(mode: str) -> str:
+    if mode == "plan":
+        return "\nMode: plan. No file writes or commands; memory writes remain allowed. Investigate with get_project_overview, search_code, read_file, read_content_pos and web_search, then call create_plan.\n"
+    if mode == "edit":
+        return "\nMode: edit. Write and command tools ask the user to confirm on their own: call them directly, and do not retry a denied tool.\n"
+    if mode == "auto":
+        return "\nMode: auto. File edits and commands run without confirmation; use ask_question for ambiguous choices.\n"
+    return ""
+
+
 PROMPT_PROFILES: dict[str, dict] = {
     "full": {
         "mode_instructions": _full_mode_instructions,
@@ -247,9 +300,45 @@ PROMPT_PROFILES: dict[str, dict] = {
         "worker_recommendations": _light_worker_recommendations,
         "achievements_instructions": _light_achievements_instructions,
     },
+    "tiny": {
+        "mode_instructions": _tiny_mode_instructions,
+        "worker_intro": _light_worker_intro,
+        "worker_tools_block": _light_worker_tools_block,
+        "worker_recommendations": _light_worker_recommendations,
+        "achievements_instructions": _light_achievements_instructions,
+    },
 }
+
+#: Every profile name, in the order the interfaces offer them.
+PROFILE_NAMES: tuple[str, ...] = tuple(PROMPT_PROFILES)
+
+#: The smallest context window (num_ctx) each profile's main agent works in.
+#: The fixed part of the request (system prompt + native tool declarations) was
+#: measured at up to ~23k tokens for full, ~18k for light and ~3.5k for tiny
+#: (a project with no skills, monitors or connectors of its own; each adds to
+#: it). Each minimum leaves at least a quarter for the conversation, tool
+#: results and the answer.
+#: Below it, Ollama truncates the request from the front -- the instructions
+#: and tools are what is lost -- and other providers refuse it.
+#: `tests/test_prompt_profiles_tiny.py` pins the measured sizes under these.
+MIN_CONTEXT_TOKENS: dict[str, int] = {
+    "full": 32768,
+    "light": 32768,
+    "tiny": 8192,
+}
+
+
+def normalize_profile(name: str | None) -> str:
+    """Return *name* if it is a known profile, else the default (``full``)."""
+    value = str(name or "").strip().lower()
+    return value if value in PROMPT_PROFILES else DEFAULT_PROFILE
+
+
+def min_context_tokens(name: str | None) -> int:
+    """The minimum context window recommended for profile *name*."""
+    return MIN_CONTEXT_TOKENS[normalize_profile(name)]
 
 
 def get_profile(name: str | None) -> dict:
     """Return the profile spec dict for *name*, falling back to ``full``."""
-    return PROMPT_PROFILES.get((name or "").strip().lower()) or PROMPT_PROFILES[DEFAULT_PROFILE]
+    return PROMPT_PROFILES[normalize_profile(name)]

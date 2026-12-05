@@ -397,7 +397,7 @@ def build_catalog_tools() -> tuple[list, list]:
             "Register a model in OpalaTex's catalog under an existing provider connection. `name` is the "
             "model name the provider expects (for example glm-5.3, gpt-4o-mini, qwen3:32b). `fields` "
             "(optional) is key=value pairs separated by spaces: num_ctx (context window; leave it out to "
-            "detect it), supports_thinking=true|false, prompt_profile=full|light, "
+            "detect it), supports_thinking=true|false, prompt_profile=full|light|tiny, "
             "orchestrator_policy=direct|delegate, temperature, max_tokens, top_p, top_k, min_p, seed, "
             "reasoning_effort, frequency_penalty, presence_penalty, repetition_penalty, "
             "requires_single_system_message, id; extra.<name>=<value> for any other provider parameter. "

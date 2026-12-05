@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
-import { X, Search, Plus, Trash2, Edit2, RefreshCw, Star } from 'lucide-react';
+import { X, Search, Plus, Trash2, Edit2, RefreshCw, Star, AlertTriangle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useModelCatalog } from '../../contexts/ModelCatalogProvider';
+import { contextBelowProfileMinimum, normalizePromptProfile } from '../../utils/promptProfiles';
 import { useCustomDialog } from './CustomDialogProvider';
 import OpenRouterOAuthButton from './OpenRouterOAuthButton';
 
@@ -15,6 +17,7 @@ export default function EditModelsModal({
   onSetDefaultModel
 }) {
   const { t } = useTranslation();
+  const { profileMinContext } = useModelCatalog();
   const { showConfirm } = useCustomDialog();
   const [searchTerm, setSearchTerm] = useState('');
   const [isLoadingLocalOllama, setIsLoadingLocalOllama] = useState(false);
@@ -122,7 +125,15 @@ export default function EditModelsModal({
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredModels.map((model) => (
+                  {filteredModels.map((model) => {
+                    const profile = normalizePromptProfile(model.prompt_profile);
+                    const contextWarning = contextBelowProfileMinimum({
+                      numCtx: model.num_ctx,
+                      autoNumCtx: model.auto_num_ctx,
+                      profile,
+                      minByProfile: profileMinContext,
+                    });
+                    return (
                     <tr key={model.id} style={{ borderBottom: '1px solid var(--vscode-widget-border)' }} title={model.api_base ? `${t('editModelsModal.apiBaseUrl', 'API Base URL')}: ${model.api_base}` : undefined}>
                       <td style={{ padding: '8px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                         {/* The global default: what a chat runs on when neither the chat nor its project names a model. */}
@@ -152,13 +163,27 @@ export default function EditModelsModal({
                       <td style={{ padding: '8px', whiteSpace: 'nowrap', color: model.supports_thinking ? 'var(--vscode-textLink-foreground)' : 'var(--vscode-descriptionForeground)' }}>
                         {model.supports_thinking ? t('common.yes', 'Yes') : t('common.no', 'No')}
                       </td>
-                      <td style={{ padding: '8px', whiteSpace: 'nowrap', color: model.prompt_profile === 'light' ? 'var(--vscode-textLink-foreground)' : 'var(--vscode-descriptionForeground)' }}>
-                        {t(`modelForm.promptProfile.${model.prompt_profile === 'light' ? 'light' : 'full'}`)}
+                      <td style={{ padding: '8px', whiteSpace: 'nowrap', color: profile !== 'full' ? 'var(--vscode-textLink-foreground)' : 'var(--vscode-descriptionForeground)' }}>
+                        {t(`modelForm.promptProfile.${profile}`)}
                       </td>
                       <td style={{ padding: '8px', whiteSpace: 'nowrap', color: model.orchestrator_policy === 'delegate' ? 'var(--vscode-textLink-foreground)' : 'var(--vscode-descriptionForeground)' }}>
                         {t(`modelForm.orchestratorPolicy.${model.orchestrator_policy === 'delegate' ? 'delegate' : 'direct'}`)}
                       </td>
-                      <td style={{ padding: '8px', whiteSpace: 'nowrap', color: 'var(--vscode-descriptionForeground)' }}>
+                      <td style={{ padding: '8px', whiteSpace: 'nowrap', color: contextWarning ? 'var(--vscode-editorWarning-foreground)' : 'var(--vscode-descriptionForeground)' }}>
+                        {contextWarning && (
+                          <span
+                            role="img"
+                            title={t('modelForm.contextBelowProfileMinimum', {
+                              window: contextWarning.window.toLocaleString(),
+                              minimum: contextWarning.minimum.toLocaleString(),
+                              profile: t(`modelForm.promptProfile.${profile}`),
+                            })}
+                            aria-label={t('modelForm.contextBelowProfileMinimumShort', { minimum: contextWarning.minimum.toLocaleString() })}
+                            style={{ display: 'inline-flex', verticalAlign: 'middle', marginRight: '4px' }}
+                          >
+                            <AlertTriangle size={13} />
+                          </span>
+                        )}
                         {model.num_ctx || (model.auto_num_ctx
                           ? t(model.auto_num_ctx_source === 'provider' ? 'modelForm.numCtxAutoProvider' : 'modelForm.numCtxAutoLocal', { value: model.auto_num_ctx.toLocaleString() })
                           : t('modelForm.numCtxAutoUnknown'))}
@@ -184,7 +209,8 @@ export default function EditModelsModal({
                         </button>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             )}

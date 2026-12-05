@@ -158,8 +158,9 @@ def _coerce(key: str, raw: str, kind: str) -> Any:
         except ValueError:
             raise ArgumentError(f"'{key}' takes a number, not '{raw}'.") from None
     if kind == "prompt_profile":
-        if low not in ("full", "light"):
-            raise ArgumentError(f"'{key}' takes full or light, not '{raw}'.")
+        from .prompt_profiles import PROFILE_NAMES
+        if low not in PROFILE_NAMES:
+            raise ArgumentError(f"'{key}' takes {', '.join(PROFILE_NAMES)}, not '{raw}'.")
         return low
     if kind == "orchestrator_policy":
         if low not in ("direct", "delegate"):

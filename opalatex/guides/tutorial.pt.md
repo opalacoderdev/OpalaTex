@@ -377,9 +377,17 @@ Ao cadastrar um modelo no catálogo você pode declarar capacidades:
   por um endpoint compatível com OpenAI (vLLM/NIM). Ative essa opção para um modelo
   assim e o OpalaTex passa a unir todas as mensagens de sistema em uma única mensagem
   inicial — só para ele, seja qual for o provedor.
-- **`prompt_profile`** (`full` ou `light`) — quanto texto de prompt o modelo recebe.
-  `full` envia o prompt completo com todas as salvaguardas e exemplos; `light` envia uma
-  versão condensada (mesmas regras, menos prosa) que economiza tokens e latência.
+- **`prompt_profile`** (`full`, `light` ou `tiny`) — quanto texto de prompt o modelo
+  recebe. `full` (**Completo**) envia o prompt completo com todas as salvaguardas e
+  exemplos; `light` (**Enxuto**) envia uma versão condensada (mesmas regras, menos prosa)
+  que economiza tokens e latência. `tiny` (**Mínimo**) é para modelos pequenos ou locais
+  rodando na CPU: poucas linhas de instrução e só 11 ferramentas — `get_project_overview`,
+  `search_code`, `read_file`, `read_content_pos`, `web_search`, `append_core_memory`,
+  `search_conversation_history`, `write_file`, `edit_file`, `run_command` e `ask_question`
+  (mais `create_plan` no modo plan). A memória principal do projeto vai no prompt, e o
+  agente pode gravar fatos novos nela e buscar em conversas anteriores. Sem helpers,
+  equipes, monitores, conectores nem controle da IDE: o agente faz menos, mas responde em
+  segundos em vez de minutos. Veja a janela mínima de cada perfil logo abaixo.
 - **Trabalho auxiliar** (`direta` ou `delegada`) — quanto trabalho auxiliar este modelo,
   **quando for o orquestrador**, passa para os helpers. Em `direta` ele mesmo lê e busca,
   e só chama um helper para um trabalho grande demais para o próprio contexto. Em
@@ -393,8 +401,33 @@ Ao cadastrar um modelo no catálogo você pode declarar capacidades:
   este modelo.
 
 Perfil de prompt e trabalho auxiliar são **duas opções independentes**: a primeira diz
-quanto texto o modelo lê, a segunda onde acontecem a leitura e a pesquisa. Qualquer uma
-das quatro combinações é válida.
+quanto texto o modelo lê, a segunda onde acontecem a leitura e a pesquisa. Qualquer
+combinação é válida (no `tiny` o trabalho auxiliar não se aplica: ele não tem helpers).
+
+### Janela de contexto mínima de cada perfil
+
+Cada requisição do agente carrega o prompt e a declaração das ferramentas antes de
+qualquer mensagem sua. Isso tem um tamanho fixo, e o `num_ctx` do modelo precisa caber
+nele com folga para a conversa:
+
+| Perfil | Tamanho fixo da requisição (aprox.) | `num_ctx` mínimo |
+| --- | --- | --- |
+| `full` (Completo) | ~23 mil tokens | **32768** |
+| `light` (Enxuto) | ~18 mil tokens | **32768** |
+| `tiny` (Mínimo) | ~4 mil tokens | **8192** |
+
+⚠️ **Abaixo do mínimo, o agente não funciona direito.** O Ollama corta a requisição pelo
+**início** — justamente as instruções e as ferramentas — e o modelo responde sem saber o
+que pode fazer; outros provedores recusam a requisição. O formulário do modelo em
+**Editar Modelos** mostra o mínimo do perfil escolhido e avisa quando a janela está
+abaixo dele, e a lista de modelos marca esses modelos com um ⚠. Lembre que o "Auto" de um
+Ollama local é 8192: com `full` ou `light`, defina o `num_ctx` explicitamente ou use
+`tiny`. Skills ativas, monitores e conectores aumentam o tamanho fixo.
+
+Em um computador sem GPU o modelo lê o prompt a poucas centenas de tokens por segundo:
+~20 mil tokens levam **minutos** antes da primeira palavra, a cada passo do agente,
+enquanto o `tiny` começa a responder em segundos. É por isso que o mesmo modelo parece
+rápido no `ollama run` (que envia só a sua mensagem) e lento no OpalaTex com `full`/`light`.
 
 ### Qual combinação usar
 
@@ -402,12 +435,16 @@ O padrão de um modelo novo é `full` + `direta`. Ajuste conforme os dois modelo
 
 | Seu cenário | Perfil de prompt | Trabalho auxiliar |
 | --- | --- | --- |
-| Modelo pequeno local em tudo (orquestrador e worker) | `light` | `direta` |
+| Modelo pequeno local rodando na CPU, ou com `num_ctx` abaixo de 32768 | `tiny` | — |
+| Modelo pequeno local em tudo (orquestrador e worker), com GPU | `light` | `direta` |
 | Modelo grande no orquestrador, pequeno no worker | `full` | `delegada` |
 | Modelo grande nos dois papéis (nuvem) | `full` | `direta` |
 
 Por que cada linha:
 
+- **Local na CPU → `tiny`.** O custo de ler um prompt de dezenas de milhares de tokens a
+  cada passo domina tudo; com 11 ferramentas e poucas linhas, o modelo começa a responder
+  em segundos e ainda lê, edita e roda comandos no projeto.
 - **Pequeno em tudo → prompt curto, direta.** Um modelo pequeno segue melhor um prompt
   curto, e delegar aqui só troca um modelo pequeno por outro: você paga uma ida e volta a
   mais, mais um helper que começa sem memória nenhuma, sem ganhar capacidade.
@@ -431,7 +468,9 @@ prompt, e aparece como coluna na lista de modelos.
 **Janela de contexto (`num_ctx`)** — esta é a configuração mais importante para modelos
 locals. O número que você define é o limite real, independentemente do que o modelo
 anuncia: um "modelo de 128K" roda com o `num_ctx` que o seu projeto definir. Dimensione
-conforme a sua VRAM (veja o tópico sobre modelos locais). O indicador de contexto do chat
+conforme a sua VRAM (veja o tópico sobre modelos locais) e **nunca abaixo do mínimo do
+perfil de prompt do modelo**: 32768 para `full` e `light`, 8192 para `tiny`
+(veja o tópico sobre modelos). O indicador de contexto do chat
 mede contra esse valor, mostra quanto da janela foi consumido e reporta os tokens que o
 provedor realmente cobrou, não uma estimativa.
 
@@ -615,9 +654,17 @@ Rodar localmente é gratuito e privado, e funciona bem quando você respeita os 
   de partida aproximados: ~8 GB de VRAM → modelo de 7B com contexto de 8K–16K; ~12–16 GB
   → modelo de 7B–14B com 16K–32K; menos de 6 GB → modelo de 3B, e encare isso como uma
   forma de conhecer a interface, não de fazer trabalho de verdade.
+- ⚠️ **Respeite a janela mínima do perfil de prompt.** `full` e `light` precisam de
+  `num_ctx` ≥ 32768; abaixo disso o Ollama corta as instruções e as ferramentas do
+  início da requisição. Se a sua VRAM (ou RAM) só comporta 8K–32K, use o perfil `tiny`
+  (mínimo 8192).
+- **Sem GPU, ou com um modelo de poucos bilhões de parâmetros, use o perfil `tiny`.** Na
+  CPU, o prompt completo com ~50 ferramentas leva minutos para ser lido a cada passo; o
+  `tiny` envia poucas linhas e 11 ferramentas e responde em segundos — perto do que você
+  vê no `ollama run`.
 - **Use um modelo worker menor que o orquestrador.** Workers são executores de
   ferramentas; não precisam da qualidade de raciocínio que você quer no chat.
-- **Com modelos pequenos nos dois papéis, use perfil `light` e escrita `direta`.** O
+- **Com modelos pequenos nos dois papéis e GPU, use perfil `light` e escrita `direta`.** O
   prompt curto é mais fácil de seguir, e delegar entre dois modelos pequenos acrescenta
   uma ida e volta sem acrescentar capacidade. Se o orquestrador for um modelo grande e o
   worker pequeno, a recomendação se inverte: `full` + `delegada`. Veja a tabela no tópico
@@ -1329,7 +1376,7 @@ ao provedor sem autenticação e toda configuração por modelo fica como não d
 
 **Campos** — `name`, `connection` (apelido de `connection_id`), `id`, `num_ctx` (apelido
 `context`), `supports_thinking` (apelido `thinking`), `requires_single_system_message`,
-`prompt_profile` (apelido `profile`: `full` ou `light`), `orchestrator_policy` (apelido
+`prompt_profile` (apelido `profile`: `full`, `light` ou `tiny`), `orchestrator_policy` (apelido
 `policy`: `direct` ou `delegate`), `temperature`, `max_tokens`, `seed`, `top_p`, `top_k`,
 `min_p`, `frequency_penalty`, `presence_penalty`, `repetition_penalty`,
 `reasoning_effort`, `supports_image_generation`, `image_route`,

@@ -193,6 +193,17 @@ def test_the_worker_and_fallback_achievements_policy_is_shared():
     assert "Use it FREQUENTLY" not in fallback_source
 
 
+def test_the_achievements_tool_states_the_shared_policy():
+    """The tool's own description is read on every request too: it must not
+    contradict the prompts by asking for bookkeeping as a step of its own."""
+    from opalatex.prompt_profiles import ACHIEVEMENTS_POLICY
+    from opalatex.tools import update_achievements_memory
+
+    description = update_achievements_memory.description
+    assert ACHIEVEMENTS_POLICY in description
+    assert "FREQUENTLY" not in description and "heartbeat iteration" not in description
+
+
 # ── Profiles ────────────────────────────────────────────────────────────────
 
 def test_edit_mode_does_not_ask_for_a_permission_the_gate_already_asks():

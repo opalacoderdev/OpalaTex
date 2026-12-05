@@ -1083,8 +1083,13 @@
       "full": "Full",
       "fullHint": "The complete system prompt, with all guardrails and examples. Recommended for large/capable models.",
       "light": "Light",
-      "lightHint": "A condensed system prompt (core rules + tool/skill list only). Use for models where shorter prompts save tokens/latency without hurting reliability."
+      "lightHint": "A condensed system prompt (core rules + tool/skill list only). Use for models where shorter prompts save tokens/latency without hurting reliability.",
+      "tiny": "Tiny",
+      "tinyHint": "A few lines of instructions and only 11 tools (read and search files, search the web, remember and recall past conversations, write and edit files, run a command, ask you). For small or local models running on the CPU, where the full toolset makes every request take minutes. No helpers, teams, monitors, connectors or IDE control."
     },
+    "promptProfileMinContext": "Minimum context window for this profile: {{value}} tokens.",
+    "contextBelowProfileMinimum": "This model's context window ({{window}} tokens) is below the minimum for the {{profile}} profile ({{minimum}} tokens). The agent's instructions and tools do not fit: Ollama cuts the request from the front, and other providers refuse it. Raise the context window or choose a smaller profile.",
+    "contextBelowProfileMinimumShort": "Context window below the profile minimum ({{minimum}} tokens)",
     "orchestratorPolicyLabel": "Auxiliary work (helpers)",
     "orchestratorPolicy": {
       "direct": "Direct",

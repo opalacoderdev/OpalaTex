@@ -5,6 +5,8 @@ import {
   extraModelParamsToRows,
   parseExtraModelParamRows,
 } from '../../utils/modelExtraParams';
+import { PROMPT_PROFILES, contextBelowProfileMinimum, normalizePromptProfile } from '../../utils/promptProfiles';
+import { useModelCatalog } from '../../contexts/ModelCatalogProvider';
 
 const NEW_CONNECTION_VALUE = '__new_connection__';
 
@@ -35,6 +37,7 @@ export default function ModelForm({
   formStyle,
 }) {
   const { t } = useTranslation();
+  const { profileMinContext } = useModelCatalog();
 
   const [connectionId, setConnectionId] = useState('');
   const [name, setName] = useState('');
@@ -66,7 +69,7 @@ export default function ModelForm({
       setName(editingModel.name || '');
       setSupportsThinking(!!editingModel.supports_thinking);
       setRequiresSingleSystemMessage(!!editingModel.requires_single_system_message);
-      setPromptProfile(editingModel.prompt_profile || 'full');
+      setPromptProfile(normalizePromptProfile(editingModel.prompt_profile));
       setOrchestratorPolicy(editingModel.orchestrator_policy || 'direct');
       setNumCtx(editingModel.num_ctx ? String(editingModel.num_ctx) : '');
       setTemperature(editingModel.temperature !== undefined && editingModel.temperature !== null ? String(editingModel.temperature) : '');
@@ -172,6 +175,17 @@ export default function ModelForm({
   };
 
   const selectedConnection = connections.find(c => c.id === connectionId);
+
+  // A window below the profile's minimum is allowed -- the user may know their
+  // host -- but said out loud: Ollama would cut the request from the front,
+  // dropping the instructions and tools. "Auto" is only known for an entry
+  // already in the catalog.
+  const contextWarning = contextBelowProfileMinimum({
+    numCtx: numCtx.trim(),
+    autoNumCtx: editingModel?.auto_num_ctx,
+    profile: promptProfile,
+    minByProfile: profileMinContext,
+  });
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -385,7 +399,7 @@ export default function ModelForm({
         <div className="vscode-form-group">
           <label>{t('modelForm.promptProfileLabel')}</label>
           <div role="radiogroup" aria-label={t('modelForm.promptProfileLabel')} style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
-            {['full', 'light'].map(profile => (
+            {PROMPT_PROFILES.map(profile => (
               <button
                 key={profile}
                 type="button"
@@ -405,6 +419,14 @@ export default function ModelForm({
           >
             {t(`modelForm.promptProfile.${promptProfile}Hint`)}
           </span>
+          {profileMinContext[promptProfile] ? (
+            <span
+              className="vscode-form-hint"
+              style={{ fontSize: '11px', color: 'var(--vscode-descriptionForeground)' }}
+            >
+              {t('modelForm.promptProfileMinContext', { value: profileMinContext[promptProfile].toLocaleString() })}
+            </span>
+          ) : null}
         </div>
 
         <div className="vscode-form-group">
@@ -446,6 +468,18 @@ export default function ModelForm({
           <span style={{ fontSize: '11px', color: 'var(--vscode-descriptionForeground)' }}>
             {t('modelForm.numCtxHint')}
           </span>
+          {contextWarning && (
+            <div
+              role="alert"
+              style={{ fontSize: '12px', padding: '8px', marginTop: '4px', borderRadius: '4px', color: 'var(--vscode-editorWarning-foreground)', background: 'rgba(204,167,0,0.1)' }}
+            >
+              {t('modelForm.contextBelowProfileMinimum', {
+                window: contextWarning.window.toLocaleString(),
+                minimum: contextWarning.minimum.toLocaleString(),
+                profile: t(`modelForm.promptProfile.${promptProfile}`),
+              })}
+            </div>
+          )}
         </div>
 
         <details className="vscode-form-group">

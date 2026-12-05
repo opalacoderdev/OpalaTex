@@ -3814,15 +3814,23 @@ def get_ide_control_tools():
 
 
 # ─── Achievements Memory ─────────────────────────────────────────────────────
+# When to record is `ACHIEVEMENTS_POLICY`, the rule every prompt states. This
+# description said "Use this FREQUENTLY ... finishing a heartbeat iteration"
+# from the first commit, the wording the prompt audit removed because it made
+# bookkeeping a step of its own and cost turns their last heartbeat
+# (PROJECT_DESIGN 2.8); the tool kept it until now.
+from .prompt_profiles import ACHIEVEMENTS_POLICY as _ACHIEVEMENTS_POLICY
+
+
 @opalatex_tool(
-    name="update_achievements_memory", 
+    name="update_achievements_memory",
     is_safe=True,
     description=(
-        "Update the transient Achievements Memory with a summary of the important milestones and tasks "
-        "you have accomplished so far during this turn. Keep it concise (e.g. bullet points). "
-        "This memory is passed to worker sub-agents so they know what has already been done. "
-        "Use this FREQUENTLY for: discovering an important file, finishing a heartbeat iteration, "
-        "successfully reading/writing a file, or finding the root cause of a bug."
+        "Update the transient Achievements Memory with a concise summary (e.g. bullet points) of the "
+        "milestones you have accomplished so far during this turn. This memory is passed to worker "
+        "sub-agents so they know what has already been done. Milestones worth recording: the location "
+        "of an important file or snippet, a file successfully written, the root cause of an error or bug. "
+        f"{_ACHIEVEMENTS_POLICY}"
     )
 )
 def update_achievements_memory(summary: str) -> str:

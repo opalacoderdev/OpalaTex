@@ -17,6 +17,9 @@ const PROVIDERS_ENDPOINT = '/api/settings/providers';
 
 export function ModelCatalogProvider({ children }) {
   const [models, setModels] = useState([]);
+  // Smallest context window each prompt profile works in, as the backend
+  // defines it (opalatex/prompt_profiles.py: MIN_CONTEXT_TOKENS).
+  const [profileMinContext, setProfileMinContext] = useState({});
   const [connections, setConnections] = useState([]);
 
   const refresh = useCallback(async () => {
@@ -25,6 +28,9 @@ export function ModelCatalogProvider({ children }) {
       const data = await res.json();
       const catalog = Array.isArray(data.models) ? data.models : [];
       setModels(catalog);
+      if (data.prompt_profile_min_context && typeof data.prompt_profile_min_context === 'object') {
+        setProfileMinContext(data.prompt_profile_min_context);
+      }
       return catalog;
     } catch (e) {
       console.error(e);
@@ -216,11 +222,11 @@ export function ModelCatalogProvider({ children }) {
 
   const value = useMemo(
     () => ({
-      models, refresh, saveModel, deleteModel, setDefaultModel, loadLocalOllamaModels,
+      models, profileMinContext, refresh, saveModel, deleteModel, setDefaultModel, loadLocalOllamaModels,
       connections, refreshConnections, saveConnection, deleteConnection,
       startOpenRouterOAuth, completeOpenRouterOAuth, cancelOpenRouterOAuth,
     }),
-    [models, refresh, saveModel, deleteModel, setDefaultModel, loadLocalOllamaModels,
+    [models, profileMinContext, refresh, saveModel, deleteModel, setDefaultModel, loadLocalOllamaModels,
       connections, refreshConnections, saveConnection, deleteConnection,
       startOpenRouterOAuth, completeOpenRouterOAuth, cancelOpenRouterOAuth]
   );

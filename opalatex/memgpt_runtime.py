@@ -1670,6 +1670,17 @@ def chat_orchestrator_system_prompt(project, store=None) -> str:
         else desktop_workspace_block()
     )
 
+    if orchestrator_profile == "tiny":
+        return _tiny_chat_orchestrator_system_prompt(
+            body=body,
+            project_name=project_name,
+            project_path=project_path,
+            mode_instructions=mode_instructions,
+            core_memory=core_memory,
+            native_tool_block=native_tool_block,
+            tutorial_block=tutorial_block,
+        )
+
     from .monitors.agent_tools import MONITORS_PROMPT_BLOCK
     from .connectors.agent_tools import connectors_prompt_block
     from .teams import TEAMS_PROMPT_BLOCK
@@ -1689,6 +1700,65 @@ def chat_orchestrator_system_prompt(project, store=None) -> str:
         f"{surface_block}"
     )
     return system_prompt
+
+
+def _tiny_chat_orchestrator_system_prompt(
+    *,
+    body: str,
+    project_name: str,
+    project_path: str,
+    mode_instructions: str,
+    core_memory: str,
+    native_tool_block: str,
+    tutorial_block: str,
+) -> str:
+    """The main agent's prompt under the ``tiny`` profile (prompt_profiles.py).
+
+    Only what the tiny toolset can act on: the date, the short body, the project,
+    the mode, the user's own instructions file and memory. The skill catalog and
+    the helper, team, monitor, connector and IDE blocks describe tools a tiny
+    agent does not hold, so they are left out rather than condensed. The tutorial
+    chat keeps its guide, which is what that chat is for.
+    """
+    today = datetime.now()
+    project_block = (
+        f"## Current Project\n"
+        f"- **Name**: {project_name}\n"
+        f"- **Path**: {project_path}\n"
+        f"{mode_instructions}"
+    )
+    if core_memory:
+        project_block += f"\n### Core Memory (facts from previous conversations)\n{core_memory}\n"
+
+    from .agent_stdin import REPLY_SURFACE_BACKGROUND, REPLY_SURFACE_TERMINAL, reply_surface
+    surface = reply_surface()
+    surface_block = (
+        _TERMINAL_REPLY_BLOCK if surface == REPLY_SURFACE_TERMINAL
+        else _BACKGROUND_REPLY_BLOCK if surface == REPLY_SURFACE_BACKGROUND
+        else ""
+    )
+    return (
+        f"Today is {today.strftime('%B')} {today.day}, {today.year}.\n\n"
+        f"{body}\n\n"
+        f"{project_block}\n"
+        f"{project_instructions_block(project_path)}"
+        f"{native_tool_block}"
+        f"{tutorial_block}"
+        f"{surface_block}"
+    )
+
+
+def _tiny_toolset(tools, names) -> list:
+    """The tools of *tools* named in *names*, in the order of *names*.
+
+    Fails if one is missing: a renamed tool must be renamed in
+    `prompt_profiles.TINY_TOOL_NAMES` too, not silently dropped from the set.
+    """
+    by_name = {str(getattr(tool, "name", "")): tool for tool in tools}
+    missing = [name for name in names if name not in by_name]
+    if missing:
+        raise RuntimeError(f"tiny prompt profile names tools that do not exist: {missing}")
+    return [by_name[name] for name in names]
 
 
 #: Appended for a monitor's wake-up run without a window (PROJECT_DESIGN 2.24):
@@ -1730,37 +1800,31 @@ _TERMINAL_REPLY_BLOCK = (
 
 
 #: The parts of the desktop window and the orchestrator tool that reaches each,
-#: as (tool, line). The skill bodies describe each tool on its own; this is the
-#: map of the place they all act on, so the agent knows that compiling reloads
-#: the pane the user is looking at and that its terminal is the user's terminal.
+#: as (tool, line). Each tool's own description says what it does and how to
+#: call it; this is only the map of the place they all act on, so the agent
+#: knows that compiling reloads the pane the user is looking at and that its
+#: terminal is the user's terminal. Do not restate the descriptions here: every
+#: request already carries them (PROJECT_DESIGN 2.8).
 _DESKTOP_WORKSPACE_PARTS = (
     ("get_editor_state",
-     "**Editor tabs** — what the user has open, which tab is focused and what is selected: "
-     "`get_editor_state` reads them."),
+     "**Editor tabs** — `get_editor_state` reads what is open and selected."),
     ("open_file",
-     "`open_file` puts a file on screen (optionally at a line) or adds a background tab, and "
-     "`close_file` closes one. They change the window, never the file."),
+     "`open_file` and `close_file` change which tabs are shown, never a file."),
     ("compile_latex",
-     "**PDF pane** — `compile_latex` is the editor's own Compile: the pane beside the `.tex` "
-     "reloads with the new PDF, and a failure fills its error card and the Problems panel, exactly "
-     "as when the user clicks Compile."),
+     "**PDF pane** — `compile_latex` is the editor's own Compile: the pane reloads, and a "
+     "failure fills its error card and the Problems panel."),
     ("reveal_in_pdf",
-     "`reveal_in_pdf` scrolls the PDF pane to where a source line was typeset and highlights it "
-     "(SyncTeX forward search), with the `.tex` focused at that line beside it."),
+     "`reveal_in_pdf` scrolls that pane to where a source line was typeset."),
     ("get_problems",
-     "**Problems panel** — the failures the window shows, including a compile the user ran "
-     "themselves: `get_problems` reads it."),
+     "**Problems panel** — `get_problems` reads it, including a compile the user ran."),
     ("read_terminal",
-     "**Main terminal** — the user's own shell tab: `read_terminal` reads its last lines."),
+     "**Main terminal** — the user's own shell tab: `read_terminal` reads it."),
     ("run_background_command",
-     "`run_background_command` types a long-running command into that terminal; read its output "
-     "with `read_terminal`."),
+     "`run_background_command` types a long-running command into that terminal."),
     ("run_interactive_command",
-     "**Interactive terminal popup** — `run_interactive_command` opens one for a command that "
-     "asks the user something."),
+     "**Interactive terminal popup** — `run_interactive_command` opens one."),
     ("set_layout",
-     "**Layout** — `set_layout` switches the window between its layouts (editor, studio, document, "
-     "chat, review)."),
+     "**Layout** — `set_layout` switches the window's layout."),
 )
 
 
@@ -1820,6 +1884,11 @@ def build_chat_orchestrator(project, store=None) -> MemGPTAgentBlock:
     # Resolved again here (cheap and pure) because the LiteLLM kwargs and the
     # thinking route below need the model, not just the prompt.
     model = get_agent_model("memgpt", get_agent_model("chat_agent", project_model))
+    from .config import model_prompt_profile
+    # The tiny profile narrows the toolset itself, not only the prose
+    # (prompt_profiles.TINY_TOOL_NAMES); resolved before the route rewrite
+    # below, since the catalog is keyed by the runtime id.
+    tiny_profile = model_prompt_profile(model) == "tiny"
 
     # A chat may ask for a different reasoning effort than its model's catalog
     # entry (the composer's Reasoning selector, `/effort` in the CLI). It applies
@@ -1840,7 +1909,6 @@ def build_chat_orchestrator(project, store=None) -> MemGPTAgentBlock:
     # write, but only to core memory -- never to the user's files. Neither do
     # the IDE control tools: they move the window, not the project. `load_skill`
     # only reads a skill's instructions, so planning can use it too.
-    from .config import model_prompt_profile
     orchestrator_tools = [
         wrap_tool(ask_question),
         wrap_tool(read_core_memory),
@@ -1988,6 +2056,10 @@ def build_chat_orchestrator(project, store=None) -> MemGPTAgentBlock:
         loop_detection_limit=_agent_params.get(
             "loop_detection_limit", model_params.get("loop_detection_limit", 3)
         ),
+        # The native declarations already carry every description, so the
+        # framework's tool list names the tools without restating them -- under
+        # every profile (PROJECT_DESIGN 2.8: ~7k tokens per request).
+        describe_tools_in_system_prompt=False,
         # Opt-in: when the model writes its whole answer in the reasoning channel and
         # leaves the visible one empty, publish the reasoning instead of spending a
         # heartbeat asking for it again (PROJECT_DESIGN 2.7).
@@ -2063,6 +2135,10 @@ def build_chat_orchestrator(project, store=None) -> MemGPTAgentBlock:
         wrap_tool(run_skill),
         *team_tools,
     ]
+    if tiny_profile:
+        from .prompt_profiles import TINY_PLANNING_TOOL_NAMES, TINY_TOOL_NAMES
+        planning_tools = _tiny_toolset(planning_tools, (*TINY_PLANNING_TOOL_NAMES, "create_plan"))
+        execution_tools = _tiny_toolset(execution_tools, TINY_TOOL_NAMES)
 
     prompt_mode = str(getattr(project, "mode", "auto")).strip().lower()
 
