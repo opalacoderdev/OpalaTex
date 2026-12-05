@@ -4263,6 +4263,14 @@ class AsyncHTTPServer:
             if "use_shared_memory" in data:
                 project.use_shared_memory = bool(data["use_shared_memory"])
 
+            if "user_memory_mode" in data:
+                from opalatex.user_memory import UserMemoryError, require_mode
+                try:
+                    project.user_memory_mode = require_mode(data["user_memory_mode"])
+                except UserMemoryError as e:
+                    self.send_response(writer, 400, json.dumps({"error": str(e)}).encode('utf-8'), "application/json")
+                    return
+
             if "model_params" in data:
                 params = data["model_params"]
                 if not isinstance(params, dict):
@@ -6985,6 +6993,61 @@ class AsyncHTTPServer:
                 self.send_response(writer, 200, json.dumps({
                     "success": True,
                     "last_active_project": project_name,
+                }).encode('utf-8'), "application/json")
+
+        # 7t. User memory shared across projects and the user's own AGENTS.md
+        # (opalatex/user_memory.py, PROJECT_DESIGN 2.36).
+        elif path == '/api/user-memory' and method == 'GET':
+            from opalatex.user_memory import UserMemoryStore, read_user_instructions, user_instructions_path
+            from opalatex.config import DEFAULT_DB_PATH
+            store = UserMemoryStore(DEFAULT_DB_PATH)
+            entries = store.list()
+            try:
+                instructions, instructions_error = read_user_instructions(), ""
+            except OSError as e:
+                instructions, instructions_error = "", str(e)
+            self.send_response(writer, 200, json.dumps({
+                "entries": entries,
+                **store.usage(entries),
+                "instructions": {
+                    "path": str(user_instructions_path()),
+                    "content": instructions,
+                    "error": instructions_error,
+                },
+            }).encode('utf-8'), "application/json")
+
+        elif path in ('/api/user-memory/add', '/api/user-memory/update', '/api/user-memory/remove') and method == 'POST':
+            from opalatex.user_memory import AUTHOR_USER, UserMemoryError, UserMemoryStore
+            from opalatex.config import DEFAULT_DB_PATH
+            store = UserMemoryStore(DEFAULT_DB_PATH)
+            try:
+                if path.endswith('/add'):
+                    entry = store.add(data.get("content", ""), author=AUTHOR_USER)
+                elif path.endswith('/update'):
+                    entry = store.update(data.get("id"), data.get("content", ""))
+                else:
+                    entry = store.remove(data.get("id"))
+            except UserMemoryError as e:
+                self.send_response(writer, 400, json.dumps({"error": str(e)}).encode('utf-8'), "application/json")
+            else:
+                entries = store.list()
+                self.send_response(writer, 200, json.dumps({
+                    "success": True, "entry": entry, "entries": entries, **store.usage(entries),
+                }).encode('utf-8'), "application/json")
+
+        elif path == '/api/user-memory/instructions' and method == 'POST':
+            from opalatex.user_memory import write_user_instructions
+            content = data.get("content", "")
+            if not isinstance(content, str):
+                self.send_response(writer, 400, b'{"error":"content must be text"}', "application/json")
+                return
+            try:
+                written = write_user_instructions(content)
+            except OSError as e:
+                self.send_response(writer, 500, json.dumps({"error": str(e)}).encode('utf-8'), "application/json")
+            else:
+                self.send_response(writer, 200, json.dumps({
+                    "success": True, "path": str(written),
                 }).encode('utf-8'), "application/json")
 
         # 7u. Interface preferences (formerly localStorage) — GET

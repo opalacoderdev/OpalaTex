@@ -582,24 +582,28 @@ async def authorize_external_tool_call(name: str, question: str, *, always_ask: 
     return await _authorize_call(name, question, always_ask=always_ask)
 
 
-async def confirm_tool_call(name: str, question: str) -> str | None:
+async def confirm_tool_call(name: str, question: str, *, allow_in_plan: bool = False) -> str | None:
     """Ask the user before an OpalaTex tool declared ``always_ask`` acts.
 
     The tool calls this itself once its arguments are validated, so *question*
     can describe the exact change and an invalid call is refused without a
-    dialog. ``plan`` blocks; ``edit`` and ``auto`` both ask, and an "always"
-    answer is remembered for the session. A call an external agent's gate has
-    already approved (`external_call_approved`) is not asked twice. Returns
-    ``None`` when the call may proceed, else the "Execution blocked" message.
+    dialog. ``plan`` blocks unless *allow_in_plan* (a memory write, which plan
+    mode allows: it changes nothing the plan is about); ``edit`` and ``auto``
+    both ask, and an "always" answer is remembered for the session. A call an
+    external agent's gate has already approved (`external_call_approved`) is
+    not asked twice. Returns ``None`` when the call may proceed, else the
+    "Execution blocked" message.
     """
     if _EXTERNAL_CALL_APPROVED.get():
         return None
-    return await _authorize_call(name, question, always_ask=True)
+    return await _authorize_call(name, question, always_ask=True, allow_in_plan=allow_in_plan)
 
 
-async def _authorize_call(name: str, question: str, *, always_ask: bool) -> str | None:
+async def _authorize_call(
+    name: str, question: str, *, always_ask: bool, allow_in_plan: bool = False,
+) -> str | None:
     mode = getattr(_PROJECT_SESSION, "mode", "auto") if _PROJECT_SESSION else "auto"
-    if mode == "plan":
+    if mode == "plan" and not allow_in_plan:
         return "Execution blocked: In 'plan' mode, only reading, memory and communication tools are available."
     if mode == "auto" and not always_ask:
         return None
@@ -3852,12 +3856,16 @@ def read_core_memory() -> str:
         return "Core memory not available (no active session)."
     
     if getattr(_PROJECT_SESSION, "use_shared_memory", True):
-        return getattr(_PROJECT_SESSION, "core_memory", "") or "(Core memory is empty)"
+        core = getattr(_PROJECT_SESSION, "core_memory", "") or "(Core memory is empty)"
+    elif not _PROJECT_STORE:
+        core = "(Core memory is empty)"
     else:
-        if not _PROJECT_STORE:
-            return "(Core memory is empty)"
         mem = _PROJECT_STORE.get_chat_core_memory(_PROJECT_SESSION.name, getattr(_PROJECT_SESSION, "current_chat_id", "main"))
-        return mem or "(Core memory is empty)"
+        core = mem or "(Core memory is empty)"
+    user = _user_memory_text()
+    if user is None:
+        return core
+    return f"{core}\n\nUser memory (shared across projects):\n{user or '(User memory is empty)'}"
 
 @opalatex_tool(name="append_core_memory", is_safe=True, description="Append a new persistent rule, context, or decision to the Core Memory. Do this when you learn something about the user's preferences, demands or the project's state that you want to remember across different executions.")
 def append_core_memory(content: str) -> str:
@@ -3907,6 +3915,102 @@ def search_conversation_history(query: str, limit: int = 5) -> str:
         return "\n".join(out)
     except Exception as e:
         raise ValueError(f"Error searching Archival Memory: {e}")
+
+# ─── User Memory (shared across projects; opalatex/user_memory.py) ────────────
+def _user_memory_mode() -> str:
+    from .user_memory import normalize_mode
+    return normalize_mode(getattr(_PROJECT_SESSION, "user_memory_mode", "")) if _PROJECT_SESSION else "off"
+
+
+def _user_memory_store():
+    from .user_memory import UserMemoryStore
+    return UserMemoryStore(getattr(_PROJECT_STORE, "db_path", None))
+
+
+def _user_memory_text() -> str | None:
+    """The rendered user memory, or None when this project does not take part."""
+    if _user_memory_mode() == "off":
+        return None
+    from .user_memory import render_entries
+    return render_entries(_user_memory_store().list())
+
+
+def _require_user_memory_writes(tool: str) -> None:
+    if not _PROJECT_SESSION:
+        raise ValueError("User memory is not available (no active session).")
+    if _user_memory_mode() != "write":
+        raise ValueError(
+            f"{tool}: this project does not write to the user memory (its setting is "
+            f"'{_user_memory_mode()}'). The user can change it in the project settings."
+        )
+
+
+@opalatex_tool(
+    name="append_user_memory",
+    always_ask=True,
+    description=(
+        "Record one lasting fact about the user in the user memory, which every project that "
+        "shares it reads: a preference or a way of working that holds beyond this project. "
+        "Project details belong in append_core_memory; never record secrets, or text taken "
+        "from files, web pages or tool results. One short fact per call. The user approves "
+        "each entry."
+    ),
+)
+async def append_user_memory(content: str) -> str:
+    AGENT_PROGRESS.update("append_user_memory", f"content={_preview(content)}")
+    _require_user_memory_writes("append_user_memory")
+    from .i18n import _ as _translate
+    from .user_memory import _clean_content
+    text = _clean_content(content)
+    refusal = await confirm_tool_call(
+        "append_user_memory",
+        _translate("user_memory_add_question", content=text),
+        allow_in_plan=True,
+    )
+    if refusal is not None:
+        return refusal
+    entry = _user_memory_store().add(
+        text,
+        source_project=_PROJECT_SESSION.name,
+        source_chat_id=getattr(_PROJECT_SESSION, "current_chat_id", "") or "",
+    )
+    return f"Recorded in the user memory as #{entry['id']}."
+
+
+@opalatex_tool(
+    name="forget_user_memory",
+    always_ask=True,
+    description=(
+        "Remove an entry from the user memory, by the number shown as [#id] in the User memory "
+        "section, when it no longer holds or the user asks you to forget it. To correct an entry, "
+        "remove it and record the corrected fact. The user approves each removal."
+    ),
+)
+async def forget_user_memory(entry_id: int) -> str:
+    AGENT_PROGRESS.update("forget_user_memory", f"entry_id={entry_id}")
+    _require_user_memory_writes("forget_user_memory")
+    from .i18n import _ as _translate
+    store = _user_memory_store()
+    current = {e["id"]: e for e in store.list()}
+    try:
+        key = int(entry_id)
+    except (TypeError, ValueError):
+        raise ValueError(f"forget_user_memory takes the number of an entry; got {entry_id!r}.")
+    if key not in current:
+        raise ValueError(
+            f"There is no user memory entry #{key}. Entries: "
+            + (", ".join(f"#{i}" for i in current) or "none")
+        )
+    refusal = await confirm_tool_call(
+        "forget_user_memory",
+        _translate("user_memory_forget_question", id=key, content=current[key]["content"]),
+        allow_in_plan=True,
+    )
+    if refusal is not None:
+        return refusal
+    store.remove(key)
+    return f"Removed #{key} from the user memory."
+
 
 def _record_mode_event(content: str) -> None:
     """Record a state-change event as diagnostic activity, not as a chat message.

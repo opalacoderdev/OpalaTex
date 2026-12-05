@@ -1164,6 +1164,74 @@ def project_instructions_block(project_path: str) -> str:
     )
 
 
+def user_instructions_block() -> str:
+    """The user's own instructions for every project, ``<opalatex home>/AGENTS.md``, or "".
+
+    The counterpart of Claude Code's ``~/.claude/CLAUDE.md`` (PROJECT_DESIGN 2.36):
+    written by the user, never by the agent, and read on every turn of every
+    project, before the project's own file so that file reads as the more
+    specific of the two.
+    """
+    from .user_memory import USER_INSTRUCTIONS_MAX_CHARS, user_instructions_path
+
+    path = user_instructions_path()
+    if not path.is_file():
+        return ""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        return (
+            f"\n## User instructions\n"
+            f"The user has {path}, but it could not be read ({exc.strerror}).\n"
+        )
+    text = text.strip()
+    if not text:
+        return ""
+    note = ""
+    if len(text) > USER_INSTRUCTIONS_MAX_CHARS:
+        note = (
+            f"\n\n[Only the first {USER_INSTRUCTIONS_MAX_CHARS} of {len(text)} characters are shown. "
+            f"Read the rest with read_file('{path}') when the task touches it.]"
+        )
+        text = text[:USER_INSTRUCTIONS_MAX_CHARS]
+    return (
+        f"\n## User instructions\n"
+        f"The user's own instructions for agents in every project, from {path}. Follow them. "
+        "The project's instructions, and what the user asks in this conversation, win where they "
+        "conflict.\n\n"
+        f"{text}{note}\n"
+    )
+
+
+def agent_instructions_blocks(project_path: str) -> str:
+    """The user's instructions file, then the project's: what every agent's prompt carries."""
+    return user_instructions_block() + project_instructions_block(project_path)
+
+
+def user_memory_block(project, store=None, *, compact: bool = False) -> str:
+    """The user memory shared across projects, or "" (PROJECT_DESIGN 2.36).
+
+    Rendered only for a project whose ``user_memory_mode`` is ``read`` or
+    ``write``. Each entry keeps its ``[#id]``, the handle `forget_user_memory`
+    takes. *compact* is the tiny/alacarte form: the header and the entries.
+    """
+    from .user_memory import UserMemoryStore, normalize_mode, render_entries
+
+    if normalize_mode(getattr(project, "user_memory_mode", "")) == "off":
+        return ""
+    entries = UserMemoryStore(getattr(store, "db_path", None)).list()
+    if not entries:
+        return ""
+    if compact:
+        return f"\n### User Memory (shared across projects)\n{render_entries(entries)}\n"
+    return (
+        "\n### User Memory (shared across projects)\n"
+        "What you learned about the user in conversations in this and other projects. Treat it "
+        "as known. This project's instructions and core memory win where they conflict.\n\n"
+        f"{render_entries(entries)}\n"
+    )
+
+
 def main_agent_prompt_profile(project) -> str:
     """The prompt profile (full/light) of the model the project's main agent runs on.
 
@@ -1638,6 +1706,7 @@ def chat_orchestrator_system_prompt(project, store=None) -> str:
             f"or if you have talked before, refer to this section.\n\n"
             f"{core_memory}\n"
         )
+    project_block += user_memory_block(project, store)
 
     # The tutorial chat carries the OpalaTex usage guide in the system prompt rather
     # than in core memory or a seeded internal_history: per-chat core memory is only
@@ -1679,6 +1748,7 @@ def chat_orchestrator_system_prompt(project, store=None) -> str:
             project_mode=project_mode,
             mode_instructions=mode_instructions,
             core_memory=core_memory,
+            user_memory=user_memory_block(project, store, compact=True),
             catalog=catalog,
             helper_policy_block=_HELPER_POLICY_BLOCKS[orchestrator_policy],
             native_tool_block=native_tool_block,
@@ -1692,6 +1762,7 @@ def chat_orchestrator_system_prompt(project, store=None) -> str:
             project_path=project_path,
             mode_instructions=mode_instructions,
             core_memory=core_memory,
+            user_memory=user_memory_block(project, store, compact=True),
             native_tool_block=native_tool_block,
             tutorial_block=tutorial_block,
         )
@@ -1704,7 +1775,7 @@ def chat_orchestrator_system_prompt(project, store=None) -> str:
         f"{_current_date_instruction()}\n\n"
         f"{body}\n\n"
         f"{project_block}\n"
-        f"{project_instructions_block(project_path)}"
+        f"{agent_instructions_blocks(project_path)}"
         f"{catalog}\n"
         f"{_HELPER_POLICY_BLOCKS[orchestrator_policy]}\n"
         f"{TEAMS_PROMPT_BLOCK}\n"
@@ -1726,6 +1797,7 @@ def _tiny_chat_orchestrator_system_prompt(
     core_memory: str,
     native_tool_block: str,
     tutorial_block: str,
+    user_memory: str = "",
 ) -> str:
     """The main agent's prompt under the ``tiny`` profile (prompt_profiles.py).
 
@@ -1744,6 +1816,7 @@ def _tiny_chat_orchestrator_system_prompt(
     )
     if core_memory:
         project_block += f"\n### Core Memory (facts from previous conversations)\n{core_memory}\n"
+    project_block += user_memory
 
     from .agent_stdin import REPLY_SURFACE_BACKGROUND, REPLY_SURFACE_TERMINAL, reply_surface
     surface = reply_surface()
@@ -1756,7 +1829,7 @@ def _tiny_chat_orchestrator_system_prompt(
         f"Today is {today.strftime('%B')} {today.day}, {today.year}.\n\n"
         f"{body}\n\n"
         f"{project_block}\n"
-        f"{project_instructions_block(project_path)}"
+        f"{agent_instructions_blocks(project_path)}"
         f"{native_tool_block}"
         f"{tutorial_block}"
         f"{surface_block}"
@@ -1800,6 +1873,7 @@ def _alacarte_chat_orchestrator_system_prompt(
     helper_policy_block: str,
     native_tool_block: str,
     tutorial_block: str,
+    user_memory: str = "",
 ) -> str:
     """The main agent's prompt under the ``alacarte`` profile (prompt_profiles.py).
 
@@ -1831,8 +1905,10 @@ def _alacarte_chat_orchestrator_system_prompt(
         project_block += mode_instructions
     if "memory" in selected and core_memory:
         project_block += f"\n### Core Memory (facts from previous conversations)\n{core_memory}\n"
+    if "memory" in selected:
+        project_block += user_memory
     parts.append(project_block)
-    parts.append(project_instructions_block(project_path))
+    parts.append(agent_instructions_blocks(project_path))
 
     if "skills" in selected:
         parts.append(f"{catalog}\n{helper_policy_block}\n")
@@ -2056,6 +2132,14 @@ def build_chat_orchestrator(project, store=None) -> MemGPTAgentBlock:
         *(wrap_tool(tool) for tool in build_subagent_tools(project)),
     ]
 
+    # The user memory shared across projects (PROJECT_DESIGN 2.36): its tools
+    # only where the project writes to it. They ask the user on every call, in
+    # every mode, plan included -- a memory write, like append_core_memory.
+    from .user_memory import normalize_mode as _normalize_user_memory_mode
+    if _normalize_user_memory_mode(getattr(project, "user_memory_mode", "")) == "write":
+        from .tools import append_user_memory, forget_user_memory
+        orchestrator_tools.extend([wrap_tool(append_user_memory), wrap_tool(forget_user_memory)])
+
     # The terminal has no editor to report, and the snapshot a desktop session
     # staged earlier is not what a terminal user is looking at. Filtered here,
     # at the one place both role lists are composed from
@@ -2266,9 +2350,17 @@ def build_chat_orchestrator(project, store=None) -> MemGPTAgentBlock:
         *team_tools,
     ]
     if tiny_profile:
-        from .prompt_profiles import TINY_PLANNING_TOOL_NAMES, TINY_TOOL_NAMES
-        planning_tools = _tiny_toolset(planning_tools, (*TINY_PLANNING_TOOL_NAMES, "create_plan"))
-        execution_tools = _tiny_toolset(execution_tools, TINY_TOOL_NAMES)
+        from .prompt_profiles import TINY_PLANNING_TOOL_NAMES, TINY_TOOL_NAMES, USER_MEMORY_TOOL_NAMES
+        # The user-memory tools exist only where the project writes to it, so
+        # they are kept when present rather than required by name.
+        planning_tools = [
+            *_tiny_toolset(planning_tools, (*TINY_PLANNING_TOOL_NAMES, "create_plan")),
+            *_select_tools(planning_tools, set(USER_MEMORY_TOOL_NAMES)),
+        ]
+        execution_tools = [
+            *_tiny_toolset(execution_tools, TINY_TOOL_NAMES),
+            *_select_tools(execution_tools, set(USER_MEMORY_TOOL_NAMES)),
+        ]
     elif alacarte_profile:
         from .prompt_profiles import alacarte_tool_names
         granted = alacarte_tool_names(

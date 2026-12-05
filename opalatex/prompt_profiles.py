@@ -276,6 +276,12 @@ TINY_ACTION_TOOL_NAMES = (
 )
 TINY_TOOL_NAMES = TINY_PLANNING_TOOL_NAMES + TINY_ACTION_TOOL_NAMES
 
+#: The tools that change the user memory shared across projects
+#: (opalatex/user_memory.py). The main agent holds them only where the project's
+#: `user_memory_mode` is "write"; tiny keeps them when held, and alacarte grants
+#: them with the memory feature.
+USER_MEMORY_TOOL_NAMES = ("append_user_memory", "forget_user_memory")
+
 
 def _tiny_mode_instructions(mode: str) -> str:
     if mode == "plan":
@@ -336,12 +342,14 @@ PROMPT_FEATURES: tuple[PromptFeature, ...] = (
         tokens=250,
     ),
     PromptFeature(
-        "memory", ("append_core_memory", "search_conversation_history"),
+        "memory", ("append_core_memory", "search_conversation_history", *USER_MEMORY_TOOL_NAMES),
         "- What you kept from earlier conversations appears under *Core Memory* below, when there "
         "is any. Keep a lasting preference of the user or a decision about the project with "
         "`append_core_memory`; when the user refers to an earlier conversation, look it up with "
         "`search_conversation_history` instead of guessing.",
-        tokens=400,
+        # ~400 without the user-memory tools; this is the worst case, a project
+        # that writes to the user memory (its entries come on top, like core memory's).
+        tokens=750,
     ),
     PromptFeature(
         "read",

@@ -10,6 +10,7 @@ import {
 } from '../../utils/uiScale';
 import { useCustomDialog } from './CustomDialogProvider';
 import SpeechVoiceManager from './SpeechVoiceManager.jsx';
+import UserMemorySettings from './UserMemorySettings.jsx';
 import i18n from '../../i18n/index.js';
 import { setPreference } from '../../utils/preferences';
 import { writeClipboard } from '../../utils/clipboard';
@@ -131,7 +132,7 @@ export default function SettingsModal({
   const [sandboxBusy, setSandboxBusy] = React.useState(false);
   const [sandboxMessage, setSandboxMessage] = React.useState('');
 
-  const activeTab = (settingsTab === 'preferences' || !['general', 'dependencies', 'about'].includes(settingsTab))
+  const activeTab = (settingsTab === 'preferences' || !['general', 'memory', 'dependencies', 'about'].includes(settingsTab))
     ? 'general'
     : settingsTab;
 
@@ -603,6 +604,12 @@ export default function SettingsModal({
             onClick={() => setSettingsTab('general')}
           >
             {t('settingsModal.tabGeneral', 'General')}
+          </button>
+          <button
+            className={`vscode-modal-tab${activeTab === 'memory' ? ' active' : ''}`}
+            onClick={() => setSettingsTab('memory')}
+          >
+            {t('settingsModal.tabMemory', 'Memory')}
           </button>
           <button
             className={`vscode-modal-tab${activeTab === 'dependencies' ? ' active' : ''}`}
@@ -1535,6 +1542,8 @@ export default function SettingsModal({
 
             </>
           )}
+
+          {activeTab === 'memory' && <UserMemorySettings />}
 
           {activeTab === 'dependencies' && (
             <>

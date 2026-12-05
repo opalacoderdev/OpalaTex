@@ -58,6 +58,20 @@ def _isolated_sandbox_config(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def _isolated_user_instructions(monkeypatch, tmp_path_factory):
+    """Read the user's instructions file from an empty home in every test.
+
+    Every agent prompt carries `<opalatex home>/AGENTS.md` (PROJECT_DESIGN 2.36),
+    so the developer's own file would otherwise enter every prompt a test builds
+    and measures. Tests of the file write through this path.
+    """
+    from opalatex import user_memory
+
+    path = tmp_path_factory.mktemp("user-home") / user_memory.USER_INSTRUCTIONS_FILE
+    monkeypatch.setattr(user_memory, "user_instructions_path", lambda: path)
+
+
+@pytest.fixture(autouse=True)
 def _isolated_monitors(monkeypatch, tmp_path_factory):
     """Keep monitor state, login services and daemons out of every test.
 

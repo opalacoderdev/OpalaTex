@@ -45,6 +45,14 @@ def _project(tmp_path, mode="auto"):
     return project
 
 
+def _worst_case_project(tmp_path, mode="auto"):
+    """The project a group costs the most in: one that writes to the user memory,
+    so the memory group holds its tools too."""
+    project = _project(tmp_path, mode)
+    project.user_memory_mode = "write"
+    return project
+
+
 def _alacarte(monkeypatch, features):
     import opalatex.config as config
     monkeypatch.setattr(config, "model_prompt_profile", lambda _model: "alacarte")
@@ -52,9 +60,13 @@ def _alacarte(monkeypatch, features):
 
 
 def _full_toolset(tmp_path, monkeypatch, mode):
+    """Every tool the main agent can hold, the user-memory tools included: a
+    project holds those only when it writes to the user memory."""
     import opalatex.config as config
     monkeypatch.setattr(config, "model_prompt_profile", lambda _model: "full")
-    return {tool.name for tool in build_chat_orchestrator(_project(tmp_path, mode), None).tools}
+    project = _project(tmp_path, mode)
+    project.user_memory_mode = "write"
+    return {tool.name for tool in build_chat_orchestrator(project, None).tools}
 
 
 def _request_tokens(agent):
@@ -171,8 +183,21 @@ def test_no_feature_still_plans_with_create_plan(tmp_path, monkeypatch):
 @pytest.mark.parametrize("features", [["web"], ["web", "memory"], ["read", "write", "commands"], ["ide", "ask"]])
 def test_the_agent_holds_exactly_the_selected_groups(tmp_path, monkeypatch, features):
     _alacarte(monkeypatch, features)
-    agent = build_chat_orchestrator(_project(tmp_path, "auto"), None)
+    project = _project(tmp_path, "auto")
+    # A project that writes to the user memory holds every tool the groups grant.
+    project.user_memory_mode = "write"
+    agent = build_chat_orchestrator(project, None)
     assert {tool.name for tool in agent.tools} == alacarte_tool_names(features)
+
+
+def test_the_user_memory_tools_need_the_project_to_write_to_it(tmp_path, monkeypatch):
+    _alacarte(monkeypatch, ["memory"])
+    for mode, held in (("off", False), ("read", False), ("write", True)):
+        project = _project(tmp_path, "auto")
+        project.user_memory_mode = mode
+        names = {tool.name for tool in build_chat_orchestrator(project, None).tools}
+        assert ("append_user_memory" in names) is held, mode
+        assert ("forget_user_memory" in names) is held, mode
 
 
 def test_planning_withholds_writes_and_commands(tmp_path, monkeypatch):
@@ -226,7 +251,7 @@ def test_each_group_estimate_covers_what_it_adds(tmp_path, monkeypatch):
 
     for feature in PROMPT_FEATURES:
         _alacarte(monkeypatch, [feature.id])
-        added = _request_tokens(build_chat_orchestrator(_project(tmp_path), None)) - base
+        added = _request_tokens(build_chat_orchestrator(_worst_case_project(tmp_path), None)) - base
         if feature.tools:
             added -= ALACARTE_TOOL_CONTRACT_TOKENS
         assert added <= feature.tokens, f"{feature.id}: adds ~{added:.0f}, estimated {feature.tokens}"
@@ -238,6 +263,6 @@ def test_each_group_estimate_covers_what_it_adds(tmp_path, monkeypatch):
 @pytest.mark.parametrize("mode", ["auto", "plan"])
 def test_every_feature_fits_the_minimum_of_the_selection(tmp_path, monkeypatch, mode):
     _alacarte(monkeypatch, FEATURE_IDS)
-    agent = build_chat_orchestrator(_project(tmp_path, mode), None)
+    agent = build_chat_orchestrator(_worst_case_project(tmp_path, mode), None)
     budget = min_context_tokens("alacarte", FEATURE_IDS) * BASELINE_SHARE
     assert _request_tokens(agent) <= budget

@@ -12,6 +12,7 @@ from typing import Optional
 from .config import DEFAULT_DB_PATH, DEFAULT_MODEL, resolve_display_num_ctx, snap_confinement_hint
 from .api_keys import get_env_var_for_model
 from .atomic_file import write_text_atomic
+from .user_memory import normalize_mode as normalize_user_memory_mode
 
 
 _LEGACY_CLOUD_MODEL_ALIASES = {"OpalaTexCloud", "OpalaTexCloudGemini35Flash"}
@@ -485,6 +486,17 @@ def _init_schema(db_path: str) -> None:
         except sqlite3.OperationalError:
             pass
 
+        # Whether the project takes part in the user memory shared across
+        # projects (off | read | write; opalatex/user_memory.py). Off unless the
+        # user opts the project in, so no existing project starts sharing.
+        try:
+            conn.execute("ALTER TABLE projects ADD COLUMN user_memory_mode TEXT NOT NULL DEFAULT 'off'")
+        except sqlite3.OperationalError:
+            pass
+
+        from .user_memory import init_schema as _init_user_memory_schema
+        _init_user_memory_schema(conn)
+
         conn.executescript("""
             CREATE TABLE IF NOT EXISTS project_chats (
                 id          TEXT PRIMARY KEY,
@@ -787,6 +799,9 @@ class ProjectData:
     git_root_path: str = ""
     compile_on_save_partial: bool = True
     compile_on_save_full: bool = False
+    # Participation in the user memory shared across projects: "off" | "read" |
+    # "write" (opalatex/user_memory.py). Machine-local: not mirrored to the cloud.
+    user_memory_mode: str = "off"
     history: list = field(default_factory=list)   # [{role, content}]
 
     def clear_state(self) -> None:
@@ -844,6 +859,7 @@ PROJECT_SETTINGS_FIELDS = (
     "compile_on_save_partial",
     "compile_on_save_full",
     "use_shared_memory",
+    "user_memory_mode",
 )
 """Fields `/api/opalatex/update-project` edits: the project's, not a chat's."""
 
@@ -932,7 +948,7 @@ class ProjectStore:
     def list_projects(self) -> list[dict]:
         with _conn(self.db_path) as conn:
             rows = conn.execute(
-                "SELECT name, project_name, project_path, created_at, updated_at, mode, model, worker_model, team_model, description, model_params, worker_model_params, use_shared_memory, main_file, git_root_path, compile_on_save_partial, compile_on_save_full, user_prompt_prefix FROM projects ORDER BY updated_at DESC"
+                "SELECT name, project_name, project_path, created_at, updated_at, mode, model, worker_model, team_model, description, model_params, worker_model_params, use_shared_memory, main_file, git_root_path, compile_on_save_partial, compile_on_save_full, user_prompt_prefix, user_memory_mode FROM projects ORDER BY updated_at DESC"
             ).fetchall()
             res = []
             for r in rows:
@@ -941,6 +957,7 @@ class ProjectStore:
                 d["worker_model"] = _available_project_model(d.get("worker_model"))
                 d["team_model"] = _available_project_model(d.get("team_model"))
                 d["use_shared_memory"] = bool(d.get("use_shared_memory", True))
+                d["user_memory_mode"] = normalize_user_memory_mode(d.get("user_memory_mode"))
                 partial, full = _normalize_compile_on_save(
                     bool(d.get("compile_on_save_partial", True)),
                     bool(d.get("compile_on_save_full", False)),
@@ -1143,10 +1160,11 @@ class ProjectStore:
         # creates it or sends a first message.
         return ProjectData(name=name, use_shared_memory=False, chats=[], current_chat_id="", mode=mode, model=model, worker_model=worker_model, project_name=project_name, project_path=abs_proj_path, skills=_skills, description=description, core_memory="", model_params=_model_params, worker_model_params=_worker_model_params, api_key=api_key or "", api_base=api_base or "", worker_api_key=worker_api_key or "", worker_api_base=worker_api_base or "", main_file="", git_root_path=os.path.abspath(git_root_path) if git_root_path else "", compile_on_save_partial=True, compile_on_save_full=False)
 
-    def overwrite(self, name: str, mode: str, model: str, project_name: str = "", project_path: str = "", skills: list = None, description: str = "", worker_model: str = "", api_key: str = None, api_base: str = None, worker_api_key: str = None, worker_api_base: str = None, model_params: dict = None, worker_model_params: dict = None, use_shared_memory: bool = False) -> ProjectData:
+    def overwrite(self, name: str, mode: str, model: str, project_name: str = "", project_path: str = "", skills: list = None, description: str = "", worker_model: str = "", api_key: str = None, api_base: str = None, worker_api_key: str = None, worker_api_base: str = None, model_params: dict = None, worker_model_params: dict = None, use_shared_memory: bool = False, user_memory_mode: str = "off") -> ProjectData:
         self.delete(name)
         new_proj = self.create(name, mode, model, project_name, project_path, skills, description, worker_model, api_key=api_key, api_base=api_base, worker_api_key=worker_api_key, worker_api_base=worker_api_base, model_params=model_params, worker_model_params=worker_model_params)
         new_proj.use_shared_memory = use_shared_memory
+        new_proj.user_memory_mode = normalize_user_memory_mode(user_memory_mode)
         self.save(new_proj)
         return new_proj
 
@@ -1177,6 +1195,8 @@ class ProjectStore:
             )
             conn.execute("UPDATE project_chats SET project=? WHERE project=?", (new_name, old_name))
             conn.execute("UPDATE project_history SET project=? WHERE project=?", (new_name, old_name))
+            from .user_memory import rename_project as _rename_user_memory_source
+            _rename_user_memory_source(conn, old_name, new_name)
             conn.execute("DELETE FROM projects WHERE name=?", (old_name,))
         return True
 
@@ -1281,6 +1301,9 @@ class ProjectStore:
                 git_root_path=row["git_root_path"] if "git_root_path" in row.keys() else "",
                 compile_on_save_partial=compile_partial,
                 compile_on_save_full=compile_full,
+                user_memory_mode=normalize_user_memory_mode(
+                    row["user_memory_mode"] if "user_memory_mode" in row.keys() else ""
+                ),
                 history=[
                     {
                         "id": r["id"],
@@ -1344,7 +1367,7 @@ class ProjectStore:
         with _conn(self.db_path) as conn:
             conn.execute(
                 """UPDATE projects SET updated_at=?, mode=?, model=?, worker_model=?, team_model=?, project_name=?, project_path=?,
-                   skills=?, description=?, request=?, plan_text=?, subplans=?, results=?, core_memory=?, model_params=?, worker_model_params=?, use_shared_memory=?, main_file=?, git_root_path=?, compile_on_save_partial=?, compile_on_save_full=?, user_prompt_prefix=? WHERE name=?""",
+                   skills=?, description=?, request=?, plan_text=?, subplans=?, results=?, core_memory=?, model_params=?, worker_model_params=?, use_shared_memory=?, main_file=?, git_root_path=?, compile_on_save_partial=?, compile_on_save_full=?, user_prompt_prefix=?, user_memory_mode=? WHERE name=?""",
                 (
                     now,
                     project.mode,
@@ -1368,6 +1391,7 @@ class ProjectStore:
                     int(compile_partial),
                     int(compile_full),
                     project.user_prompt_prefix,
+                    normalize_user_memory_mode(getattr(project, "user_memory_mode", "")),
                     project.name,
                 ),
             )
@@ -1857,6 +1881,10 @@ class ProjectStore:
                     "UPDATE project_chats SET core_memory = ? WHERE project = ? AND id = ?",
                     (restored_core_memory, name, chat_id),
                 )
+            # The same holds for what those turns recorded in the user memory,
+            # which every participating project reads: take it back too.
+            from .user_memory import remove_written_since
+            remove_written_since(conn, name, chat_id, cutoff_timestamp)
 
         # The vector index is a derived artifact, not the source of truth: drop the
         # superseded entries so archival search stops returning replaced content.

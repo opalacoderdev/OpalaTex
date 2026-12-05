@@ -92,7 +92,7 @@ async def run_subagent(project, task: str, label: str, model_choice: str, agent_
         _NATIVE_TOOL_CALL_REMINDER,
         _needs_native_tool_call_reminder,
         _strip_serialized_tool_calls,
-        project_instructions_block,
+        agent_instructions_blocks,
     )
     from .prompt_profiles import get_profile
     from .prompt_surface import tools_for_surface
@@ -113,7 +113,7 @@ async def run_subagent(project, task: str, label: str, model_choice: str, agent_
         + _subagent_intro()
         + profile["worker_tools_block"](tools)
         + f"\nThe project directory is: {project_path}\n"
-        + project_instructions_block(project_path)
+        + agent_instructions_blocks(project_path)
         + (_NATIVE_TOOL_CALL_REMINDER if _needs_native_tool_call_reminder(routed) else "")
     )
     params = get_project_agent_params("worker")

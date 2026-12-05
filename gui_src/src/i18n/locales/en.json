@@ -814,7 +814,12 @@
     "promptPrefixPlaceholder": "Enter the rules to apply throughout this project…",
     "teamModel": "Team Model",
     "teamModelPlaceholder": "Same as worker model",
-    "teamModelHint": "The model every agent of a team (coordinator and members) runs on."
+    "teamModelHint": "The model every agent of a team (coordinator and members) runs on.",
+    "userMemoryMode": "User memory (shared across projects)",
+    "userMemoryOff": "Off: this project neither sees nor adds to it",
+    "userMemoryRead": "Read: the agent sees it, but does not change it",
+    "userMemoryWrite": "Read and write: the agent may also record and remove entries, asking you each time",
+    "userMemoryHint": "What the agent learned about you in other projects. Leave it off for confidential projects. Review the entries in Settings > Memory."
   },
   "settingsModal": {
     "title": "SETTINGS",
@@ -998,7 +1003,8 @@
     "dictationDownloading": "Downloading…",
     "dictationHint": "Records from the microphone and types what you said into the chat composer, for you to review before sending. The model runs on this machine, so nothing is uploaded. Larger models are markedly more accurate outside English: on a Portuguese test sentence, tiny and base both misheard a word while small reproduced it exactly.",
     "chatThoughtPreviewTokens": "Reasoning shown in the chat (tokens)",
-    "chatThoughtPreviewTokensHint": "While a turn runs, the chat keeps only the last lines of reasoning in view. The whole of it is read in the Agent Thinking panel, which the chat links to (default: 1000)."
+    "chatThoughtPreviewTokensHint": "While a turn runs, the chat keeps only the last lines of reasoning in view. The whole of it is read in the Agent Thinking panel, which the chat links to (default: 1000).",
+    "tabMemory": "Memory"
   },
   "hardwareModal": {
     "title": "Hardware Configuration",
@@ -2304,5 +2310,32 @@
     "filter": "Filter by name",
     "noMatch": "No PDF matches the filter.",
     "none": "This project has no PDF files. Add one to the project, or compile a LaTeX document, and open it from the explorer."
+  },
+  "userMemory": {
+    "instructionsTitle": "Your instructions for every project",
+    "instructionsHint": "Read by the agent in every project, before the project's own AGENTS.md, which wins where they conflict. Saved in {{path}}.",
+    "instructionsPlaceholder": "e.g. Answer in Brazilian Portuguese. Prefer short answers. I use Ubuntu.",
+    "saveInstructions": "Save instructions",
+    "instructionsSaved": "Saved. Applies from the next message.",
+    "instructionsReadError": "The file could not be read: {{error}}",
+    "saveError": "Could not save: {{error}}",
+    "memoryTitle": "User memory",
+    "memoryHint": "Facts about you shared by the projects that opt in (project settings). The agent records an entry only with your approval; edit or remove anything here.",
+    "usage": "{{used}} of {{max}} characters (shown in every request of the projects that use it)",
+    "empty": "No entries yet.",
+    "add": "Add",
+    "addPlaceholder": "A fact about you that holds in every project",
+    "edit": "Edit",
+    "remove": "Remove",
+    "removeTitle": "Remove entry",
+    "removeConfirm": "Remove this entry from the user memory?\n\n{{content}}",
+    "save": "Save",
+    "cancel": "Cancel",
+    "loading": "Loading...",
+    "loadError": "Could not load the memory: {{error}}",
+    "sourceUser": "Added by you",
+    "sourceAgent": "Recorded by the agent",
+    "sourceProject": "From project {{project}}",
+    "projectsHint": "Each project chooses whether it uses this memory in its settings; new projects start with it off."
   }
 }

@@ -110,6 +110,15 @@ def test_tiny_planning_withholds_writes_and_commands(tmp_path, monkeypatch):
     assert not {"write_file", "edit_file", "run_command"} & set(_tool_names(agent))
 
 
+def test_tiny_keeps_the_user_memory_tools_where_the_project_writes_to_it(tmp_path, monkeypatch):
+    _with_profile(monkeypatch, "tiny")
+    for mode in ("auto", "plan"):
+        project = _project(tmp_path, mode)
+        project.user_memory_mode = "write"
+        names = _tool_names(build_chat_orchestrator(project, None))
+        assert names[-2:] == ["append_user_memory", "forget_user_memory"], mode
+
+
 def test_tiny_prompt_leaves_out_blocks_for_tools_it_does_not_hold(tmp_path, monkeypatch):
     _with_profile(monkeypatch, "tiny")
     prompt = build_chat_orchestrator(_project(tmp_path), None).system_prompt
@@ -143,7 +152,11 @@ def test_the_framework_can_list_tool_names_without_restating_descriptions():
 @pytest.mark.parametrize("mode", ["auto", "plan"])
 def test_each_profile_fits_its_minimum_context(tmp_path, monkeypatch, profile, mode):
     _with_profile(monkeypatch, profile)
-    agent = build_chat_orchestrator(_project(tmp_path, mode), None)
+    project = _project(tmp_path, mode)
+    # The largest fixed request: a project that writes to the user memory also
+    # holds its two tools (the entries come on top, like core memory's).
+    project.user_memory_mode = "write"
+    agent = build_chat_orchestrator(project, None)
     estimated_tokens = _request_chars(agent) / _CHARS_PER_TOKEN
     budget = MIN_CONTEXT_TOKENS[profile] * _MAX_BASELINE_SHARE
     assert estimated_tokens <= budget, (

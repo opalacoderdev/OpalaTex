@@ -814,7 +814,12 @@
     "promptPrefixPlaceholder": "Digite as regras a aplicar ao longo deste projeto…",
     "teamModel": "Modelo do Time",
     "teamModelPlaceholder": "Igual ao modelo do worker",
-    "teamModelHint": "O modelo em que todos os agentes de um time (coordenador e membros) rodam."
+    "teamModelHint": "O modelo em que todos os agentes de um time (coordenador e membros) rodam.",
+    "userMemoryMode": "Memória do usuário (compartilhada entre projetos)",
+    "userMemoryOff": "Desligada: este projeto não a vê nem acrescenta a ela",
+    "userMemoryRead": "Leitura: o agente a vê, mas não a altera",
+    "userMemoryWrite": "Leitura e escrita: o agente também pode guardar e remover entradas, pedindo sua aprovação a cada vez",
+    "userMemoryHint": "O que o agente aprendeu sobre você em outros projetos. Deixe desligada em projetos confidenciais. Revise as entradas em Configurações > Memória."
   },
   "settingsModal": {
     "title": "CONFIGURAÇÕES DA IDE",
@@ -998,7 +1003,8 @@
     "dictationDownloading": "Baixando…",
     "dictationHint": "Grava do microfone e escreve o que você falou no compositor do chat, para você revisar antes de enviar. O modelo roda nesta máquina, então nada é enviado para fora. Modelos maiores são bem mais precisos fora do inglês: em uma frase de teste em português, tiny e base erraram uma palavra enquanto o small a reproduziu exatamente.",
     "chatThoughtPreviewTokens": "Raciocínio exibido no chat (tokens)",
-    "chatThoughtPreviewTokensHint": "Enquanto um turno roda, o chat mantém à vista apenas as últimas linhas do raciocínio. O raciocínio inteiro é lido no painel Agent Thinking, para onde o chat leva (padrão: 1000)."
+    "chatThoughtPreviewTokensHint": "Enquanto um turno roda, o chat mantém à vista apenas as últimas linhas do raciocínio. O raciocínio inteiro é lido no painel Agent Thinking, para onde o chat leva (padrão: 1000).",
+    "tabMemory": "Memória"
   },
   "hardwareModal": {
     "title": "Configuração de Hardware",
@@ -2357,5 +2363,32 @@
     "filter": "Filtrar pelo nome",
     "noMatch": "Nenhum PDF corresponde ao filtro.",
     "none": "Este projeto não tem arquivos PDF. Adicione um ao projeto, ou compile um documento LaTeX, e abra-o pelo explorer."
+  },
+  "userMemory": {
+    "instructionsTitle": "Suas instruções para todos os projetos",
+    "instructionsHint": "Lidas pelo agente em todo projeto, antes do AGENTS.md do próprio projeto, que prevalece em caso de conflito. Salvas em {{path}}.",
+    "instructionsPlaceholder": "ex.: Responda em português. Prefira respostas curtas. Uso Ubuntu.",
+    "saveInstructions": "Salvar instruções",
+    "instructionsSaved": "Salvo. Vale a partir da próxima mensagem.",
+    "instructionsReadError": "Não foi possível ler o arquivo: {{error}}",
+    "saveError": "Não foi possível salvar: {{error}}",
+    "memoryTitle": "Memória do usuário",
+    "memoryHint": "Fatos sobre você compartilhados pelos projetos que optarem por isso (configurações do projeto). O agente só grava uma entrada com a sua aprovação; edite ou remova o que quiser aqui.",
+    "usage": "{{used}} de {{max}} caracteres (enviados em toda requisição dos projetos que a usam)",
+    "empty": "Nenhuma entrada ainda.",
+    "add": "Adicionar",
+    "addPlaceholder": "Um fato sobre você que vale em todo projeto",
+    "edit": "Editar",
+    "remove": "Remover",
+    "removeTitle": "Remover entrada",
+    "removeConfirm": "Remover esta entrada da memória do usuário?\n\n{{content}}",
+    "save": "Salvar",
+    "cancel": "Cancelar",
+    "loading": "Carregando...",
+    "loadError": "Não foi possível carregar a memória: {{error}}",
+    "sourceUser": "Adicionada por você",
+    "sourceAgent": "Gravada pelo agente",
+    "sourceProject": "Do projeto {{project}}",
+    "projectsHint": "Cada projeto escolhe nas configurações se usa esta memória; projetos novos começam com ela desligada."
   }
 }

@@ -267,6 +267,7 @@ async def cmd_clear(state: REPLState, _args: list[str]) -> None:
             worker_api_base=state.project.worker_api_base,
             model_params=state.project.model_params,
             use_shared_memory=state.project.use_shared_memory,
+            user_memory_mode=state.project.user_memory_mode,
         )
         state.invalidate_memgpt()
         from .archival import clear_archival

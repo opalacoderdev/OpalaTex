@@ -329,6 +329,26 @@ export default function EditProjectModal({
                 </label>
               </div>
 
+              {/* User memory shared across projects (PROJECT_DESIGN 2.36) */}
+              <div className="flex flex-col" style={{ gap: '4px', marginTop: '4px' }}>
+                <label htmlFor="user-memory-mode-edit" className="vscode-sidebar-section-title" style={{ padding: 0 }}>
+                  {t('editProjectModal.userMemoryMode')}
+                </label>
+                <select
+                  id="user-memory-mode-edit"
+                  className="vscode-settings-input"
+                  value={editingProject.user_memory_mode || 'off'}
+                  onChange={e => setEditingProject(p => ({ ...p, user_memory_mode: e.target.value }))}
+                >
+                  <option value="off">{t('editProjectModal.userMemoryOff')}</option>
+                  <option value="read">{t('editProjectModal.userMemoryRead')}</option>
+                  <option value="write">{t('editProjectModal.userMemoryWrite')}</option>
+                </select>
+                <span style={{ fontSize: '11px', color: 'var(--vscode-descriptionForeground)' }}>
+                  {t('editProjectModal.userMemoryHint')}
+                </span>
+              </div>
+
               {/* Force Vision — applies uniformly to both Orchestrator and Worker models */}
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
                 <input

@@ -402,7 +402,7 @@ async def run_team(project, *, title: str, goal: str, consensus: str, coordinato
         _NATIVE_TOOL_CALL_REMINDER,
         _current_date_instruction,
         _needs_native_tool_call_reminder,
-        project_instructions_block,
+        agent_instructions_blocks,
     )
     from .prompt_profiles import get_profile
     from .prompt_surface import tools_for_surface
@@ -509,7 +509,7 @@ async def run_team(project, *, title: str, goal: str, consensus: str, coordinato
             f"{_current_date_instruction()}\n\n{system_prompt}"
             + _host_member_intro(member, project_path, workspace, copies)
             + profile["worker_tools_block"](member_tools)
-            + project_instructions_block(project_path)
+            + agent_instructions_blocks(project_path)
             + reminder
         )
         agent = _llm_agent(
