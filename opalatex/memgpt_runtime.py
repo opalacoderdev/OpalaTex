@@ -1670,6 +1670,21 @@ def chat_orchestrator_system_prompt(project, store=None) -> str:
         else desktop_workspace_block()
     )
 
+    if orchestrator_profile == "alacarte":
+        from .config import model_prompt_features
+        return _alacarte_chat_orchestrator_system_prompt(
+            features=model_prompt_features(model),
+            project_name=project_name,
+            project_path=project_path,
+            project_mode=project_mode,
+            mode_instructions=mode_instructions,
+            core_memory=core_memory,
+            catalog=catalog,
+            helper_policy_block=_HELPER_POLICY_BLOCKS[orchestrator_policy],
+            native_tool_block=native_tool_block,
+            tutorial_block=tutorial_block,
+        )
+
     if orchestrator_profile == "tiny":
         return _tiny_chat_orchestrator_system_prompt(
             body=body,
@@ -1746,6 +1761,109 @@ def _tiny_chat_orchestrator_system_prompt(
         f"{tutorial_block}"
         f"{surface_block}"
     )
+
+
+#: Feature groups whose tools act on the project's files, so the prompt says
+#: which project they act on.
+_ALACARTE_PROJECT_FEATURES = frozenset({"read", "write", "commands", "documents", "images", "ide"})
+
+
+def _alacarte_holds_tools(features, mode: str) -> bool:
+    """Whether the alacarte main agent holds any tool in *mode*.
+
+    Plan mode always holds `create_plan`. A connectors-only selection holds
+    tools only while some connector is enabled.
+    """
+    if str(mode).strip().lower() == "plan":
+        return True
+    from .prompt_profiles import get_feature
+    for fid in features:
+        feature = get_feature(fid)
+        if feature.tools:
+            return True
+        if fid == "connectors":
+            from .connectors.agent_tools import connectors_prompt_block
+            if connectors_prompt_block():
+                return True
+    return False
+
+
+def _alacarte_chat_orchestrator_system_prompt(
+    *,
+    features: list[str],
+    project_name: str,
+    project_path: str,
+    project_mode: str,
+    mode_instructions: str,
+    core_memory: str,
+    catalog: str,
+    helper_policy_block: str,
+    native_tool_block: str,
+    tutorial_block: str,
+) -> str:
+    """The main agent's prompt under the ``alacarte`` profile (prompt_profiles.py).
+
+    With no feature selected, a bare chat prompt: the date and one line, plus
+    the user's own instructions file and the tutorial guide in that chat. Each
+    selected feature adds its guidance line and the blocks that describe its
+    tools (the skill catalog and helper policy, teams, monitors, connectors, the
+    IDE map); core memory is rendered only with the memory feature, and the
+    project and mode only when the agent holds tools that act on them.
+    """
+    from .prompt_profiles import alacarte_body
+    from .prompt_surface import body_for_surface
+
+    selected = set(features)
+    holds_tools = _alacarte_holds_tools(features, project_mode)
+    body = body_for_surface(alacarte_body(features, holds_tools=holds_tools))
+
+    today = datetime.now()
+    parts = [f"Today is {today.strftime('%B')} {today.day}, {today.year}.\n\n{body}\n"]
+
+    project_block = ""
+    if selected & _ALACARTE_PROJECT_FEATURES:
+        project_block += (
+            f"\n## Current Project\n"
+            f"- **Name**: {project_name}\n"
+            f"- **Path**: {project_path}\n"
+        )
+    if holds_tools:
+        project_block += mode_instructions
+    if "memory" in selected and core_memory:
+        project_block += f"\n### Core Memory (facts from previous conversations)\n{core_memory}\n"
+    parts.append(project_block)
+    parts.append(project_instructions_block(project_path))
+
+    if "skills" in selected:
+        parts.append(f"{catalog}\n{helper_policy_block}\n")
+    if "agents" in selected:
+        from .teams import TEAMS_PROMPT_BLOCK
+        parts.append(f"{TEAMS_PROMPT_BLOCK}\n")
+    if "monitors" in selected:
+        from .monitors.agent_tools import MONITORS_PROMPT_BLOCK
+        parts.append(MONITORS_PROMPT_BLOCK)
+    if "connectors" in selected:
+        from .connectors.agent_tools import connectors_prompt_block
+        parts.append(connectors_prompt_block())
+    if holds_tools:
+        parts.append(native_tool_block)
+    parts.append(tutorial_block)
+
+    from .agent_stdin import REPLY_SURFACE_BACKGROUND, REPLY_SURFACE_TERMINAL, reply_surface
+    surface = reply_surface()
+    if surface == REPLY_SURFACE_TERMINAL:
+        parts.append(_TERMINAL_REPLY_BLOCK)
+    elif surface == REPLY_SURFACE_BACKGROUND:
+        parts.append(_BACKGROUND_REPLY_BLOCK)
+    elif "ide" in selected:
+        from .prompt_profiles import alacarte_tool_names
+        parts.append(desktop_workspace_block(held=alacarte_tool_names(features)))
+    return "".join(parts)
+
+
+def _select_tools(tools, names) -> list:
+    """The tools of *tools* whose name is in *names*, in the order of *tools*."""
+    return [tool for tool in tools if str(getattr(tool, "name", "")) in names]
 
 
 def _tiny_toolset(tools, names) -> list:
@@ -1828,17 +1946,19 @@ _DESKTOP_WORKSPACE_PARTS = (
 )
 
 
-def desktop_workspace_block() -> str:
+def desktop_workspace_block(held: set[str] | None = None) -> str:
     """The map of the desktop window, for the tools the main agent holds.
 
     Rendered only on the desktop surface. The main agent holds every part under
-    both policies (PROJECT_DESIGN 2.23).
+    both policies (PROJECT_DESIGN 2.23); *held* narrows the map to the tools an
+    agent with a smaller toolset holds (the alacarte profile).
     """
     from .prompt_surface import GUI_ONLY_TOOLS
     from .tools import get_workspace_action_tools
 
-    held = set(GUI_ONLY_TOOLS)
-    held |= {str(getattr(tool, "name", "")) for tool in get_workspace_action_tools()}
+    if held is None:
+        held = set(GUI_ONLY_TOOLS)
+        held |= {str(getattr(tool, "name", "")) for tool in get_workspace_action_tools()}
     parts = [f"- {line}" for tool, line in _DESKTOP_WORKSPACE_PARTS if tool in held]
     return (
         "\n## The IDE you work in\n"
@@ -1889,6 +2009,12 @@ def build_chat_orchestrator(project, store=None) -> MemGPTAgentBlock:
     # (prompt_profiles.TINY_TOOL_NAMES); resolved before the route rewrite
     # below, since the catalog is keyed by the runtime id.
     tiny_profile = model_prompt_profile(model) == "tiny"
+    # The alacarte profile holds only the feature groups chosen for the model
+    # (prompt_profiles.PROMPT_FEATURES); with none it is a plain chat.
+    alacarte_profile = model_prompt_profile(model) == "alacarte"
+    if alacarte_profile:
+        from .config import model_prompt_features
+        alacarte_features = model_prompt_features(model)
 
     # A chat may ask for a different reasoning effort than its model's catalog
     # entry (the composer's Reasoning selector, `/effort` in the CLI). It applies
@@ -1982,7 +2108,8 @@ def build_chat_orchestrator(project, store=None) -> MemGPTAgentBlock:
     # catalogs: building the agent opens no connection. Not in the planning list,
     # where the permission gate would block every call anyway.
     from .connectors.agent_tools import build_connector_tools
-    orchestrator_tools.extend(wrap_tool(tool) for tool in build_connector_tools())
+    connector_tools = [wrap_tool(tool) for tool in build_connector_tools()]
+    orchestrator_tools.extend(connector_tools)
     catalog_change_tools = [wrap_tool(tool) for tool in catalog_change_tools]
     orchestrator_tools.extend(catalog_change_tools)
     planning_tools.extend(catalog_change_tools)
@@ -2060,6 +2187,9 @@ def build_chat_orchestrator(project, store=None) -> MemGPTAgentBlock:
         # framework's tool list names the tools without restating them -- under
         # every profile (PROJECT_DESIGN 2.8: ~7k tokens per request).
         describe_tools_in_system_prompt=False,
+        # An alacarte agent with no feature selected holds no tools: its request
+        # is a bare chat, without the framework's rules or heartbeat tool.
+        plain_chat_without_tools=alacarte_profile,
         # Opt-in: when the model writes its whole answer in the reasoning channel and
         # leaves the visible one empty, publish the reasoning instead of spending a
         # heartbeat asking for it again (PROJECT_DESIGN 2.7).
@@ -2139,6 +2269,19 @@ def build_chat_orchestrator(project, store=None) -> MemGPTAgentBlock:
         from .prompt_profiles import TINY_PLANNING_TOOL_NAMES, TINY_TOOL_NAMES
         planning_tools = _tiny_toolset(planning_tools, (*TINY_PLANNING_TOOL_NAMES, "create_plan"))
         execution_tools = _tiny_toolset(execution_tools, TINY_TOOL_NAMES)
+    elif alacarte_profile:
+        from .prompt_profiles import alacarte_tool_names
+        granted = alacarte_tool_names(
+            alacarte_features,
+            {"connectors": {str(getattr(tool, "name", "")) for tool in connector_tools}},
+        )
+        # Selected by membership, not looked up name by name: a granted tool may
+        # legitimately be absent from a list (write tools while planning, the
+        # window tools in the terminal, achievements when disabled).
+        # tests/test_prompt_profiles_alacarte.py pins that every grouped name
+        # exists in the full toolset.
+        planning_tools = _select_tools(planning_tools, granted | {"create_plan"})
+        execution_tools = _select_tools(execution_tools, granted)
 
     prompt_mode = str(getattr(project, "mode", "auto")).strip().lower()
 

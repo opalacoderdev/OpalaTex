@@ -364,7 +364,7 @@ When you register a model in the catalog you can declare capabilities:
   (seen with qwen3.8) and on the same families served over an OpenAI-compatible endpoint
   (vLLM/NIM). Enable this flag for such a model and OpalaTex merges all system messages
   into one leading message for it — and only for it, whatever the provider.
-- **`prompt_profile`** (`full`, `light` or `tiny`) — how much prompt text the model
+- **`prompt_profile`** (`full`, `light`, `tiny` or `alacarte`) — how much prompt text the model
   receives. `full` delivers the complete guardrails, instructions and examples; `light`
   delivers a condensed version (same rules, less prose) that saves tokens and latency.
   `tiny` is for small or local models running on the CPU: a few lines of instructions and
@@ -373,7 +373,15 @@ When you register a model in the catalog you can declare capabilities:
   `edit_file`, `run_command` and `ask_question` (plus `create_plan` in plan mode). The
   project's core memory is in the prompt, and the agent can add facts to it and search
   earlier conversations. No helpers, teams, monitors, connectors or IDE control: the agent
-  does less, but answers in seconds instead of minutes. See the minimum window of each
+  does less, but answers in seconds instead of minutes. `alacarte` (**À la carte** in the
+  form) starts from a bare chat prompt — the date and one line, **no tools at all**, like
+  `ollama run` — and you add only what this model should do with **Add features…**, a
+  button enabled when this profile is selected. The dialog lists the groups (web search,
+  memory, read and search files, write and edit files, run commands, documents and LaTeX,
+  images, skills and helpers, subagents and teams, IDE control, monitors, connectors, model
+  catalog, ask you), the tools of each and roughly how many tokens it adds to every
+  request. Each group brings its tools and the prompt text that describes them, and
+  nothing else; plan mode still offers `create_plan`. See the minimum window of each
   profile just below.
 - **Auxiliary work** (`direct` or `delegate`) — how much auxiliary work this model, **when
   it is the orchestrator**, hands to helpers. On `direct` it reads and searches itself and
@@ -388,7 +396,8 @@ When you register a model in the catalog you can declare capabilities:
 
 Prompt profile and auxiliary work are **two independent settings**: the first says how
 much text the model reads, the second where the reading and research happen. Any
-combination is valid (auxiliary work does not apply to `tiny`, which has no helpers).
+combination is valid (auxiliary work does not apply to `tiny`, which has no helpers, nor to
+`alacarte` without the skills and helpers feature).
 
 ### Minimum context window of each profile
 
@@ -401,6 +410,7 @@ spare for the conversation:
 | `full` | ~23k tokens | **32768** |
 | `light` | ~18k tokens | **32768** |
 | `tiny` | ~4k tokens | **8192** |
+| `alacarte` | from a few dozen tokens (no features) to ~16k (all of them) | **4096** with few features, rising with the selection (the dialog shows it) |
 
 ⚠️ **Below the minimum, the agent does not work properly.** Ollama cuts the request from
 the **front** — exactly the instructions and the tools — and the model answers without
@@ -422,6 +432,7 @@ A new model defaults to `full` + `direct`. Tune it according to the project's tw
 | Your setup | Prompt profile | Auxiliary work |
 | --- | --- | --- |
 | Small local model running on the CPU, or `num_ctx` below 32768 | `tiny` | — |
+| A model only for conversation, or one that should do just a few things | `alacarte` | — |
 | Small local model everywhere (orchestrator and worker), with a GPU | `light` | `direct` |
 | Large model as orchestrator, small one as worker | `full` | `delegate` |
 | Large model in both roles (cloud) | `full` | `direct` |
@@ -1329,7 +1340,10 @@ provider unauthenticated and every per-model setting reads as unset.
 
 **Fields** — `name`, `connection` (alias of `connection_id`), `id`, `num_ctx` (alias
 `context`), `supports_thinking` (alias `thinking`), `requires_single_system_message`,
-`prompt_profile` (alias `profile`: `full`, `light` or `tiny`), `orchestrator_policy` (alias
+`prompt_profile` (alias `profile`: `full`, `light`, `tiny` or `alacarte`), `prompt_features`
+(alias `features`: the `alacarte` groups, comma-separated — `web`, `memory`, `read`, `write`,
+`commands`, `documents`, `images`, `skills`, `agents`, `ide`, `monitors`, `connectors`,
+`catalog`, `ask` — or `none`), `orchestrator_policy` (alias
 `policy`: `direct` or `delegate`), `temperature`, `max_tokens`, `seed`, `top_p`, `top_k`,
 `min_p`, `frequency_penalty`, `presence_penalty`, `repetition_penalty`,
 `reasoning_effort`, `supports_image_generation`, `image_route`,

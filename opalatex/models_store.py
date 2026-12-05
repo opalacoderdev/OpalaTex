@@ -53,7 +53,7 @@ RESERVED_EXTRA_MODEL_PARAM_NAMES = frozenset({
     "input_cost_per_token", "output_cost_per_token", "input_cost_per_second",
     "output_cost_per_second",
     "supports_thinking", "requires_single_system_message", "prompt_profile",
-    "orchestrator_policy", "supports_image_generation", "image_route", "num_ctx",
+    "prompt_features", "orchestrator_policy", "supports_image_generation", "image_route", "num_ctx",
     "discovered_num_ctx",
     "supports_speech_synthesis", "speech_route",
     "think", "extra_model_params",
@@ -136,6 +136,13 @@ def normalize_model_entry(model: Dict[str, Any]) -> Dict[str, Any]:
     entry["requires_single_system_message"] = bool(entry.get("requires_single_system_message", False))
     from .prompt_profiles import normalize_profile
     entry["prompt_profile"] = normalize_profile(entry.get("prompt_profile"))
+    # The feature groups the alacarte profile adds to its bare chat prompt
+    # (prompt_profiles.PROMPT_FEATURES). Kept whatever the profile, so switching
+    # a model to another profile and back does not lose the selection; only the
+    # alacarte profile reads it. Stored in extra_json, like any field without a
+    # column of its own.
+    from .prompt_profiles import normalize_features
+    entry["prompt_features"] = normalize_features(entry.get("prompt_features"))
     # Orthogonal to prompt_profile on purpose: the profile says how verbose this
     # model's prompt should be, the policy says whether it may touch files when it
     # runs as the chat orchestrator. Keeping them in separate fields is what makes

@@ -44,6 +44,7 @@ _MODEL_FIELDS: dict[str, str] = {
     "supports_thinking": "bool",
     "requires_single_system_message": "bool",
     "prompt_profile": "prompt_profile",
+    "prompt_features": "prompt_features",
     "orchestrator_policy": "orchestrator_policy",
     "num_ctx": "int",
     "temperature": "float",
@@ -67,6 +68,7 @@ _MODEL_ALIASES = {
     "connection": "connection_id",
     "thinking": "supports_thinking",
     "profile": "prompt_profile",
+    "features": "prompt_features",
     "policy": "orchestrator_policy",
     "context": "num_ctx",
 }
@@ -162,6 +164,20 @@ def _coerce(key: str, raw: str, kind: str) -> Any:
         if low not in PROFILE_NAMES:
             raise ArgumentError(f"'{key}' takes {', '.join(PROFILE_NAMES)}, not '{raw}'.")
         return low
+    if kind == "prompt_features":
+        # Comma-separated group ids of the alacarte profile; "none" (or an
+        # empty value) is the bare chat with no tools.
+        from .prompt_profiles import FEATURE_IDS
+        if low in ("", "none"):
+            return []
+        wanted = [part.strip() for part in low.split(",") if part.strip()]
+        unknown = [part for part in wanted if part not in FEATURE_IDS]
+        if unknown:
+            raise ArgumentError(
+                f"'{key}' takes a comma-separated list of {', '.join(FEATURE_IDS)} (or none), "
+                f"not '{', '.join(unknown)}'."
+            )
+        return [fid for fid in FEATURE_IDS if fid in wanted]
     if kind == "orchestrator_policy":
         if low not in ("direct", "delegate"):
             raise ArgumentError(f"'{key}' takes direct or delegate, not '{raw}'.")
@@ -433,6 +449,7 @@ def _print_model(model: dict) -> None:
         ("supports_thinking", model.get("supports_thinking")),
         ("requires_single_system_message", model.get("requires_single_system_message")),
         ("prompt_profile", model.get("prompt_profile")),
+        ("prompt_features", ",".join(model.get("prompt_features") or []) or "none"),
         ("orchestrator_policy", model.get("orchestrator_policy")),
     ]
     for key in ("temperature", "max_tokens", "seed", "top_p", "top_k", "min_p",

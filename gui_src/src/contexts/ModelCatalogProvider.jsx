@@ -20,6 +20,9 @@ export function ModelCatalogProvider({ children }) {
   // Smallest context window each prompt profile works in, as the backend
   // defines it (opalatex/prompt_profiles.py: MIN_CONTEXT_TOKENS).
   const [profileMinContext, setProfileMinContext] = useState({});
+  // The alacarte profile's feature groups and what each adds to a request
+  // (opalatex/prompt_profiles.py: PROMPT_FEATURES).
+  const [promptFeatureCatalog, setPromptFeatureCatalog] = useState(null);
   const [connections, setConnections] = useState([]);
 
   const refresh = useCallback(async () => {
@@ -30,6 +33,9 @@ export function ModelCatalogProvider({ children }) {
       setModels(catalog);
       if (data.prompt_profile_min_context && typeof data.prompt_profile_min_context === 'object') {
         setProfileMinContext(data.prompt_profile_min_context);
+      }
+      if (data.prompt_features && Array.isArray(data.prompt_features.groups)) {
+        setPromptFeatureCatalog(data.prompt_features);
       }
       return catalog;
     } catch (e) {
@@ -222,11 +228,11 @@ export function ModelCatalogProvider({ children }) {
 
   const value = useMemo(
     () => ({
-      models, profileMinContext, refresh, saveModel, deleteModel, setDefaultModel, loadLocalOllamaModels,
+      models, profileMinContext, promptFeatureCatalog, refresh, saveModel, deleteModel, setDefaultModel, loadLocalOllamaModels,
       connections, refreshConnections, saveConnection, deleteConnection,
       startOpenRouterOAuth, completeOpenRouterOAuth, cancelOpenRouterOAuth,
     }),
-    [models, profileMinContext, refresh, saveModel, deleteModel, setDefaultModel, loadLocalOllamaModels,
+    [models, profileMinContext, promptFeatureCatalog, refresh, saveModel, deleteModel, setDefaultModel, loadLocalOllamaModels,
       connections, refreshConnections, saveConnection, deleteConnection,
       startOpenRouterOAuth, completeOpenRouterOAuth, cancelOpenRouterOAuth]
   );

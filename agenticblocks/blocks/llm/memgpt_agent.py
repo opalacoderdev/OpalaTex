@@ -257,6 +257,19 @@ class MemGPTAgentBlock(AgentBlock[AgentInput, AgentOutput]):
     tokens, which a small or CPU-bound model pays on every request. ``False``
     lists only the tool names (with any ``tool_call_limits``) and points at the
     native declarations; the native tool schemas are unaffected."""
+    plain_chat_without_tools: bool = False
+    """Whether an agent holding no tools of its own runs as a plain chat.
+
+    With ``True``, a request made while ``tools`` is empty carries only
+    ``system_prompt`` and the conversation: no tool declarations (not even the
+    heartbeat), no ``tool_choice``, none of the architecture rules, which
+    describe tools, heartbeats and memory tools the agent does not have, and no
+    recursive-summary message until something has been evicted. The
+    model then answers the way it would in a bare chat client. The decision is
+    taken per request, so an agent whose ``tools_provider`` hands it tools
+    later (another mode, a granted capability) gets the full contract back on
+    that request. ``False`` (the default) keeps the heartbeat tool and the rules
+    even with an empty toolset."""
     response_schema: Optional[type[BaseModel]] = None
     """Optional Pydantic model class to enforce a structured response schema."""
     debug: bool = False
@@ -535,10 +548,15 @@ class MemGPTAgentBlock(AgentBlock[AgentInput, AgentOutput]):
         result) measures the same list the model will actually receive instead of
         re-deriving it and drifting from it.
         """
-        return [
-            {"role": "system", "content": self._build_system_prompt()},
-            {"role": "system", "content": f"Recursive Summary of older messages: {self.recursive_summary}"},
-        ] + self.internal_history
+        messages = [{"role": "system", "content": self._build_system_prompt()}]
+        # A plain chat states nothing it has no content for: the summary line is
+        # left out until something has actually been evicted.
+        if not (self._runs_as_plain_chat() and self.recursive_summary == DEFAULT_RECURSIVE_SUMMARY):
+            messages.append({
+                "role": "system",
+                "content": f"Recursive Summary of older messages: {self.recursive_summary}",
+            })
+        return messages + self.internal_history
 
     def count_context_tokens(self) -> int:
         """Return the token count of the current main context, for this model."""
@@ -776,7 +794,13 @@ class MemGPTAgentBlock(AgentBlock[AgentInput, AgentOutput]):
         await self._invoke_on_compaction(event)
         return event
 
+    def _runs_as_plain_chat(self) -> bool:
+        """Whether this request goes out as a plain chat (``plain_chat_without_tools``)."""
+        return self.plain_chat_without_tools and not self.tools
+
     def _build_system_prompt(self) -> str:
+        if self._runs_as_plain_chat():
+            return self.system_prompt
         tool_descriptions_list = []
         for t in self.tools:
             if self.describe_tools_in_system_prompt:
@@ -1150,6 +1174,11 @@ You are running on an OS-like MemGPT architecture. You have a limited Main Conte
                             heartbeats_left, self.max_heartbeats
                         ),
                     })
+
+            if self._runs_as_plain_chat():
+                # Nothing to call, so nothing is declared: a bare chat request.
+                kwargs.pop("tools", None)
+                kwargs.pop("tool_choice", None)
 
             await self._invoke_on_iteration(heartbeats_used, messages)
 

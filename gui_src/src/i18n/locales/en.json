@@ -1069,6 +1069,75 @@
     "setAsDefault": "Set as the global default model",
     "setDefaultFailed": "Could not mark the default model: {{message}}"
   },
+  "promptFeatures": {
+    "title": "Add features",
+    "intro": "Choose what the agent can do with this model. With nothing selected it only chats. Every feature adds its tools to each request, which a small or CPU-bound model pays for in time.",
+    "unavailable": "The feature list could not be loaded from OpalaTex.",
+    "tokens": "~{{value}} tokens",
+    "tokensDynamic": "~{{value}} tokens + each connector's tools",
+    "summary": "{{count}} selected · ~{{tokens}} tokens per request · minimum context {{minimum}} tokens",
+    "summaryNone": "Nothing selected: plain chat, no tools.",
+    "clear": "Clear",
+    "apply": "Done",
+    "groups": {
+      "web": {
+        "label": "Web search",
+        "description": "Search the web for recent events and terms the model does not know, citing the sources."
+      },
+      "memory": {
+        "label": "Memory",
+        "description": "Keep lasting facts in core memory (shown to the model in every chat) and search earlier conversations."
+      },
+      "read": {
+        "label": "Read and search files",
+        "description": "Explore the project, search its files, read them in full or by lines, find definitions, read documents and inspect Git."
+      },
+      "write": {
+        "label": "Write and edit files",
+        "description": "Create files and change existing ones."
+      },
+      "commands": {
+        "label": "Run commands",
+        "description": "Run shell commands and Python scripts, in the background or interactively."
+      },
+      "documents": {
+        "label": "Documents and LaTeX",
+        "description": "Compile LaTeX and create Word and PowerPoint files."
+      },
+      "images": {
+        "label": "Images",
+        "description": "Look at images and generate new ones (when image generation is set up)."
+      },
+      "skills": {
+        "label": "Skills and helpers",
+        "description": "Load the project's skills and call helper agents, with the skill catalog in the prompt."
+      },
+      "agents": {
+        "label": "Subagents and teams",
+        "description": "Start read-only subagents and teams of agents."
+      },
+      "ide": {
+        "label": "IDE control",
+        "description": "See what is open and selected in the editor, open files, reveal lines in the PDF, read the Problems panel and the terminal, change the layout."
+      },
+      "monitors": {
+        "label": "Monitors",
+        "description": "Wait and watch in the background, and notify you or wake the chat later."
+      },
+      "connectors": {
+        "label": "Connectors (MCP)",
+        "description": "The tools of the MCP connectors you enabled."
+      },
+      "catalog": {
+        "label": "Model catalog",
+        "description": "List and change providers and models, and choose the chat's model."
+      },
+      "ask": {
+        "label": "Ask you",
+        "description": "Open a question dialog with choices when a request is ambiguous."
+      }
+    }
+  },
   "modelForm": {
     "addTitle": "Add Model",
     "editTitle": "Edit Model",
@@ -1085,9 +1154,14 @@
       "light": "Light",
       "lightHint": "A condensed system prompt (core rules + tool/skill list only). Use for models where shorter prompts save tokens/latency without hurting reliability.",
       "tiny": "Tiny",
-      "tinyHint": "A few lines of instructions and only 11 tools (read and search files, search the web, remember and recall past conversations, write and edit files, run a command, ask you). For small or local models running on the CPU, where the full toolset makes every request take minutes. No helpers, teams, monitors, connectors or IDE control."
+      "tinyHint": "A few lines of instructions and only 11 tools (read and search files, search the web, remember and recall past conversations, write and edit files, run a command, ask you). For small or local models running on the CPU, where the full toolset makes every request take minutes. No helpers, teams, monitors, connectors or IDE control.",
+      "alacarte": "À la carte",
+      "alacarteHint": "A bare chat prompt, like a plain chat client's: the date and one line, with no tools. Add only the features this model should have with Add features: each one brings its tools and the prompt text that describes them, and nothing else."
     },
     "promptProfileMinContext": "Minimum context window for this profile: {{value}} tokens.",
+    "addFeatures": "Add features…",
+    "addFeaturesDisabled": "Available with the À la carte profile",
+    "featuresNone": "No features: plain chat, no tools",
     "contextBelowProfileMinimum": "This model's context window ({{window}} tokens) is below the minimum for the {{profile}} profile ({{minimum}} tokens). The agent's instructions and tools do not fit: Ollama cuts the request from the front, and other providers refuse it. Raise the context window or choose a smaller profile.",
     "contextBelowProfileMinimumShort": "Context window below the profile minimum ({{minimum}} tokens)",
     "orchestratorPolicyLabel": "Auxiliary work (helpers)",

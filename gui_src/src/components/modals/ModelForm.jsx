@@ -5,8 +5,16 @@ import {
   extraModelParamsToRows,
   parseExtraModelParamRows,
 } from '../../utils/modelExtraParams';
-import { PROMPT_PROFILES, contextBelowProfileMinimum, normalizePromptProfile } from '../../utils/promptProfiles';
+import {
+  ALACARTE_PROFILE,
+  PROMPT_PROFILES,
+  contextBelowProfileMinimum,
+  normalizePromptFeatures,
+  normalizePromptProfile,
+  profileMinimumContext,
+} from '../../utils/promptProfiles';
 import { useModelCatalog } from '../../contexts/ModelCatalogProvider';
+import PromptFeaturesModal from './PromptFeaturesModal';
 
 const NEW_CONNECTION_VALUE = '__new_connection__';
 
@@ -37,13 +45,17 @@ export default function ModelForm({
   formStyle,
 }) {
   const { t } = useTranslation();
-  const { profileMinContext } = useModelCatalog();
+  const { profileMinContext, promptFeatureCatalog } = useModelCatalog();
 
   const [connectionId, setConnectionId] = useState('');
   const [name, setName] = useState('');
   const [supportsThinking, setSupportsThinking] = useState(false);
   const [requiresSingleSystemMessage, setRequiresSingleSystemMessage] = useState(false);
   const [promptProfile, setPromptProfile] = useState('full');
+  // The alacarte profile's feature groups. Kept while another profile is
+  // selected, so switching back does not lose the choice.
+  const [promptFeatures, setPromptFeatures] = useState([]);
+  const [showFeatures, setShowFeatures] = useState(false);
   const [orchestratorPolicy, setOrchestratorPolicy] = useState('direct');
   const [numCtx, setNumCtx] = useState('');
   const [temperature, setTemperature] = useState('');
@@ -70,6 +82,7 @@ export default function ModelForm({
       setSupportsThinking(!!editingModel.supports_thinking);
       setRequiresSingleSystemMessage(!!editingModel.requires_single_system_message);
       setPromptProfile(normalizePromptProfile(editingModel.prompt_profile));
+      setPromptFeatures(Array.isArray(editingModel.prompt_features) ? editingModel.prompt_features : []);
       setOrchestratorPolicy(editingModel.orchestrator_policy || 'direct');
       setNumCtx(editingModel.num_ctx ? String(editingModel.num_ctx) : '');
       setTemperature(editingModel.temperature !== undefined && editingModel.temperature !== null ? String(editingModel.temperature) : '');
@@ -91,6 +104,7 @@ export default function ModelForm({
       setSupportsThinking(false);
       setRequiresSingleSystemMessage(false);
       setPromptProfile('full');
+      setPromptFeatures([]);
       setOrchestratorPolicy('direct');
       setNumCtx('');
       setTemperature('');
@@ -122,6 +136,7 @@ export default function ModelForm({
     setSupportsThinking(false);
     setRequiresSingleSystemMessage(false);
     setPromptProfile('full');
+    setPromptFeatures([]);
     setNumCtx('');
     setTemperature('');
     setMaxTokens('');
@@ -185,7 +200,17 @@ export default function ModelForm({
     autoNumCtx: editingModel?.auto_num_ctx,
     profile: promptProfile,
     minByProfile: profileMinContext,
+    features: promptFeatures,
+    featureCatalog: promptFeatureCatalog,
   });
+  const minimumContext = profileMinimumContext({
+    profile: promptProfile,
+    features: promptFeatures,
+    minByProfile: profileMinContext,
+    featureCatalog: promptFeatureCatalog,
+  });
+  const isAlaCarte = promptProfile === ALACARTE_PROFILE;
+  const selectedFeatures = normalizePromptFeatures(promptFeatures, promptFeatureCatalog);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -316,6 +341,7 @@ export default function ModelForm({
       supports_thinking: supportsThinking,
       requires_single_system_message: requiresSingleSystemMessage,
       prompt_profile: promptProfile,
+      prompt_features: promptFeatures,
       orchestrator_policy: orchestratorPolicy,
       num_ctx: trimmedNumCtx ? Number(trimmedNumCtx) : null,
       temperature: trimmedTemperature !== '' ? Number(trimmedTemperature) : null,
@@ -419,14 +445,41 @@ export default function ModelForm({
           >
             {t(`modelForm.promptProfile.${promptProfile}Hint`)}
           </span>
-          {profileMinContext[promptProfile] ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="vscode-button-secondary"
+              disabled={!isAlaCarte}
+              title={isAlaCarte ? undefined : t('modelForm.addFeaturesDisabled')}
+              onClick={() => setShowFeatures(true)}
+            >
+              {t('modelForm.addFeatures')}
+            </button>
+            {isAlaCarte && (
+              <span style={{ fontSize: '11px', color: 'var(--vscode-descriptionForeground)' }}>
+                {selectedFeatures.length === 0
+                  ? t('modelForm.featuresNone')
+                  : selectedFeatures.map(id => t(`promptFeatures.groups.${id}.label`, id)).join(', ')}
+              </span>
+            )}
+          </div>
+          {minimumContext ? (
             <span
               className="vscode-form-hint"
               style={{ fontSize: '11px', color: 'var(--vscode-descriptionForeground)' }}
             >
-              {t('modelForm.promptProfileMinContext', { value: profileMinContext[promptProfile].toLocaleString() })}
+              {t('modelForm.promptProfileMinContext', { value: minimumContext.toLocaleString() })}
             </span>
           ) : null}
+          {showFeatures && (
+            <PromptFeaturesModal
+              selected={promptFeatures}
+              featureCatalog={promptFeatureCatalog}
+              minByProfile={profileMinContext}
+              onApply={setPromptFeatures}
+              onClose={() => setShowFeatures(false)}
+            />
+          )}
         </div>
 
         <div className="vscode-form-group">

@@ -377,7 +377,7 @@ Ao cadastrar um modelo no catálogo você pode declarar capacidades:
   por um endpoint compatível com OpenAI (vLLM/NIM). Ative essa opção para um modelo
   assim e o OpalaTex passa a unir todas as mensagens de sistema em uma única mensagem
   inicial — só para ele, seja qual for o provedor.
-- **`prompt_profile`** (`full`, `light` ou `tiny`) — quanto texto de prompt o modelo
+- **`prompt_profile`** (`full`, `light`, `tiny` ou `alacarte`) — quanto texto de prompt o modelo
   recebe. `full` (**Completo**) envia o prompt completo com todas as salvaguardas e
   exemplos; `light` (**Enxuto**) envia uma versão condensada (mesmas regras, menos prosa)
   que economiza tokens e latência. `tiny` (**Mínimo**) é para modelos pequenos ou locais
@@ -387,7 +387,16 @@ Ao cadastrar um modelo no catálogo você pode declarar capacidades:
   (mais `create_plan` no modo plan). A memória principal do projeto vai no prompt, e o
   agente pode gravar fatos novos nela e buscar em conversas anteriores. Sem helpers,
   equipes, monitores, conectores nem controle da IDE: o agente faz menos, mas responde em
-  segundos em vez de minutos. Veja a janela mínima de cada perfil logo abaixo.
+  segundos em vez de minutos. `alacarte` (**À la carte** no formulário) parte de um prompt
+  de chat limpo — a data e uma linha, **sem nenhuma ferramenta**, como no `ollama run` — e
+  você acrescenta só o que este modelo deve fazer em **Adicionar funcionalidades…**, um
+  botão habilitado quando esse perfil está selecionado. O diálogo lista os grupos (busca na
+  web, memória, ler e buscar arquivos, escrever e editar arquivos, rodar comandos,
+  documentos e LaTeX, imagens, skills e helpers, subagentes e equipes, controle da IDE,
+  monitores, conectores, catálogo de modelos, perguntar a você), as ferramentas de cada um
+  e quantos tokens, aproximadamente, ele acrescenta a cada requisição. Cada grupo traz suas
+  ferramentas e o texto de prompt que as descreve, e nada mais; o modo plan continua
+  oferecendo `create_plan`. Veja a janela mínima de cada perfil logo abaixo.
 - **Trabalho auxiliar** (`direta` ou `delegada`) — quanto trabalho auxiliar este modelo,
   **quando for o orquestrador**, passa para os helpers. Em `direta` ele mesmo lê e busca,
   e só chama um helper para um trabalho grande demais para o próprio contexto. Em
@@ -402,7 +411,8 @@ Ao cadastrar um modelo no catálogo você pode declarar capacidades:
 
 Perfil de prompt e trabalho auxiliar são **duas opções independentes**: a primeira diz
 quanto texto o modelo lê, a segunda onde acontecem a leitura e a pesquisa. Qualquer
-combinação é válida (no `tiny` o trabalho auxiliar não se aplica: ele não tem helpers).
+combinação é válida (no `tiny` o trabalho auxiliar não se aplica: ele não tem helpers; no
+`alacarte`, só com a funcionalidade de skills e helpers).
 
 ### Janela de contexto mínima de cada perfil
 
@@ -415,6 +425,7 @@ nele com folga para a conversa:
 | `full` (Completo) | ~23 mil tokens | **32768** |
 | `light` (Enxuto) | ~18 mil tokens | **32768** |
 | `tiny` (Mínimo) | ~4 mil tokens | **8192** |
+| `alacarte` (À la carte) | de algumas dezenas de tokens (sem funcionalidades) a ~16 mil (com todas) | **4096** com poucas funcionalidades, subindo com a seleção (o diálogo mostra) |
 
 ⚠️ **Abaixo do mínimo, o agente não funciona direito.** O Ollama corta a requisição pelo
 **início** — justamente as instruções e as ferramentas — e o modelo responde sem saber o
@@ -436,6 +447,7 @@ O padrão de um modelo novo é `full` + `direta`. Ajuste conforme os dois modelo
 | Seu cenário | Perfil de prompt | Trabalho auxiliar |
 | --- | --- | --- |
 | Modelo pequeno local rodando na CPU, ou com `num_ctx` abaixo de 32768 | `tiny` | — |
+| Um modelo só para conversar, ou que deve fazer poucas coisas | `alacarte` | — |
 | Modelo pequeno local em tudo (orquestrador e worker), com GPU | `light` | `direta` |
 | Modelo grande no orquestrador, pequeno no worker | `full` | `delegada` |
 | Modelo grande nos dois papéis (nuvem) | `full` | `direta` |
@@ -1376,7 +1388,10 @@ ao provedor sem autenticação e toda configuração por modelo fica como não d
 
 **Campos** — `name`, `connection` (apelido de `connection_id`), `id`, `num_ctx` (apelido
 `context`), `supports_thinking` (apelido `thinking`), `requires_single_system_message`,
-`prompt_profile` (apelido `profile`: `full`, `light` ou `tiny`), `orchestrator_policy` (apelido
+`prompt_profile` (apelido `profile`: `full`, `light`, `tiny` ou `alacarte`), `prompt_features`
+(apelido `features`: os grupos do `alacarte` separados por vírgula — `web`, `memory`, `read`,
+`write`, `commands`, `documents`, `images`, `skills`, `agents`, `ide`, `monitors`,
+`connectors`, `catalog`, `ask` — ou `none`), `orchestrator_policy` (apelido
 `policy`: `direct` ou `delegate`), `temperature`, `max_tokens`, `seed`, `top_p`, `top_k`,
 `min_p`, `frequency_penalty`, `presence_penalty`, `repetition_penalty`,
 `reasoning_effort`, `supports_image_generation`, `image_route`,

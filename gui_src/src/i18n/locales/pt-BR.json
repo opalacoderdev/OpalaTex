@@ -1069,6 +1069,75 @@
     "setAsDefault": "Definir como modelo padrão global",
     "setDefaultFailed": "Não foi possível marcar o modelo padrão: {{message}}"
   },
+  "promptFeatures": {
+    "title": "Adicionar funcionalidades",
+    "intro": "Escolha o que o agente pode fazer com este modelo. Sem nada selecionado ele só conversa. Cada funcionalidade acrescenta suas ferramentas a toda requisição, o que um modelo pequeno ou rodando na CPU paga em tempo.",
+    "unavailable": "Não foi possível carregar a lista de funcionalidades do OpalaTex.",
+    "tokens": "~{{value}} tokens",
+    "tokensDynamic": "~{{value}} tokens + as ferramentas de cada conector",
+    "summary": "{{count}} selecionadas · ~{{tokens}} tokens por requisição · contexto mínimo {{minimum}} tokens",
+    "summaryNone": "Nada selecionado: só chat, sem ferramentas.",
+    "clear": "Limpar",
+    "apply": "Concluir",
+    "groups": {
+      "web": {
+        "label": "Busca na web",
+        "description": "Buscar na web eventos recentes e termos que o modelo não conhece, citando as fontes."
+      },
+      "memory": {
+        "label": "Memória",
+        "description": "Guardar fatos duradouros na memória principal (mostrada ao modelo em todo chat) e buscar conversas anteriores."
+      },
+      "read": {
+        "label": "Ler e buscar arquivos",
+        "description": "Explorar o projeto, buscar nos arquivos, lê-los inteiros ou por linhas, achar definições, ler documentos e inspecionar o Git."
+      },
+      "write": {
+        "label": "Escrever e editar arquivos",
+        "description": "Criar arquivos e alterar os existentes."
+      },
+      "commands": {
+        "label": "Rodar comandos",
+        "description": "Rodar comandos de shell e scripts Python, em segundo plano ou de forma interativa."
+      },
+      "documents": {
+        "label": "Documentos e LaTeX",
+        "description": "Compilar LaTeX e criar arquivos Word e PowerPoint."
+      },
+      "images": {
+        "label": "Imagens",
+        "description": "Ver imagens e gerar novas (quando a geração de imagens estiver configurada)."
+      },
+      "skills": {
+        "label": "Skills e helpers",
+        "description": "Carregar as skills do projeto e chamar agentes helpers, com o catálogo de skills no prompt."
+      },
+      "agents": {
+        "label": "Subagentes e equipes",
+        "description": "Iniciar subagentes somente leitura e equipes de agentes."
+      },
+      "ide": {
+        "label": "Controle da IDE",
+        "description": "Ver o que está aberto e selecionado no editor, abrir arquivos, mostrar linhas no PDF, ler o painel Problemas e o terminal, mudar o layout."
+      },
+      "monitors": {
+        "label": "Monitores",
+        "description": "Esperar e vigiar em segundo plano, e avisar você ou acordar o chat depois."
+      },
+      "connectors": {
+        "label": "Conectores (MCP)",
+        "description": "As ferramentas dos conectores MCP que você ativou."
+      },
+      "catalog": {
+        "label": "Catálogo de modelos",
+        "description": "Listar e alterar provedores e modelos, e escolher o modelo do chat."
+      },
+      "ask": {
+        "label": "Perguntar a você",
+        "description": "Abrir um diálogo de pergunta com opções quando um pedido é ambíguo."
+      }
+    }
+  },
   "modelForm": {
     "addTitle": "Adicionar Modelo",
     "editTitle": "Editar Modelo",
@@ -1085,9 +1154,14 @@
       "light": "Enxuto",
       "lightHint": "Um system prompt condensado (regras essenciais + lista de ferramentas/skills apenas). Use para modelos onde um prompt mais curto economiza tokens/latência sem prejudicar a confiabilidade.",
       "tiny": "Mínimo",
-      "tinyHint": "Poucas linhas de instruções e só 11 ferramentas (ler e buscar arquivos, buscar na web, guardar e recuperar memórias de conversas, escrever e editar arquivos, rodar um comando, perguntar a você). Para modelos pequenos ou locais rodando na CPU, onde o conjunto completo de ferramentas faz cada requisição levar minutos. Sem helpers, equipes, monitores, conectores nem controle da IDE."
+      "tinyHint": "Poucas linhas de instruções e só 11 ferramentas (ler e buscar arquivos, buscar na web, guardar e recuperar memórias de conversas, escrever e editar arquivos, rodar um comando, perguntar a você). Para modelos pequenos ou locais rodando na CPU, onde o conjunto completo de ferramentas faz cada requisição levar minutos. Sem helpers, equipes, monitores, conectores nem controle da IDE.",
+      "alacarte": "À la carte",
+      "alacarteHint": "Um prompt de chat limpo, como o de um cliente de chat simples: a data e uma linha, sem ferramentas. Adicione só as funcionalidades que este modelo deve ter em Adicionar funcionalidades: cada uma traz suas ferramentas e o texto de prompt que as descreve, e nada mais."
     },
     "promptProfileMinContext": "Janela de contexto mínima para este perfil: {{value}} tokens.",
+    "addFeatures": "Adicionar funcionalidades…",
+    "addFeaturesDisabled": "Disponível com o perfil À la carte",
+    "featuresNone": "Nenhuma funcionalidade: só chat, sem ferramentas",
     "contextBelowProfileMinimum": "A janela de contexto deste modelo ({{window}} tokens) está abaixo do mínimo do perfil {{profile}} ({{minimum}} tokens). As instruções e ferramentas do agente não cabem: o Ollama corta o início da requisição, e outros provedores a recusam. Aumente a janela de contexto ou escolha um perfil menor.",
     "contextBelowProfileMinimumShort": "Janela de contexto abaixo do mínimo do perfil ({{minimum}} tokens)",
     "orchestratorPolicyLabel": "Trabalho auxiliar (helpers)",

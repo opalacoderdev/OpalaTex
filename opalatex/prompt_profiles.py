@@ -8,7 +8,9 @@ latency. The two differ in length, never in what they instruct: a rule changed
 in one is changed in the other. ``tiny`` is the exception: for small or
 CPU-bound local models it also gives the main agent a small core toolset
 (``TINY_TOOL_NAMES``) and a few lines of instructions, so it does less, not
-just the same in fewer words.
+just the same in fewer words. ``alacarte`` starts from a bare chat prompt with
+no tools and adds only the feature groups chosen for the model
+(``PROMPT_FEATURES``; the catalog's ``prompt_features`` field).
 
 Each role resolves its own profile from the model assigned to it
 (``opalatex/config.py: model_prompt_profile``, mirroring how
@@ -285,6 +287,196 @@ def _tiny_mode_instructions(mode: str) -> str:
     return ""
 
 
+# ---------------------------------------------------------------------------
+# alacarte profile -- a bare chat prompt, like a plain chat client's, plus the
+# feature groups the user picks for the model in the Edit Models UI ("Add
+# features"). With no group selected the main agent holds no tools at all and
+# runs as a plain chat (`MemGPTAgentBlock.plain_chat_without_tools`): no tool
+# declarations, no framework rules, only the date and one line. Each selected
+# group adds its tools and, where there is one, the single line of guidance a
+# tool's own description does not carry (PROJECT_DESIGN 2.8: guidance is
+# stated once). Its worker texts are the light ones, as for tiny.
+# ---------------------------------------------------------------------------
+
+ALACARTE_PROFILE = "alacarte"
+
+
+class PromptFeature:
+    """A group of main-agent tools offered as one feature of the alacarte profile."""
+
+    __slots__ = ("id", "tools", "guidance", "dynamic_tools", "tokens")
+
+    def __init__(self, id: str, tools: tuple[str, ...], guidance: str = "",
+                 *, dynamic_tools: bool = False, tokens: int):
+        self.id = id
+        self.tools = tools
+        self.guidance = guidance
+        #: The group's tools are not known by name in advance (connectors: one
+        #: tool per tool of each enabled MCP server).
+        self.dynamic_tools = dynamic_tools
+        #: Estimated tokens the group adds to every request (declarations and
+        #: prompt text), measured on a project with no skills, monitors or
+        #: connectors of its own; `tests/test_prompt_profiles_alacarte.py`
+        #: keeps it honest.
+        self.tokens = tokens
+
+    def as_dict(self) -> dict:
+        return {"id": self.id, "tools": list(self.tools), "tokens": self.tokens,
+                "dynamic_tools": self.dynamic_tools}
+
+
+#: The feature groups, in the order the "Add features" dialog lists them. A tool
+#: belongs to at most one group. `create_plan` belongs to none: it is the plan
+#: mode's own affordance and is held there whatever is selected.
+PROMPT_FEATURES: tuple[PromptFeature, ...] = (
+    PromptFeature(
+        "web", ("web_search",),
+        "- Use `web_search` before answering when the question is about recent events or a term "
+        "you do not confidently know; never for this project's files. Cite the sources you use.",
+        tokens=250,
+    ),
+    PromptFeature(
+        "memory", ("append_core_memory", "search_conversation_history"),
+        "- What you kept from earlier conversations appears under *Core Memory* below, when there "
+        "is any. Keep a lasting preference of the user or a decision about the project with "
+        "`append_core_memory`; when the user refers to an earlier conversation, look it up with "
+        "`search_conversation_history` instead of guessing.",
+        tokens=400,
+    ),
+    PromptFeature(
+        "read",
+        ("get_project_overview", "search_code", "find_symbol", "code_outline", "read_file",
+         "read_content_pos", "read_document", "inspect_project", "inspect_git"),
+        "- Never invent a path: find it with `get_project_overview` or `search_code` first. In a "
+        "large file, find the passage with `search_code` and read only those lines with "
+        "`read_content_pos`.",
+        tokens=2250,
+    ),
+    PromptFeature(
+        "write", ("write_file", "edit_file", "replace_content_range", "write_content_pos"),
+        "- `write_file` is the only tool that creates a file. To change existing text prefer "
+        "`edit_file`, copying the passage exactly as read; never rewrite a large file whole.",
+        tokens=1000,
+    ),
+    PromptFeature(
+        "commands",
+        ("run_command", "run_python_script", "run_background_command", "run_interactive_command"),
+        tokens=900,
+    ),
+    PromptFeature(
+        "documents", ("compile_latex", "create_docx_file", "create_pptx_file", "export_tex_to_docx"),
+        "- Compile LaTeX with `compile_latex` (the IDE's engine), never by looking for pdflatex "
+        "in the shell; compile before reporting LaTeX work as done.",
+        tokens=900,
+    ),
+    PromptFeature("images", ("analyze_image", "generate_image"), tokens=500),
+    PromptFeature(
+        "skills", ("load_skill", "run_skill", "update_achievements_memory"),
+        tokens=1050,
+    ),
+    PromptFeature("agents", ("run_agent", "wait_agents", "start_team"), tokens=1550),
+    PromptFeature(
+        "ide",
+        ("get_editor_state", "open_file", "close_file", "reveal_in_pdf", "set_layout",
+         "get_problems", "read_terminal"),
+        tokens=2100,
+    ),
+    PromptFeature(
+        "monitors", ("register_monitor", "list_monitors", "cancel_monitor", "pause_monitor"),
+        tokens=2150,
+    ),
+    PromptFeature("connectors", (), dynamic_tools=True, tokens=300),
+    PromptFeature(
+        "catalog",
+        ("list_model_catalog", "add_provider_connection", "set_provider_api_key",
+         "update_provider_connection", "remove_provider_connection", "add_catalog_model",
+         "update_catalog_model", "remove_catalog_model", "set_active_model"),
+        tokens=2150,
+    ),
+    PromptFeature("ask", ("ask_question",), tokens=450),
+)
+
+FEATURE_IDS: tuple[str, ...] = tuple(feature.id for feature in PROMPT_FEATURES)
+_FEATURES_BY_ID = {feature.id: feature for feature in PROMPT_FEATURES}
+
+#: Estimated tokens of the alacarte request with no feature selected: the date,
+#: the one-line body and the project block, sent without tools or framework rules.
+ALACARTE_BASE_TOKENS = 150
+#: The same request once any tool is held: the framework rules and the heartbeat
+#: tool come back with the first tool, and so does the line on tool calls.
+ALACARTE_TOOL_CONTRACT_TOKENS = 900
+
+
+def normalize_features(features) -> list[str]:
+    """The known feature ids in *features*, deduplicated, in the dialog's order.
+
+    Unknown ids are dropped: a catalog entry written by a newer version, or a
+    group that was removed, must not keep the model from loading.
+    """
+    if isinstance(features, str):
+        features = [part for part in features.replace(",", " ").split()]
+    wanted = {str(f or "").strip().lower() for f in (features or [])}
+    return [fid for fid in FEATURE_IDS if fid in wanted]
+
+
+def get_feature(feature_id: str) -> PromptFeature:
+    return _FEATURES_BY_ID[feature_id]
+
+
+def alacarte_tool_names(features, dynamic_tool_names: dict[str, set[str]] | None = None) -> set[str]:
+    """Every tool name the selected *features* grant.
+
+    *dynamic_tool_names* maps a dynamic group (connectors) to the names its tools
+    have in this build.
+    """
+    names: set[str] = set()
+    for fid in normalize_features(features):
+        feature = _FEATURES_BY_ID[fid]
+        names.update(feature.tools)
+        if feature.dynamic_tools:
+            names.update((dynamic_tool_names or {}).get(fid, set()))
+    return names
+
+
+def alacarte_body(features, *, holds_tools: bool) -> str:
+    """The main agent's body under the alacarte profile.
+
+    A bare chat prompt when nothing is selected; with tools, the tool-call
+    contract and the guidance line of each selected group.
+    """
+    lines = ["You are a helpful assistant. Answer the user directly."]
+    if holds_tools:
+        lines.append(
+            "- Act only through native tool calls; never write a tool call as JSON or Markdown "
+            "text. Text with no tool call ends the turn and is your answer."
+        )
+        for fid in normalize_features(features):
+            guidance = _FEATURES_BY_ID[fid].guidance
+            if guidance:
+                lines.append(guidance)
+        lines.append("- Say plainly what you did, and what failed and why.")
+    return "\n".join(lines)
+
+
+def alacarte_estimated_tokens(features) -> int:
+    """Estimated tokens of the alacarte request's fixed part for *features*."""
+    selected = normalize_features(features)
+    total = ALACARTE_BASE_TOKENS + sum(_FEATURES_BY_ID[f].tokens for f in selected)
+    if selected:
+        total += ALACARTE_TOOL_CONTRACT_TOKENS
+    return total
+
+
+def _alacarte_mode_instructions(mode: str) -> str:
+    if mode == "plan":
+        return "\nMode: plan. No file writes or commands. Investigate with the tools you have, then call create_plan.\n"
+    if mode == "edit":
+        return "\nMode: edit. Write and command tools ask the user to confirm on their own: call them directly, and do not retry a denied tool.\n"
+    if mode == "auto":
+        return "\nMode: auto. File edits and commands run without confirmation.\n"
+    return ""
+
+
 PROMPT_PROFILES: dict[str, dict] = {
     "full": {
         "mode_instructions": _full_mode_instructions,
@@ -302,6 +494,13 @@ PROMPT_PROFILES: dict[str, dict] = {
     },
     "tiny": {
         "mode_instructions": _tiny_mode_instructions,
+        "worker_intro": _light_worker_intro,
+        "worker_tools_block": _light_worker_tools_block,
+        "worker_recommendations": _light_worker_recommendations,
+        "achievements_instructions": _light_achievements_instructions,
+    },
+    "alacarte": {
+        "mode_instructions": _alacarte_mode_instructions,
         "worker_intro": _light_worker_intro,
         "worker_tools_block": _light_worker_tools_block,
         "worker_recommendations": _light_worker_recommendations,
@@ -325,7 +524,17 @@ MIN_CONTEXT_TOKENS: dict[str, int] = {
     "full": 32768,
     "light": 32768,
     "tiny": 8192,
+    # With no feature selected; the selected features raise it
+    # (`min_context_tokens(profile, features)`).
+    "alacarte": 4096,
 }
+
+#: The windows a minimum is rounded up to.
+CONTEXT_LADDER = (4096, 8192, 16384, 32768, 65536, 131072)
+
+#: The share of the minimum window the fixed request may take; the rest is the
+#: conversation, tool results and the answer.
+BASELINE_SHARE = 0.75
 
 
 def normalize_profile(name: str | None) -> str:
@@ -334,9 +543,21 @@ def normalize_profile(name: str | None) -> str:
     return value if value in PROMPT_PROFILES else DEFAULT_PROFILE
 
 
-def min_context_tokens(name: str | None) -> int:
-    """The minimum context window recommended for profile *name*."""
-    return MIN_CONTEXT_TOKENS[normalize_profile(name)]
+def min_context_tokens(name: str | None, features=None) -> int:
+    """The minimum context window recommended for profile *name*.
+
+    For the alacarte profile it depends on the selected *features*: the
+    smallest window of the ladder whose BASELINE_SHARE holds their estimated
+    fixed request.
+    """
+    profile = normalize_profile(name)
+    if profile != ALACARTE_PROFILE:
+        return MIN_CONTEXT_TOKENS[profile]
+    needed = alacarte_estimated_tokens(features) / BASELINE_SHARE
+    for window in CONTEXT_LADDER:
+        if window >= needed and window >= MIN_CONTEXT_TOKENS[ALACARTE_PROFILE]:
+            return window
+    return CONTEXT_LADDER[-1]
 
 
 def get_profile(name: str | None) -> dict:

@@ -5506,7 +5506,10 @@ class AsyncHTTPServer:
         elif path == '/api/settings/models' and method == 'GET':
             from opalatex.models_store import load_models
             from opalatex.config import auto_num_ctx
-            from opalatex.prompt_profiles import MIN_CONTEXT_TOKENS
+            from opalatex.prompt_profiles import (
+                ALACARTE_BASE_TOKENS, ALACARTE_TOOL_CONTRACT_TOKENS, BASELINE_SHARE,
+                CONTEXT_LADDER, MIN_CONTEXT_TOKENS, PROMPT_FEATURES,
+            )
             try:
                 models = load_models()
                 # What "Auto" means for each entry, so the list can say it: a
@@ -5521,6 +5524,16 @@ class AsyncHTTPServer:
                 self.send_response(writer, 200, json.dumps({
                     "models": models,
                     "prompt_profile_min_context": MIN_CONTEXT_TOKENS,
+                    # The alacarte profile's feature groups, with what each adds
+                    # to a request, so the "Add features" dialog can show the
+                    # cost and the form the minimum window of a selection.
+                    "prompt_features": {
+                        "groups": [feature.as_dict() for feature in PROMPT_FEATURES],
+                        "base_tokens": ALACARTE_BASE_TOKENS,
+                        "tool_contract_tokens": ALACARTE_TOOL_CONTRACT_TOKENS,
+                        "baseline_share": BASELINE_SHARE,
+                        "context_ladder": list(CONTEXT_LADDER),
+                    },
                 }).encode('utf-8'), "application/json")
             except Exception as e:
                 self.send_response(writer, 500, json.dumps({"error": str(e)}).encode('utf-8'), "application/json")

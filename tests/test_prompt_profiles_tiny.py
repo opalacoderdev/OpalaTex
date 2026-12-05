@@ -57,7 +57,7 @@ def _request_chars(agent):
 
 
 def test_profiles_are_registered_in_interface_order():
-    assert PROFILE_NAMES == ("full", "light", "tiny")
+    assert PROFILE_NAMES == ("full", "light", "tiny", "alacarte")
     assert set(MIN_CONTEXT_TOKENS) == set(PROFILE_NAMES)
 
 
