@@ -53,7 +53,7 @@ def test_worker_model_falls_back_to_global_when_unset(tmp_path):
 
 
 def test_clear_preserves_models(tmp_path):
-    """/clear must not reset the project's main/worker model."""
+    """/clear_project_data must not reset the project's main/worker model."""
     state, store = _state(tmp_path)
     asyncio.run(_registry.dispatch(state, "/set-main-model", ["ollama/m1"]))
     asyncio.run(_registry.dispatch(state, "/set-worker-model", ["gemini/a1"]))
@@ -62,7 +62,7 @@ def test_clear_preserves_models(tmp_path):
     orig = T.confirm
     T.confirm = lambda *a, **k: True
     try:
-        asyncio.run(_registry.dispatch(state, "/clear", []))
+        asyncio.run(_registry.dispatch(state, "/clear_project_data", []))
     finally:
         T.confirm = orig
     assert state.project.model == "ollama/m1"

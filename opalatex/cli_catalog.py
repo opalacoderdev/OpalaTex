@@ -244,7 +244,7 @@ async def cmd_providers(state: REPLState, args: list[str]) -> str | None:
         label = str(values.get("label") or "").strip()
         provider = str(values.get("provider") or "").strip()
         if not label or not provider:
-            T.error(_("cli_usage_providers_add"))
+            T.error(_escape(_("cli_usage_providers_add")))
             return "continue"
         connection_id = str(values.get("id") or "").strip() or suggest_connection_id(label)
         existing = get_connection(connection_id)
@@ -276,18 +276,11 @@ async def cmd_providers(state: REPLState, args: list[str]) -> str | None:
         return "continue"
 
     if action in ("login", "oauth"):
-        from .cloud.base import CloudError
-        from .openrouter_oauth import (
-            begin_openrouter_authorization,
-            cancel_openrouter_authorization,
-            complete_openrouter_authorization,
-        )
-
         pair_tokens = list(rest)
         if pair_tokens and "=" not in pair_tokens[0]:
             target_provider = pair_tokens.pop(0).strip().lower()
             if target_provider != "openrouter":
-                T.error(_("cli_usage_providers_login"))
+                T.error(_escape(_("cli_usage_providers_login")))
                 return "continue"
         try:
             values, _unused = parse_pairs(pair_tokens, _CONNECTION_FIELDS, _CONNECTION_ALIASES)
@@ -297,57 +290,18 @@ async def cmd_providers(state: REPLState, args: list[str]) -> str | None:
 
         provider_arg = str(values.get("provider") or "openrouter").strip().lower()
         if provider_arg != "openrouter":
-            T.error(_("cli_usage_providers_login"))
+            T.error(_escape(_("cli_usage_providers_login")))
             return "continue"
 
-        conn_id = str(values.get("id") or "").strip()
-        label = str(values.get("label") or "").strip()
-        try:
-            challenge = begin_openrouter_authorization(
-                label=label,
-                connection_id=conn_id,
-            )
-        except Exception as exc:
-            T.error(str(exc))
-            return "continue"
-
-        T.info(_("cli_openrouter_oauth_waiting"))
-        T.console.print(
-            f"[dim]{_escape(_('cli_openrouter_oauth_url', url=challenge.authorization_url))}[/dim]"
+        await openrouter_sign_in(
+            connection_id=str(values.get("id") or "").strip(),
+            label=str(values.get("label") or "").strip(),
         )
-        try:
-            result = await asyncio.to_thread(
-                complete_openrouter_authorization,
-                challenge.session,
-                connection_id=conn_id,
-                label=label,
-            )
-        except (KeyboardInterrupt, asyncio.CancelledError):
-            cancel_openrouter_authorization(challenge.session)
-            T.warning(_("cli_action_cancelled"))
-            return "continue"
-        except CloudError as exc:
-            T.error(str(exc))
-            return "continue"
-        except Exception as exc:
-            T.error(str(exc))
-            return "continue"
-
-        saved_conn = result.get("connection") or {}
-        saved_id = str(saved_conn.get("id") or conn_id or "openrouter")
-        T.success(_("cli_provider_added", id=saved_id))
-        default_model = result.get("default_model")
-        if result.get("added_default_model") and isinstance(default_model, dict) and default_model.get("id"):
-            T.info(_(
-                "cli_provider_default_model_added",
-                model_id=default_model["id"],
-                id=saved_id,
-            ))
         return "continue"
 
     if action == "set":
         if len(rest) < 2:
-            T.error(_("cli_usage_providers_set"))
+            T.error(_escape(_("cli_usage_providers_set")))
             return "continue"
         try:
             values, _unused = parse_pairs(rest[1:], _CONNECTION_FIELDS, _CONNECTION_ALIASES)
@@ -359,7 +313,7 @@ async def cmd_providers(state: REPLState, args: list[str]) -> str | None:
 
     if action == "remove":
         if not rest:
-            T.error(_("cli_usage_providers_remove"))
+            T.error(_escape(_("cli_usage_providers_remove")))
             return "continue"
         connection_id = rest[0]
         try:
@@ -374,7 +328,7 @@ async def cmd_providers(state: REPLState, args: list[str]) -> str | None:
             T.error(_("cli_provider_not_found", id=connection_id))
         return "continue"
 
-    T.error(_("cli_usage_providers"))
+    T.error(_escape(_("cli_usage_providers")))
     return "continue"
 
 
@@ -395,7 +349,7 @@ def update_connection_fields(connection_id: str, values: dict[str, Any]) -> bool
         T.error(_("cli_provider_id_fixed", id=connection_id))
         return False
     if not values:
-        T.error(_("cli_usage_providers_set"))
+        T.error(_escape(_("cli_usage_providers_set")))
         return False
     payload = dict(existing)
     payload.update({k: v for k, v in values.items() if k != "id"})
@@ -427,6 +381,64 @@ def _describe_num_ctx(model: dict) -> str:
     if source == "provider":
         return f"auto ({window}, reported by the provider)"
     return "auto (unknown: no limit applied)"
+
+
+async def openrouter_sign_in(*, connection_id: str = "", label: str = "") -> dict | None:
+    """Run the OpenRouter OAuth sign-in at the terminal and report it.
+
+    Opens the browser, waits for the loopback redirect, and saves the connection
+    with ``openrouter/free`` (``openrouter_oauth.complete_openrouter_authorization``).
+    Returns that function's result, or None when the sign-in failed or was
+    cancelled -- which has already been reported.
+    """
+    import asyncio
+
+    from .cloud.base import CloudError
+    from .openrouter_oauth import (
+        begin_openrouter_authorization,
+        cancel_openrouter_authorization,
+        complete_openrouter_authorization,
+    )
+
+    try:
+        challenge = begin_openrouter_authorization(label=label, connection_id=connection_id)
+    except Exception as exc:
+        T.error(str(exc))
+        return None
+
+    T.info(_("cli_openrouter_oauth_waiting"))
+    T.console.print(
+        f"[dim]{_escape(_('cli_openrouter_oauth_url', url=challenge.authorization_url))}[/dim]"
+    )
+    try:
+        result = await asyncio.to_thread(
+            complete_openrouter_authorization,
+            challenge.session,
+            connection_id=connection_id,
+            label=label,
+        )
+    except (KeyboardInterrupt, asyncio.CancelledError):
+        cancel_openrouter_authorization(challenge.session)
+        T.warning(_("cli_action_cancelled"))
+        return None
+    except CloudError as exc:
+        T.error(str(exc))
+        return None
+    except Exception as exc:
+        T.error(str(exc))
+        return None
+
+    saved_conn = result.get("connection") or {}
+    saved_id = str(saved_conn.get("id") or connection_id or "openrouter")
+    T.success(_("cli_provider_added", id=saved_id))
+    default_model = result.get("default_model")
+    if result.get("added_default_model") and isinstance(default_model, dict) and default_model.get("id"):
+        T.info(_(
+            "cli_provider_default_model_added",
+            model_id=default_model["id"],
+            id=saved_id,
+        ))
+    return result
 
 
 async def _discover_saved_model_window(model_id: str) -> None:
@@ -516,7 +528,7 @@ async def catalog_models(state: REPLState, action: str, rest: list[str]) -> str:
 
     if action == "show":
         if not rest:
-            T.error(_("cli_usage_models_show"))
+            T.error(_escape(_("cli_usage_models_show")))
             return "continue"
         model = get_model(" ".join(rest).strip())
         if model is None:
@@ -527,7 +539,7 @@ async def catalog_models(state: REPLState, action: str, rest: list[str]) -> str:
 
     if action == "remove":
         if not rest:
-            T.error(_("cli_usage_models_remove"))
+            T.error(_escape(_("cli_usage_models_remove")))
             return "continue"
         model_id = " ".join(rest).strip()
         if delete_model(model_id):
@@ -545,7 +557,7 @@ async def catalog_models(state: REPLState, action: str, rest: list[str]) -> str:
         name = str(values.get("name") or "").strip()
         connection_id = str(values.get("connection_id") or "").strip()
         if not name or not connection_id:
-            T.error(_("cli_usage_models_add"))
+            T.error(_escape(_("cli_usage_models_add")))
             return "continue"
         connection = get_connection(connection_id)
         if connection is None:
@@ -571,7 +583,7 @@ async def catalog_models(state: REPLState, action: str, rest: list[str]) -> str:
 
     if action == "set":
         if not rest:
-            T.error(_("cli_usage_models_set"))
+            T.error(_escape(_("cli_usage_models_set")))
             return "continue"
         model_id, pairs = rest[0], rest[1:]
         model = get_model(model_id)
@@ -579,7 +591,7 @@ async def catalog_models(state: REPLState, action: str, rest: list[str]) -> str:
             report_unknown_model(model_id, _("cli_model_not_found", id=model_id))
             return "continue"
         if not pairs:
-            T.error(_("cli_usage_models_set"))
+            T.error(_escape(_("cli_usage_models_set")))
             return "continue"
         try:
             values, extra = parse_pairs(pairs, _MODEL_FIELDS, _MODEL_ALIASES, allow_extra=True)
@@ -607,7 +619,7 @@ async def catalog_models(state: REPLState, action: str, rest: list[str]) -> str:
         T.success(_("cli_model_updated", id=payload.get("id") or model_id))
         return "continue"
 
-    T.error(_("cli_usage_models_catalog"))
+    T.error(_escape(_("cli_usage_models_catalog")))
     return "continue"
 
 
@@ -858,7 +870,7 @@ async def cmd_set_provider_field(state: REPLState, args: list[str]) -> str:
     if tokens is None:
         return "continue"
     if len(tokens) < 3:
-        T.error(_("cli_usage_set_provider_field"))
+        T.error(_escape(_("cli_usage_set_provider_field")))
         return "continue"
     connection_id, field, value = tokens[0], tokens[1], " ".join(tokens[2:])
     try:
@@ -879,7 +891,7 @@ async def cmd_set_provider_field(state: REPLState, args: list[str]) -> str:
 async def cmd_remove_provider(state: REPLState, args: list[str]) -> str | None:
     tokens = _split_field_args(args)
     if not tokens:
-        T.error(_("cli_usage_providers_remove"))
+        T.error(_escape(_("cli_usage_providers_remove")))
         return "continue"
     return await cmd_providers(state, ["remove", tokens[0]])
 
@@ -901,7 +913,7 @@ async def cmd_set_model_field(state: REPLState, args: list[str]) -> str:
     if tokens is None:
         return "continue"
     if len(tokens) < 3:
-        T.error(_("cli_usage_set_model_field"))
+        T.error(_escape(_("cli_usage_set_model_field")))
         return "continue"
     model_id, field, value = tokens[0], tokens[1], " ".join(tokens[2:])
     return await catalog_models(state, "set", [model_id, shlex.quote(f"{field}={value}")])
@@ -914,6 +926,6 @@ async def cmd_set_model_field(state: REPLState, args: list[str]) -> str:
 async def cmd_remove_model(state: REPLState, args: list[str]) -> str:
     tokens = _split_field_args(args)
     if not tokens:
-        T.error(_("cli_usage_models_remove"))
+        T.error(_escape(_("cli_usage_models_remove")))
         return "continue"
     return await catalog_models(state, "remove", [tokens[0]])

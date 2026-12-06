@@ -684,7 +684,7 @@ fixed MemGPT chat-orchestrator converses and delegates to skills through `run_sk
 - **Interruption.** `Ctrl+C` cancels the turn's task — the same thing
   `/api/opalatex/interrupt` does — so `handle_run` records the interruption and keeps
   what the agent had written. It used to break the REPL loop, so interrupting a long
-  turn quit the application. `/resume` continues from the stored turn, matching the
+  turn quit the application. `/continue` continues from the stored turn, matching the
   markers in `agent_stdin.TURN_MARKERS` exactly as the window's Continue button does.
 - **stdout ownership.** The JSON line protocol owns stdout, and `agent_stdin` used to
   claim it at *import* time by assigning `sys.stdout = sys.stderr`. The REPL imports that
@@ -791,7 +791,7 @@ fixed MemGPT chat-orchestrator converses and delegates to skills through `run_sk
   output into chat Markdown.
 - **Shared command registry.** `cli_commands._registry` backs both the REPL and the
   GUI's `/`-commands (`agent_stdin.handle_slash_command`). Commands marked `cli_only`
-  (`/chat`, `/resume`, `/thoughts`, `/tools`, `/compile`) are refused by the GUI door
+  (`/chat`, `/resume`, `/continue`, `/model`, `/thoughts`, `/tools`, `/compile`) are refused by the GUI door
   rather than silently doing nothing there, and are hidden from its `/help`. The
   orchestrator a `REPLState` may need is built on first use, so the GUI no longer
   constructs one per slash command.
@@ -900,6 +900,160 @@ commands; after an approved plan the turn runs in `auto` and the calls go throug
   from the next message, and a project-scope change says when this chat's own pick still
   wins. The window reloads the catalog, connections, chat list and project models after
   any of these tools succeeds (`AGENT_CATALOG_TOOLS` in `App.jsx`).
+
+#### 2.20.3 Quick Start (`opalatex/quickstart.py`, `opalatex/cli_quickstart.py`)
+
+On a fresh install the catalog is empty, and the distance from `pip install` to the first
+answer was registering a provider connection and a model by hand — two records, a dozen
+fields. `opalatex --cli` now checks the catalog before the project list: with **no
+provider connection and no model** (`quickstart.catalog_is_empty`) and a TTY on stdin, it
+opens a menu of ready configurations; `/quickstart` (CLI only, *Models* group of `/help`)
+opens the same menu at any time. Every ready option ends with one catalog entry made the
+**global default** (`set_default_model`), so the project created next — and any chat
+without a model of its own — runs on it; a project whose own default differs is told
+`/set-main-model <id>`. An option that fails registers nothing, says why, and returns to
+the menu. `opalatex -p` never opens it (a script has nobody to answer); its
+`cli_no_model_configured` error names `/quickstart`.
+
+- **Local Ollama — `lfm2.5-thinking:latest`.** A 1.2B reasoning model with native tool
+  calling (`/api/show` reports `completion, tools, thinking`), ~730 MB. When Ollama is
+  missing the menu shows the official installer command (`irm https://ollama.com/install.ps1
+  | iex` on Windows, `curl -fsSL https://ollama.com/install.sh | sh` elsewhere —
+  `ollama_manager.ollama_install_command`), asks, and runs it **in this terminal** so its
+  prompts (sudo) reach the user. A fresh install is not on the `PATH` this process
+  inherited, so `find_ollama_executable` also checks the installers' fixed locations
+  (`%LOCALAPPDATA%\Programs\Ollama\ollama.exe`, the macOS app bundle, `/usr/local/bin`);
+  `check_ollama_status` and the background pull use it too. `ensure_ollama_running`
+  starts a detached `ollama serve` only when the server does not answer. The model is
+  pulled through the server's streaming `/api/pull` (`ollama_manager.pull_model`) with a
+  progress bar, in the caller's thread so Ctrl+C stops it; Ollama's own error is reported.
+  Only a model that was pulled is registered: under the existing `ollama-local` connection
+  (`models_store.ensure_local_ollama_connection`, shared with the local-model import, never
+  overwriting a connection the user saved), with `supports_thinking`, the **`tiny`** prompt
+  profile and `num_ctx` **32768** (the model card's context length). `full` (~22k tokens
+  of fixed request) does not fit what a CPU host can afford, and Ollama truncates from
+  the front, dropping the instructions (§2.8, prompt profiles).
+- **OpenRouter** — the OAuth PKCE sign-in of §2.8, now `cli_catalog.openrouter_sign_in`
+  (shared with `/providers login`). The model is the one the sign-in provisioned
+  (`openrouter/free`); a result without one sets nothing.
+- **OpenCode Go — `claude-haiku-5-5`.** Asks for the key without echo, then registers a
+  connection `OpenCode Go` (`openai` provider, `https://opencode.ai/zen/go/v1`) and the model
+  with `supports_thinking` and `num_ctx` 1,000,000, the window the gateway's
+  `GET /zen/go/v1/models` lists for it. An existing connection to the same gateway URL is
+  reused and only re-keyed, so models already under it keep working. The host being
+  `opencode.ai` is also what makes `config.is_opencode_endpoint` add the per-conversation
+  `x-opencode-session` header that OpenCode Go asks coding agents to send.
+
+Nothing is installed, downloaded or stored before the option that does it is chosen. The
+provisioning module is front-end neutral, so the desktop onboarding can call it as well.
+Covered by `tests/test_cli_quickstart.py`.
+
+#### 2.20.4 The Input Line, and Messages During a Turn (`opalatex/cli_input.py`, `cli.InteractiveRepl`)
+
+The REPL read with `input()`: one line, no history or completion on Windows (no
+`readline` there), and nobody read the keyboard while a turn ran — anything typed then was
+only seen after the answer, as a new question. With a TTY on both stdin and stdout the
+REPL now runs on a prompt_toolkit prompt (`prompt_toolkit` is a base dependency); piped
+input keeps the plain loop (`_plain_loop`), which scripts driving `--cli` rely on. Both go
+through `_dispatch_line`, so commands, skills and turns are handled identically.
+
+- **Keys.** Enter sends; a line ending in `\` + Enter, Alt+Enter or Ctrl+J adds a line.
+  Esc (only while a turn runs, and not eager, so Alt+Enter still adds a line) and Ctrl+C on
+  an empty line interrupt the turn through `REPLState.cancel_turn`, the same cancel as the
+  SIGINT path (a team is ended first). Ctrl+C clears typed text; on an empty idle line it
+  asks for a second press to exit; Ctrl+D exits. Shift+Tab cycles `edit → auto → plan`
+  through `cli_commands.set_project_mode` (shared with `/mode`, recorded with its source);
+  during a turn it refuses, since the turn holds its own copy of the project.
+- **Completion and history.** `/` completes commands with their descriptions and the
+  project's invocable skills; `@` completes paths in the project (skipping `.git`,
+  `.opalatex`, `node_modules`, …) and inserts the path as text — the agent reads it with its
+  tools; nothing is attached. History lives in `<home>/cli_prompt_history`; the old
+  `readline` file is imported once, written with `\n` line ends because `FileHistory` reads
+  bytes and a Windows `\r\n` would leave every entry ending in `\r`.
+- **The toolbar** shows project, mode, model (`resolve_chat_models`) and context use
+  (`token_usage.get_context_usage`); while a turn runs, its elapsed time, the keys, and how
+  many messages wait for the next turn.
+- **A turn runs in the background** (`InteractiveRepl.start_turn`) under `patch_stdout`,
+  so its output is written above the open prompt. The console's file is then a
+  `LineBufferedWriter`: prompt_toolkit redraws the input line below what is printed, and a
+  partial streamed line would leave the prompt drawn mid-line, so text is passed a complete
+  line at a time and the rest when the turn ends. That writer sets `can_erase = False`, and
+  `stream_retract` labels retracted text instead of moving the cursor over lines it no
+  longer owns.
+- **A line sent during a turn goes to that turn** through `agent_stdin.submit_chat_message`,
+  the inbox the desktop window uses (§2.7): the agent reads it at its next step boundary,
+  and it is stored in the order the model read it. The REPL keeps each message's text by
+  inbox item id until the renderer reports `user_message_delivered` (printed as "the agent
+  read your message") or `user_message_backlog` — the turn ended without reading it — in
+  which case it is sent as the next turn, as the desktop does. A message the inbox refuses
+  because the turn is closing waits the same way; one neither read nor returned (the engine
+  never does this) is reported and resent rather than dropped. Several waiting messages
+  become one turn. Commands typed during a turn are refused with a hint: most change what
+  the turn is working with. Verified end to end against the local `lfm2.5-thinking` model:
+  a message typed during a 15 s `run_command` was delivered after the tool result, in the
+  same turn, and the answer followed it.
+- **The agent's questions borrow the keyboard** (`TerminalPrompt.exclusive`): the
+  permission prompt, plan approval, `ask_question`, secrets and interactive commands close
+  the main prompt, keeping the draft the user was typing, and give it back afterwards.
+  `cli_render`'s questions read through `set_answer_readers` (a prompt_toolkit prompt run
+  from the worker thread); Ctrl+C there answers `no` to a yes/no question and `cancel` to an
+  interactive command — never the request's default, which for a permission is usually
+  "yes".
+
+Covered by `tests/test_cli_input.py`, which drives the bindings through prompt_toolkit's
+pipe input.
+
+#### 2.20.5 Claude Code Names, and Command Aliases (`cli_commands.CommandAlias`, `/alias`)
+
+Someone coming from Claude Code types `/clear`, `/resume`, `/rename`, `/model` by
+habit. Three of those names were OpalaTex commands with a different job, and the
+habitual one was the destructive one: `/clear` erased the project's memory and every
+chat. With the user's decision, they now do what Claude Code does:
+
+- **`/clear`** opens a new chat and switches to it (named from its first question, like
+  the desktop's "+"); nothing is deleted. The old behaviour is **`/clear_project_data`**,
+  still behind a confirmation. In the desktop chat the slash-command result carries
+  `switch_chat` (`REPLState.switched_chat_id`) and the panel follows to the new chat.
+- **`/resume [name]`** reopens an earlier chat, from an arrow-key menu without a name.
+  Continuing an interrupted turn is **`/continue`** alone.
+- **`/rename [name]`** renames the current chat (no name: titled by the model, as
+  `/chat auto-rename`). The project is renamed with **`/project rename <name>`**.
+- **`/model [id | default]`** picks the current chat's model among the catalog's, the
+  terminal counterpart of the desktop chat's model selector (`ProjectStore.set_chat_model`);
+  `/set-main-model` still sets the project's default. **`/effort`** with no argument opens
+  the same kind of menu.
+
+Menus are `terminal.achoose(title, options, current)`: the interactive REPL installs
+`cli_input.choose` (↑/↓, Enter, digits, Esc; it borrows the keyboard through
+`TerminalPrompt.exclusive` like the agent's questions), and without it the options are
+numbered and a number is read.
+
+**Aliases.** The registry also holds aliases: a name standing for a command line, with
+arguments appended or put where `{args}` is. They are looked up after the commands and
+the project's skills, so an alias can never change what a command does, and
+`define_alias` refuses a name a command or another alias holds; a chain that loops is
+refused when expanded. OpalaTex ships Claude Code's names where the name was free
+(`CLAUDE_CODE_ALIASES`: `/new` and `/reset` → `/clear`, `/plan` → `/mode plan`,
+`/status` → `/project`, `/mcp` → `/connectors`, `/login` → `/providers login`, `/rewind`
+→ `/undo`). The user adds their own with `/alias <name> <command line>`; they are kept in
+`command_aliases.json` in the OpalaTex home, shared by the terminal and the desktop
+(re-read when the file changes), and must stand for a command, not a message. An alias
+that became unusable (a newer OpalaTex took its name) is reported, not dropped in
+silence. Both front-ends expand through `cli_commands.expand_command_line`; `/help` lists
+the aliases in a section of their own, `/help <alias>` shows what it runs, and the
+completion menus of both offer them (`kind: "alias"` in `list_slash_commands`).
+
+#### 2.20.6 Tokens Spent per Chat (`/usage`, the status line)
+
+`ProjectStore.add_chat_token_spend` sums, in `project_chats.token_spend`, every
+request the provider answered for a chat's turns -- input, output, total and the
+number of requests, also per agent. It is fed by the turn's usage listener
+(`handle_run: _report_token_usage`), which sees every agent that
+`attach_usage_tracking` subscribed (orchestrator, workers, subagents, team
+members), not only the context agents the window indicator is about. Unlike
+`context_usage` (what the window holds now) the spend only grows: clearing or
+editing the conversation does not give back what was spent; a new chat starts
+from zero. `/usage` prints it; the terminal's status line shows the chat's total.
 
 #### 2.20.1 Distribution
 

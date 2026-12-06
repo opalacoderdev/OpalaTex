@@ -342,11 +342,11 @@ echo "summarise the changes" | opalatex -p -            # prompt from standard i
 |---|---|
 | Streaming | The answer streams as the model writes it. Tool calls appear as `⏺ tool_name(...)` with their results, and reasoning is dimmed. |
 | Quieter output | `/thoughts off` and `/tools off` |
-| Interrupting | `Ctrl+C` interrupts the running turn without ending the session. What the agent had already written is kept, and `/resume` continues from there. |
+| Interrupting | `Ctrl+C` interrupts the running turn without ending the session. What the agent had already written is kept, and `/continue` continues from there. |
 | Permissions | In `edit` mode the agent asks for permission in the terminal before each change. In `plan` mode it presents the plan for approval. |
 | Help | `/help` lists the commands by section with their arguments. `/help <command>` shows worked examples, such as `/help /models`, `/help /providers` or `/help /chat`. |
 
-Beyond the commands shared with the desktop chat, the terminal adds `/chat` (list, create and switch conversations), `/effort` (this chat's reasoning effort), `/compile`, `/cost` and `/resume`.
+Beyond the commands shared with the desktop chat, the terminal adds `/resume` (reopen an earlier chat from a list), `/chat` (list, create and switch conversations), `/model` and `/effort` (this chat's model and reasoning effort, from a menu), `/continue` (the interrupted turn), `/compile` and `/cost`. The names a Claude Code user types by habit work too: `/clear` (also `/new`, `/reset`) starts a new conversation and keeps the old ones, `/rename` names the current chat, and `/plan`, `/status`, `/mcp`, `/login` and `/rewind` are aliases of the OpalaTex commands that do the same job. `/alias` lists them and adds your own. `/clear_project_data` erases the project's memory and every chat.
 
 ### Registering a model
 

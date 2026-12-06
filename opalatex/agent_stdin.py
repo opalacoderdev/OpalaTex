@@ -2192,7 +2192,18 @@ async def handle_slash_command(data: dict) -> dict:
             return {"status": "error", "messages": [f"🔴 {exc}"]}
         if invocation is not None:
             return {"status": "skill", "name": invocation.name}
-        return {"status": "error", "messages": [f"🔴 {_translate('unknown_command', cmd=cmd)}"]}
+        # Not a command or a skill: an alias, or nothing (PROJECT_DESIGN 2.20.5).
+        from opalatex.cli_commands import expand_command_line
+        try:
+            expanded = expand_command_line(prompt)
+        except ValueError as exc:
+            return {"status": "error", "messages": [f"🔴 {exc}"]}
+        if expanded == prompt.strip():
+            return {"status": "error", "messages": [f"🔴 {_translate('unknown_command', cmd=cmd)}"]}
+        prompt = expanded
+        cmd, *args = prompt.split(maxsplit=1)
+        if cmd not in _registry:
+            return {"status": "error", "messages": [f"🔴 {_translate('unknown_command', cmd=cmd)}"]}
 
     # A terminal-only command reaching the GUI would run against a REPLState with
     # no renderer and report success for something that did not happen.
@@ -2350,7 +2361,7 @@ async def handle_slash_command(data: dict) -> dict:
         # the user's language instead of this module inventing a message.
         response_text = "\n".join(m for m in messages if m is not None)
         # A command may have erased the context the panel indicator was
-        # describing (/clear, /clear_chat). Return the occupancy that is true
+        # describing (/clear_project_data, /clear_chat). Return the occupancy that is true
         # now — null once it was reset — so the indicator does not keep
         # reporting a deleted conversation.
         result = {
@@ -2362,6 +2373,9 @@ async def handle_slash_command(data: dict) -> dict:
             result["error"] = failure["error"]
         if state.last_compaction:
             result["compaction"] = state.last_compaction
+        if state.switched_chat_id:
+            # /clear and /resume moved to another chat: the front-end follows.
+            result["switch_chat"] = state.switched_chat_id
         return result
 
     if signal.get("needs_confirm"):
@@ -2436,7 +2450,7 @@ async def handle_slash_command_continue(data: dict) -> dict:
         # The task reports its own failure through `finish`; it never raises.
         await cmd_task
         # The same result shape as a command that needed no confirmation, so
-        # /clear's answer also carries the context occupancy it reset.
+        # /clear_project_data's answer also carries the context occupancy it reset.
         return finish()
 
     return {"status": "done", "messages": []}
@@ -2467,6 +2481,21 @@ def list_slash_commands(project_path: str = "") -> list[dict]:
                 "group": group_key,
                 "kind": "command",
             })
+    from opalatex.cli_commands import _alias_available, load_user_aliases, _registry
+
+    load_user_aliases()
+    for alias in _registry.list_aliases():
+        if not _alias_available(alias, include_cli_only=False):
+            continue
+        commands.append({
+            "name": alias.name,
+            "aliases": [],
+            "usage": "",
+            "description": alias.description or f"→ {alias.target}",
+            "details": f"{alias.name} → {alias.target}",
+            "group": "help_group_aliases",
+            "kind": "alias",
+        })
     if project_path:
         from opalatex.skill_invocation import invocable_skills
 
@@ -3259,7 +3288,18 @@ async def _handle_run(data: dict):
     if agent_type in TOKEN_CONTEXT_AGENTS:
         set_context_window(_context_window)
 
+    # Every request of the turn -- the orchestrator's and its helpers' -- is
+    # added to the chat's spend (`/usage`, the terminal's status line).
+    _spend_store = current_store
+    _spend_project = getattr(current_project, "name", "") or ""
+    _spend_chat = str(data.get("chat_id") or getattr(current_project, "current_chat_id", "") or "")
+
     def _report_token_usage(usage_agent: str, record: dict) -> None:
+        if _spend_store is not None and _spend_project and _spend_chat:
+            try:
+                _spend_store.add_chat_token_spend(_spend_project, _spend_chat, usage_agent, record)
+            except Exception as exc:
+                _logging.getLogger(__name__).warning("Could not record the chat's token spend: %s", exc)
         if usage_agent not in TOKEN_CONTEXT_AGENTS:
             return
         print_event("token_usage", {

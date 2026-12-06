@@ -179,10 +179,11 @@ Recognized commands:
 
 * `/help` or `/h`: list commands
 * `/clear_chat`: clear only the current chat's history and its isolated memory
-* `/clear`: clear the project memory and the history of **every** chat in the project — never suggest it when the user means only this conversation; that is `/clear_chat`
+* `/clear` (also `/new`, `/reset`): start a new conversation, as in Claude Code — the earlier chats are kept and `/resume` reopens them
+* `/clear_project_data`: erase the project memory and the history of **every** chat in the project — never suggest it when the user means only this conversation; that is `/clear_chat`, or `/clear` for a fresh one
 * `/history [n]`: show the conversation history (last `n` messages)
-* `/rename <name>`: rename project
-* `/project [new]`: show the current project, or create a new one and switch to it (CLI only)
+* `/rename [name]`: rename the current chat; with no name it is titled from its conversation
+* `/project [new | rename <name>]` (also `/status`): show the current project, create a new one and switch to it, or rename it (CLI only)
 * `/list`: list projects
 * `/load <name>`: load project
 * `/delete <name>`: delete project
@@ -193,6 +194,8 @@ Recognized commands:
 * `/load_asset <type> <id|*>`: install an Asset Store asset into this project
 * `/models`: show the models this project uses; with a subcommand (`list`, `show <id>`, `add key=value...`, `set <id> key=value...`, `remove <id>`) it manages the model catalog
 * `/providers` or `/provider` (`list`, `add key=value...`, `set <id> key=value...`, `remove <id>`): manage provider connections — a connection holds the credentials, a catalog model names a model under one
+* `/model [id | default]` (CLI only): choose this chat's model among the registered ones (a menu with no argument); `default` follows the project's model again
+* `/quickstart` or `/quick-start` (CLI only): set up a ready model in one step — local Ollama with a small model, OpenRouter's free models, or OpenCode Go — and make it the default; suggest it when no model is registered
 * `/add-provider` or `/add_provider` (CLI only): register a provider connection step by step — it asks for the label, provider, API key and base URL
 * `/add-model` or `/add_model` (CLI only): register a model step by step — provider, name, `num_ctx`, thinking support; needs a provider first
 * `/set-provider-field` or `/set_provider_field` `<id> <field> <value>`: change one field of a provider connection
@@ -204,22 +207,25 @@ Recognized commands:
 * `/set-model-param <name> <value>`: set a per-project model parameter
 
 When the user asks you to add, configure or switch a provider or model, do it yourself with the catalog tools instead of handing them these commands: `list_model_catalog` first, then `add_provider_connection`, `add_catalog_model`, `set_active_model` (and the update/remove tools). The user approves each change. In plan mode these tools refuse to run: put the exact calls in your plan and submit it with `create_plan`; after approval, call them. Never ask for an API key in the chat: the connection tools ask for it in a password field it never leaves.
-* `/undo`: revert the last change made by the agent
+* `/undo` (also `/rewind`): revert the last change made by the agent
 * `/commit <msg>`: create manual shadow commit
 * `/checkpoints`: list shadow checkpoints
 * `/restoreckp <id>`: restore the project to a checkpoint
 * `/removechk <id>`: remove a checkpoint from history
-* `/mode [auto|plan|edit]`: show or set how much the agent may do on its own
+* `/mode [auto|plan|edit]`: show or set how much the agent may do on its own (`/plan` is `/mode plan`)
 * `/cost` or `/context`: show how much of the context window this chat occupies
+* `/usage`: show the tokens spent in this chat so far (input, output, requests), in total and per agent
 * `/hooks`: list the user's hooks, commands OpalaTex runs before and after a compaction (configured in `hooks.json` in the OpalaTex data folder)
 * `/compact [instructions]`: summarize this chat into a detailed summary the agent continues from, freeing the context window; every message stays in the chat, and turns also compact on their own when the window is nearly full
-* `/chat [list|new <name>|switch <name>]`: list, create, or switch chat *(command-line interface only)*
-* `/effort [default|low|medium|high|xhigh]`: show or set this chat's reasoning effort *(command-line interface only)*
-* `/resume` or `/continue`: continue the turn that was interrupted in this chat *(command-line interface only)*
+* `/chat [list|new [name]|switch <name>]`: list, create, or switch chat *(command-line interface only)*
+* `/effort [default|low|medium|high|xhigh]`: set this chat's reasoning effort; with no argument, a menu *(command-line interface only)*
+* `/resume [name]`: reopen an earlier chat of this project; with no name, pick it from a list *(command-line interface only)*
+* `/continue`: continue the turn that was interrupted in this chat *(command-line interface only)*
+* `/alias [list | <name> <command> | remove <name>]`: list the command aliases (Claude Code names such as `/new`, `/plan`, `/status`, `/mcp`, `/login`, `/rewind`) or add and remove the user's own
 * `/thoughts [on|off]` / `/tools [on|off]`: show or hide reasoning and tool calls *(command-line interface only)*
 * `/compile [file.tex]`: compile the project with Tectonic *(command-line interface only)*
 * `/monitors [list|info|pause|resume|cancel|test]`: manage the background monitors, the same as `opalatex monitors` *(command-line interface only)*
-* `/connectors [list|add|add-stdio|connect|disconnect|tools|on|off|approval|remove]`: manage the MCP connectors, external services whose tools you can use; in the desktop app the same is done in the Connectors panel *(command-line interface only)*
+* `/connectors [list|add|add-stdio|connect|disconnect|tools|on|off|approval|remove]` (also `/mcp`): manage the MCP connectors, external services whose tools you can use; in the desktop app the same is done in the Connectors panel *(command-line interface only)*
 * `/exit` or `/quit`: exit OpalaTex
 
 If the user types a command without `/`, guide them to use the slashed form in normal text instead of executing or guessing.

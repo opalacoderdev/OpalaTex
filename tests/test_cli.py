@@ -836,17 +836,17 @@ def test_chat_switching_reloads_the_project_on_that_chat(tmp_path):
     assert state.project.current_chat_id == new_chat
 
 
-def test_resume_only_offers_itself_when_there_is_something_to_continue(tmp_path):
+def test_continue_only_offers_itself_when_there_is_something_to_continue(tmp_path):
     store, project = _project(tmp_path)
     state = REPLState(project, store, renderer=object())
-    assert asyncio.run(_registry.dispatch(state, "/resume", [])) == "continue"
+    assert asyncio.run(_registry.dispatch(state, "/continue", [])) == "continue"
 
     store.append_message(project, "user", "go")
     store.append_message(
         project, "assistant", "part\n\n" + agent_stdin.INTERRUPTED_AGENT_HISTORY_MARKER
     )
     state.project = store.load("p")
-    assert asyncio.run(_registry.dispatch(state, "/resume", [])) == "resume"
+    assert asyncio.run(_registry.dispatch(state, "/continue", [])) == "resume"
 
 
 def test_cost_reports_the_measurement_that_was_persisted(tmp_path):

@@ -10,6 +10,7 @@ reaches the provider by the same path as the catalog value -- as `think` on
 Ollama, as `reasoning_effort` elsewhere.
 """
 
+import opalatex.terminal as T
 import os
 import asyncio
 import json
@@ -390,13 +391,32 @@ def test_the_cli_sets_and_clears_the_effort_of_the_current_chat(store, tmp_path,
     assert state.project.chat_reasoning_effort == ""
 
 
-def test_the_cli_reports_the_current_effort(store, cli):
+def test_the_cli_offers_a_menu_and_reports_the_effort_when_it_is_closed(store, cli, monkeypatch):
     state, said = cli
     store.set_chat_reasoning_effort("myproj", "second", "medium")
+    offered = []
 
+    async def closed(title, options, current):
+        offered.append(current)
+        return None
+
+    monkeypatch.setattr(T, "_async_choose_hook", closed)
     _dispatch(state)
 
+    assert offered == ["medium"]
     assert said and said[-1][0] == "info" and "medium" in said[-1][1]
+
+
+def test_the_cli_sets_the_effort_picked_in_the_menu(store, cli, monkeypatch):
+    state, _said = cli
+
+    async def pick_high(title, options, current):
+        return "high"
+
+    monkeypatch.setattr(T, "_async_choose_hook", pick_high)
+    _dispatch(state)
+
+    assert store.get_chat_reasoning_effort("myproj", "second") == "high"
 
 
 def test_the_cli_refuses_an_unknown_level(store, cli):

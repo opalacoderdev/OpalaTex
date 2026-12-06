@@ -4467,7 +4467,7 @@ export default function App() {
   };
 
   // After a slash command, show what it left in the store: /clear_chat empties
-  // this chat, /clear deletes every chat, /compact records a divider. The
+  // this chat, /clear_project_data deletes every chat, /compact records a divider. The
   // conversation on screen is reloaded rather than patched, so it shows exactly
   // what the agent will read next — no command output is ever added to it.
   const syncChatAfterCommand = async (chatId) => {
@@ -4506,7 +4506,7 @@ export default function App() {
       text: text || (failed && result?.error ? `🔴 ${result.error}` : ''),
     });
     if (failed) return;
-    // /clear and /clear_chat erase the context the indicator described;
+    // /clear_project_data and /clear_chat erase the context the indicator described;
     // /compact shrinks it.
     if (result && 'context_usage' in result) {
       setChatContextUsage(contextUsageFromPayload(result.context_usage));
@@ -4514,6 +4514,11 @@ export default function App() {
     fetchFiles();
     fetchGitStatus();
     await syncChatAfterCommand(chatId);
+    // /clear opens a new chat and /resume another one: follow it, as the
+    // terminal does.
+    if (result?.switch_chat && activeChatIdRef.current === chatId) {
+      await handleSwitchChat(result.switch_chat);
+    }
   };
 
   // The built-in commands, as `/api/opalatex/slash-commands` lists them
@@ -4640,7 +4645,7 @@ export default function App() {
       // stay where they are for the next message.
       if (isSlashCommandText(chatInput)) {
         const commandText = chatInput.trim();
-        // Refused while a turn runs (/clear erases the history the agent is
+        // Refused while a turn runs (/clear_chat erases the history the agent is
         // answering from) rather than handed to the model as text; the input
         // is kept so nothing the user typed is lost.
         if (isTurnBusy()) {

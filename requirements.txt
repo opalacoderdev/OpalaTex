@@ -8,6 +8,7 @@ tenacity>=8.0
 mcp>=2.3.0
 python-dotenv>=1.0.0
 rich>=13.0.0
+prompt_toolkit>=3.0.43
 numpy>=1.21.0
 instructor>=1.15.1
 # 1.109.0: first release whose ollama_chat/ transform keeps assistant tool-call ids.

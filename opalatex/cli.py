@@ -466,11 +466,14 @@ async def run_turn(
         task.cancel()
 
     restore_sigint = _install_sigint(_cancel)
+    # The interactive prompt's Esc and Ctrl+C reach the turn through this.
+    state.cancel_turn = _cancel
     try:
         # Waiting on the task rather than awaiting it keeps a cancellation from
         # propagating into this coroutine, which was never cancelled itself.
         await asyncio.wait({task})
     finally:
+        state.cancel_turn = None
         restore_sigint()
         _adopt_turn_state(state)
 
@@ -540,7 +543,11 @@ def _setup_readline(extra_names: list[str] | None = None) -> None:
     except OSError:
         pass
 
-    names = sorted(set(_registry.names()) | set(extra_names or []))
+    from .cli_commands import load_user_aliases
+
+    load_user_aliases()
+    aliases = [alias.name for alias in _registry.list_aliases()]
+    names = sorted(set(_registry.names()) | set(extra_names or []) | set(aliases))
 
     def complete(text: str, index: int):
         if not text.startswith("/"):
@@ -576,6 +583,50 @@ def _read_prompt(state: REPLState) -> str:
     return raw
 
 
+async def _dispatch_line(state: REPLState, line: str, args, start_turn) -> str | None:
+    """Run one line the user sent: a command, a skill, or a message for the agent.
+
+    ``start_turn(prompt, resume=False)`` is awaited to begin a turn: the plain
+    loop runs the turn to its end there, the interactive one starts it in the
+    background and returns at once. Returns "break" when the REPL should end.
+    """
+    if line.startswith("/"):
+        cmd = line.split(maxsplit=1)[0]
+        if cmd not in _registry and _classify_skill_line(state.project, line) == "unknown":
+            # Commands first, then the project's skills, then aliases (2.20.5).
+            from .cli_commands import expand_command_line
+
+            try:
+                line = expand_command_line(line)
+            except ValueError as exc:
+                T.error(str(exc))
+                return None
+        cmd, *rest = line.split(maxsplit=1)
+        if cmd not in _registry:
+            kind = _classify_skill_line(state.project, line)
+            if kind == "unknown":
+                T.error(_("unknown_command", cmd=cmd))
+            elif kind == "skill":
+                if not _has_model(state.project):
+                    T.error(_("cli_no_model_configured"))
+                else:
+                    await start_turn(line)
+            return None
+        result = await _registry.dispatch(state, cmd, rest)
+        if result == "break":
+            return "break"
+        if result == "resume":
+            T.info(_("cli_resume_starting"))
+            await start_turn("", resume=True)
+        return None
+
+    if not _has_model(state.project):
+        T.error(_("cli_no_model_configured"))
+        return None
+    await start_turn(line)
+    return None
+
+
 async def repl_loop(project: ProjectData, store: ProjectStore, args) -> None:
     from .tools import set_project_context
     from .skills import active_skills
@@ -583,8 +634,12 @@ async def repl_loop(project: ProjectData, store: ProjectStore, args) -> None:
 
     set_project_context(project, store)
     renderer = cli_render.install()
-    from .skill_invocation import invocable_skills
-    _setup_readline([f"/{skill['name']}" for skill in invocable_skills(project.project_path)])
+    # The interactive prompt needs a terminal on both ends; piped input keeps
+    # the plain line reader, which is also what a script driving --cli expects.
+    interactive = sys.stdin.isatty() and sys.stdout.isatty()
+    if not interactive:
+        from .skill_invocation import invocable_skills
+        _setup_readline([f"/{skill['name']}" for skill in invocable_skills(project.project_path)])
 
     state = REPLState(project, store, renderer=renderer)
 
@@ -592,7 +647,8 @@ async def repl_loop(project: ProjectData, store: ProjectStore, args) -> None:
     T.console.print(f"  [dim]Path:   {_escape(project.project_path)}[/dim]")
     _active = ", ".join(s["name"] for s in active_skills(project.project_path))
     T.console.print(f"  [dim]Skills: {_active}[/dim]")
-    T.console.print(f"  [dim]{_('type_help')} {_('cli_interrupt_hint')}[/dim]")
+    hint = _("cli_interactive_hint") if interactive else _("cli_interrupt_hint")
+    T.console.print(f"  [dim]{_('type_help')} {_escape(hint)}[/dim]")
 
     from .cli_commands import warn_if_project_dir_unusable
     warn_if_project_dir_unusable(state.project)
@@ -602,38 +658,30 @@ async def repl_loop(project: ProjectData, store: ProjectStore, args) -> None:
 
     await _offer_resume_at_startup(state, args)
 
+    try:
+        if interactive:
+            await InteractiveRepl(state, args).run()
+        else:
+            await _plain_loop(state, args)
+    finally:
+        if not interactive:
+            _save_readline_history()
+        cli_render.uninstall()
+
+
+async def _plain_loop(state: REPLState, args) -> None:
+    """The line-at-a-time REPL, for a stdin that is not a terminal."""
+
+    async def start_turn(prompt: str, resume: bool = False) -> None:
+        await run_turn(state, prompt, db_path=args.db, resume_interrupted=resume)
+
     while True:
         try:
             user_input = _read_prompt(state)
             if not user_input:
                 continue
-
-            if user_input.startswith("/"):
-                cmd, *rest = user_input.split(maxsplit=1)
-                if cmd not in _registry:
-                    kind = _classify_skill_line(state.project, user_input)
-                    if kind == "unknown":
-                        T.error(_("unknown_command", cmd=cmd))
-                    elif kind == "skill":
-                        if not _has_model(state.project):
-                            T.error(_("cli_no_model_configured"))
-                        else:
-                            await run_turn(state, user_input, db_path=args.db)
-                    continue
-                result = await _registry.dispatch(state, cmd, rest)
-                if result == "break":
-                    break
-                if result == "resume":
-                    T.info(_("cli_resume_starting"))
-                    await run_turn(state, "", db_path=args.db, resume_interrupted=True)
-                continue
-
-            if not _has_model(state.project):
-                T.error(_("cli_no_model_configured"))
-                continue
-
-            await run_turn(state, user_input, db_path=args.db)
-
+            if await _dispatch_line(state, user_input, args, start_turn) == "break":
+                break
         except KeyboardInterrupt:
             # At the prompt, not during a turn: nothing is running to interrupt.
             T.console.print()
@@ -652,8 +700,340 @@ async def repl_loop(project: ProjectData, store: ProjectStore, args) -> None:
             traceback.print_exc()
             T.error(_("unexpected_error", err=e))
 
-    _save_readline_history()
-    cli_render.uninstall()
+
+#: The interactive prompt's history file. Not the `readline` one: the formats
+#: differ, and that file is imported into this one the first time.
+PROMPT_HISTORY_FILENAME = "cli_prompt_history"
+
+
+class InteractiveRepl:
+    """The REPL on a prompt_toolkit input line (PROJECT_DESIGN 2.20.4).
+
+    A turn runs in the background while the prompt stays open. A line sent
+    meanwhile goes to the running turn's inbox (`agent_stdin.submit_chat_message`),
+    the channel the desktop window uses, and the agent reads it at its next step;
+    when the turn is already closing it waits here and opens the next turn.
+    Commands wait for the turn to end: most of them change what the turn is
+    working with.
+    """
+
+    def __init__(self, state: REPLState, args):
+        from . import cli_input
+        from .config import get_opalatex_home
+
+        self.state = state
+        self.args = args
+        self.turn: asyncio.Task | None = None
+        self.queued: list[str] = []
+        # Messages in the running turn's inbox, by item id, until it reads them.
+        self._in_inbox: dict[str, str] = {}
+        self._turn_started = 0.0
+        self._flash = ("", 0.0)
+        self._last_ctrl_c = 0.0
+        self._skills_cache: tuple[float, str, list] = (0.0, "", [])
+        self._model_cache: tuple[float, str] = (0.0, "")
+        self._spend_cache: tuple[float, str, str] = (0.0, "", "")
+
+        history_path = os.path.join(get_opalatex_home(), PROMPT_HISTORY_FILENAME)
+        cli_input.import_readline_history(_history_path(), history_path)
+        session = cli_input.build_session(
+            self,
+            history_path=history_path,
+            commands=self._commands,
+            project_root=lambda: self.state.project.project_path,
+        )
+        self.prompt = cli_input.TerminalPrompt(session, message=[("class:prompt-mark", "› ")])
+
+    # ── what the key bindings and the toolbar ask ───────────────────────────
+
+    def busy(self) -> bool:
+        return self.turn is not None and not self.turn.done()
+
+    def interrupt(self) -> None:
+        cancel = getattr(self.state, "cancel_turn", None)
+        if cancel is not None:
+            cancel()
+
+    def cycle_mode(self) -> None:
+        from .cli_commands import set_project_mode
+        from .cli_input import next_mode
+
+        if self.busy():
+            self._flash_message(_("cli_mode_after_turn"))
+            return
+        mode = next_mode(self.state.project.mode)
+        set_project_mode(self.state, mode, "the CLI's Shift+Tab")
+        self.state.invalidate_memgpt()
+
+    def _flash_message(self, text: str) -> None:
+        from .cli_input import monotonic
+
+        self._flash = (text, monotonic())
+
+    def _active_model(self) -> str:
+        from .cli_input import monotonic
+        from .project import resolve_chat_models
+
+        stamp, model = self._model_cache
+        if monotonic() - stamp > 2.0:
+            try:
+                model = resolve_chat_models(self.state.project).model or ""
+            except Exception:
+                model = ""
+            self._model_cache = (monotonic(), model)
+        return model
+
+    def _context_label(self) -> str:
+        from .token_usage import get_context_usage
+
+        try:
+            usage = get_context_usage() or {}
+        except Exception:
+            return ""
+        used = int(usage.get("prompt_tokens") or 0)
+        window = int(usage.get("context_window") or 0)
+        if used and window:
+            return " · " + _("cli_toolbar_context", percent=min(100, round(100 * used / window)))
+        if used:
+            return " · " + _("cli_toolbar_context_tokens", tokens=used)
+        return ""
+
+    def toolbar(self):
+        from .cli_input import format_elapsed, monotonic
+
+        project = self.state.project
+        parts: list[tuple[str, str]] = []
+        if self.busy():
+            parts.append(("class:toolbar.busy", " ● " + _("cli_toolbar_working", elapsed=format_elapsed(monotonic() - self._turn_started))))
+            parts.append(("class:toolbar.dim", "  " + _("cli_toolbar_busy_hint")))
+            if self.queued:
+                parts.append(("class:toolbar.warn", "  " + _("cli_toolbar_queued", count=len(self.queued))))
+            spent = self._spend_label()
+            if spent:
+                parts.append(("class:toolbar.dim", f"  · {spent}"))
+        else:
+            name = project.project_name or project.name
+            parts.append(("class:toolbar.dim", f" {name} · "))
+            parts.append(("class:toolbar.mode", str(project.mode)))
+            parts.append(("class:toolbar.dim", f" ({_('cli_toolbar_mode_hint')})"))
+            model = self._active_model()
+            parts.append(("class:toolbar.dim", f" · {model or _('cli_model_not_set')}{self._context_label()}"))
+            spent = self._spend_label()
+            if spent:
+                parts.append(("class:toolbar.dim", f" · {spent}"))
+        text, stamp = self._flash
+        if text and monotonic() - stamp < 4.0:
+            parts.append(("class:toolbar.warn", "  " + text))
+        return parts
+
+    def _spend_label(self) -> str:
+        """The tokens spent in the current chat (`/usage`), re-read every 2 s."""
+        from .cli_commands import format_tokens
+        from .cli_input import monotonic
+
+        chat_id = getattr(self.state.project, "current_chat_id", "") or ""
+        stamp, cached_chat, label = self._spend_cache
+        if monotonic() - stamp > 2.0 or cached_chat != chat_id:
+            label = ""
+            if chat_id:
+                try:
+                    spend = self.state.store.get_chat_token_spend(self.state.project.name, chat_id)
+                    total = int(spend.get("total_tokens") or 0)
+                    label = _("cli_toolbar_spent", tokens=format_tokens(total)) if total else ""
+                except Exception:
+                    label = ""
+            self._spend_cache = (monotonic(), chat_id, label)
+        return label
+
+    def _commands(self) -> list[tuple[str, str]]:
+        from .cli_input import monotonic
+        from .skill_invocation import invocable_skills
+
+        from .cli_commands import load_user_aliases
+
+        pairs = [(entry["name"], entry["description"]) for entry in _registry.entries(include_cli_only=True)]
+        load_user_aliases()
+        pairs += [(alias.name, alias.description or f"→ {alias.target}") for alias in _registry.list_aliases()]
+        stamp, path, skills = self._skills_cache
+        project_path = self.state.project.project_path
+        if monotonic() - stamp > 5.0 or path != project_path:
+            try:
+                skills = [(f"/{s['name']}", str(s.get("description") or "")) for s in invocable_skills(project_path)]
+            except Exception:
+                skills = []
+            self._skills_cache = (monotonic(), project_path, skills)
+        return sorted(pairs + skills)
+
+    # ── the loop ────────────────────────────────────────────────────────────
+
+    async def run(self) -> None:
+        from . import agent_stdin, cli_render
+
+        agent_stdin.set_input_transport(self._input_transport)
+        if self.state.renderer is not None:
+            self.state.renderer.on_inbox_event = self._on_inbox_event
+        cli_render.set_answer_readers(
+            lambda message: self.prompt.ask_from_thread(message),
+            lambda message: self.prompt.ask_from_thread(message, password=True),
+        )
+        previous_choose_hook = T._async_choose_hook
+        T._async_choose_hook = self._choose
+        try:
+            while True:
+                try:
+                    line = await self.prompt.read_line()
+                except KeyboardInterrupt:
+                    from .cli_input import monotonic
+
+                    if monotonic() - self._last_ctrl_c < 2.0:
+                        break
+                    self._last_ctrl_c = monotonic()
+                    T.info(_("cli_exit_hint"))
+                    continue
+                except EOFError:
+                    break
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    if await self.handle_line(line) == "break":
+                        return
+                except T.UserCancelled:
+                    T.info(_("repl_cancelled"))
+                except T.AppExit:
+                    break
+                except Exception as exc:
+                    import traceback
+
+                    traceback.print_exc()
+                    T.error(_("unexpected_error", err=exc))
+            T.info(_("exiting"))
+        finally:
+            await self._stop_turn()
+            T._async_choose_hook = previous_choose_hook
+            cli_render.set_answer_readers(None, None)
+            agent_stdin.set_input_transport(cli_render.terminal_input_transport)
+            if self.state.renderer is not None:
+                self.state.renderer.on_inbox_event = None
+
+    async def _choose(self, title: str, options: list, current: str | None) -> str | None:
+        """Menus borrow the keyboard the way the agent's questions do."""
+        from .cli_input import choose
+
+        async with self.prompt.exclusive():
+            return await choose(title, options, current)
+
+    async def handle_line(self, line: str) -> str | None:
+        if self.busy():
+            if line.startswith("/"):
+                T.warning(_("cli_busy_command"))
+                return None
+            self._send_to_turn(line)
+            return None
+        T._check_cancel(line)
+        return await _dispatch_line(self.state, line, self.args, self.start_turn)
+
+    async def start_turn(self, prompt: str, resume: bool = False) -> None:
+        """Begin a turn in the background; the prompt stays open meanwhile."""
+        from .cli_input import monotonic
+
+        self._turn_started = monotonic()
+        self.turn = asyncio.ensure_future(self._turn_body(prompt, resume))
+
+    async def _turn_body(self, prompt: str, resume: bool) -> None:
+        from prompt_toolkit.patch_stdout import patch_stdout
+
+        from .cli_input import LineBufferedWriter
+
+        # The line being streamed is drawn live above the input line; whole
+        # lines (and full rows) go to the terminal's scrollback as they complete.
+        writer = LineBufferedWriter(lambda: sys.stdout, width=self._columns, on_change=self.prompt.refresh)
+        previous_file = getattr(T.console, "_file", None)
+        with patch_stdout(raw=True):
+            T.console.file = writer
+            self.prompt.live = writer.pending
+            try:
+                await run_turn(self.state, prompt, db_path=self.args.db, resume_interrupted=resume)
+            except Exception as exc:
+                T.error(_("unexpected_error", err=exc))
+            finally:
+                self.prompt.live = None
+                writer.flush_partial()
+                T.console.file = previous_file
+                # The engine reports every inbox message as read or handed back;
+                # one that is neither must not vanish without a word.
+                if self._in_inbox:
+                    T.warning(_("cli_message_unaccounted", count=len(self._in_inbox)))
+                    self.queued.extend(self._in_inbox.values())
+                    self._in_inbox.clear()
+        if self.queued:
+            text = "\n\n".join(self.queued)
+            self.queued.clear()
+            T.info(_("cli_queued_sending"))
+            await self.start_turn(text)
+
+    def _columns(self) -> int:
+        try:
+            return self.prompt.session.app.output.get_size().columns
+        except Exception:
+            import shutil
+
+            return shutil.get_terminal_size((80, 24)).columns
+
+    def _send_to_turn(self, line: str) -> None:
+        """Hand a line typed during a turn to the agent at work."""
+        from agenticblocks.blocks.llm.inbox import InboxClosedError, InboxFullError
+
+        from .agent_stdin import InboxScopeError, submit_chat_message
+        from .cli_input import LineBufferedWriter
+
+        console_file = getattr(T.console, "_file", None)
+        if isinstance(console_file, LineBufferedWriter):
+            console_file.flush_partial()
+        try:
+            receipt = submit_chat_message(line)
+        except (InboxClosedError, InboxScopeError):
+            # The turn stopped taking messages (it is closing): the next turn
+            # starts with this one instead of losing it.
+            self.queued.append(line)
+            T.console.print(f"  [dim]↳ {_escape(_('cli_message_queued_next'))}[/dim]")
+            return
+        except InboxFullError as exc:
+            T.error(_("cli_message_inbox_full", err=str(exc)))
+            return
+        item_id = str((receipt or {}).get("item_id") or "")
+        if item_id:
+            self._in_inbox[item_id] = line
+        T.console.print(f"  [dim]↳ {_escape(_('cli_message_sent_to_turn'))}[/dim]")
+
+    def _on_inbox_event(self, kind: str, item_ids: list[str]) -> None:
+        """Track the inbox: a read message is done, a returned one opens the next turn.
+
+        The turn hands back what it ended without reading (`user_message_backlog`,
+        only ids), before it returns; `_turn_body` then sends ``queued``.
+        """
+        for item_id in item_ids:
+            text = self._in_inbox.pop(item_id, None)
+            if kind == "backlog" and text is not None:
+                self.queued.append(text)
+
+    async def _input_transport(self, request: dict) -> str:
+        """The agent's questions take the keyboard from the main prompt while they ask."""
+        from . import cli_render
+        from .cli_input import LineBufferedWriter
+
+        async with self.prompt.exclusive():
+            console_file = getattr(T.console, "_file", None)
+            if isinstance(console_file, LineBufferedWriter):
+                console_file.flush_partial()
+            return await cli_render.terminal_input_transport(request)
+
+    async def _stop_turn(self) -> None:
+        if not self.busy():
+            return
+        self.queued.clear()
+        self.interrupt()
+        await asyncio.wait({self.turn}, timeout=30)
 
 
 async def _offer_resume_at_startup(state: REPLState, args) -> None:
@@ -923,6 +1303,10 @@ def main() -> None:
         sys.exit(0)
 
     try:
+        # A fresh install has no model to run on: offer the quick start before
+        # the project list, so the project created next already has one.
+        from .cli_quickstart import offer_at_startup
+        asyncio.run(offer_at_startup())
         project = asyncio.run(resolve_project(store, args, pick=True))
         # After resolution, so the banner reports the mode this session will
         # actually run in rather than the configured default.

@@ -29,6 +29,10 @@ dependencies = [
     "mcp>=2.3.0",
     "python-dotenv>=1.0.0",
     "rich>=13.0.0",
+    # The REPL's input line (opalatex/cli_input.py): history, completion and a
+    # prompt that stays open while a turn runs, on every platform -- Windows
+    # has no `readline`.
+    "prompt_toolkit>=3.0.43",
     "numpy>=1.21.0",
     "instructor>=1.15.1",
     # 1.109.0 is the first release whose `ollama_chat/` transform keeps the id of

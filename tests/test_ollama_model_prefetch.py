@@ -149,6 +149,8 @@ def fake_pull(monkeypatch):
 
     monkeypatch.setattr(ollama_manager, "subprocess", types.SimpleNamespace(run=fake_run))
     monkeypatch.setattr(ollama_manager, "_report", lambda message: None)
+    # Whatever Ollama this machine has installed must not change the argv.
+    monkeypatch.setattr(ollama_manager, "find_ollama_executable", lambda: None)
     yield types.SimpleNamespace(calls=calls, gate=gate)
 
     gate.set()
@@ -184,6 +186,17 @@ def test_missing_model_is_downloaded(monkeypatch, fake_pull):
 
     assert _wait_until(lambda: fake_pull.calls)
     assert fake_pull.calls == [["ollama", "pull", "qwen3.5:8b"]]
+
+
+def test_the_pull_uses_an_ollama_found_off_path(monkeypatch, fake_pull):
+    # A fresh Windows install is not on the PATH this process inherited.
+    exe = r"C:\Users\u\AppData\Local\Programs\Ollama\ollama.exe"
+    monkeypatch.setattr(ollama_manager, "find_ollama_executable", lambda: exe)
+    monkeypatch.setattr(ollama_manager, "list_local_model_names", lambda: set())
+
+    assert ollama_manager.pull_model_in_background("qwen3.5:8b") is True
+    assert _wait_until(lambda: fake_pull.calls)
+    assert fake_pull.calls == [[exe, "pull", "qwen3.5:8b"]]
 
 
 def test_unreachable_ollama_still_attempts_the_download(monkeypatch, fake_pull):

@@ -647,8 +647,8 @@ arquivos locais em `.scratch/`) e registra isso em `docs/agents/` e no `AGENTS.m
   web) e devolvem um relatório, vários ao mesmo tempo. Eles nunca alteram seus arquivos;
   o log de atividade os mostra como `subagent:…`.
 - Quando um fluxo diz para começar do zero, abra um **novo chat** (Novo Chat no painel
-  de chat, ou `/chat new <nome>`). **Não** use `/clear`: no OpalaTex ele apaga todos os
-  chats do projeto.
+  de chat, `/clear` como no Claude Code, ou `/chat new <nome>`); os chats anteriores
+  continuam. **Não** use `/clear_project_data`: ele apaga todos os chats do projeto.
 - Se uma skill responder "installed but not active", ative-a com `/addskill <nome>` ou na
   aba *Ativas no projeto* da Asset Store.
 
@@ -1322,7 +1322,7 @@ abaixo, e o raciocínio é mostrado em tom apagado. `/thoughts off` e `/tools of
 um ou outro.
 
 **Interromper** — `Ctrl+C` para o turno em execução, não a sessão: o que o agente já havia
-escrito é salvo, e `/resume` continua dali. `Ctrl+D` ou `/exit` encerra.
+escrito é salvo, e `/continue` continua dali. `Ctrl+D` ou `/exit` encerra.
 
 **Aprovações** — no modo `edit` o agente pergunta no terminal antes de cada alteração, e no
 modo `plan` ele apresenta o plano para aprovação do mesmo jeito que a janela faz. `/mode`
@@ -1331,10 +1331,20 @@ alterna entre `auto`, `plan` e `edit`.
 **Comandos** — `/help` lista tudo por seção, com os argumentos de cada comando, e
 `/help <comando>` mostra os exemplos daquele comando (`/help /models`,
 `/help /providers`, `/help /chat`). Tudo o que existe no chat da janela funciona aqui,
-mais alguns que só fazem sentido num terminal: `/chat` para listar, criar e trocar de conversa,
-`/effort` para definir o esforço de raciocínio do chat atual, `/compile` para gerar o PDF com
-o Tectonic, `/cost` para ver quanto da janela de contexto está ocupada, `/resume`, e
-`/monitors` para gerenciar os monitores em segundo plano (experimental; também `opalatex monitors`).
+mais alguns que só fazem sentido num terminal: `/resume` para reabrir um chat anterior a
+partir de uma lista, `/chat` para listar, criar e trocar de conversa, `/model` e `/effort`
+para escolher num menu o modelo e o esforço de raciocínio do chat atual, `/continue` para
+continuar um turno interrompido, `/compile` para gerar o PDF com o Tectonic, `/cost` para ver
+quanto da janela de contexto está ocupada, e `/monitors` para gerenciar os monitores em
+segundo plano (experimental; também `opalatex monitors`).
+
+**Nomes do Claude Code** — os comandos que quem usa o Claude Code digita por hábito também
+funcionam aqui: `/clear` (ou `/new`, `/reset`) começa uma conversa nova e mantém as antigas,
+`/rename` dá nome ao chat atual, `/plan` é `/mode plan`, `/status` mostra o projeto, `/mcp`
+abre os conectores, `/login` entra no OpenRouter, `/rewind` desfaz a última alteração do
+agente. `/alias` lista esses nomes e cria os seus (`/alias /s /mode plan`); um alias nunca
+toma o nome de um comando do OpalaTex. Para apagar a memória do projeto e todos os chats, o
+comando é `/clear_project_data`.
 
 **Instalar só isso** — a interface de linha de comando é a instalação base:
 `pip install opalatex` ou `uv tool install opalatex` entrega o agente sem a pilha do

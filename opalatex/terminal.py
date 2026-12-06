@@ -228,6 +228,42 @@ def choose(prompt: str, options: list[str], default: str | None = None) -> str:
         console.print(f"  [red]{_('invalid_option')}[/red]")
 
 
+# Menus. ``options`` are ``(value, label)`` or ``(value, label, hint)`` tuples;
+# the answer is the chosen value, or None when the user backed out. The
+# interactive REPL installs an arrow-key menu here (cli_input.choose); without
+# one the options are numbered and a number is read.
+_async_choose_hook = None  # type: Callable[[str, list, str | None], Coroutine[Any, Any, str | None]] | None
+
+
+async def achoose(title: str, options: list[tuple], current: str | None = None) -> str | None:
+    if not options:
+        return None
+    if _async_choose_hook is not None:
+        return await _async_choose_hook(title, options, current)
+    import asyncio
+    return await asyncio.get_running_loop().run_in_executor(None, _choose_by_number, title, options, current)
+
+
+def _choose_by_number(title: str, options: list[tuple], current: str | None) -> str | None:
+    from rich.markup import escape
+    console.print(f"\n[bold yellow]?[/bold yellow] {escape(title)}")
+    for i, option in enumerate(options, 1):
+        mark = "[green]*[/green]" if option[0] == current else " "
+        hint = f"  [dim]{escape(option[2])}[/dim]" if len(option) > 2 and option[2] else ""
+        console.print(f"  {mark} [cyan]{i}[/cyan]) {escape(option[1])}{hint}")
+    while True:
+        try:
+            raw = input(f"  {_('choose_number_hint')} → ").strip()
+            _check_cancel(raw)
+        except (EOFError, UserCancelled):
+            return None
+        if not raw:
+            return None
+        if raw.isdigit() and 1 <= int(raw) <= len(options):
+            return options[int(raw) - 1][0]
+        console.print(f"  [red]{_('invalid_option')}[/red]")
+
+
 # ─── Subplan progress table ───────────────────────────────────────────────────
 
 # ─── Workflow debug output (enabled via OPALATEX_WORKFLOW_DEBUG=1) ──────────

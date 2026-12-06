@@ -139,8 +139,9 @@ def test_skill_pack_topic_names_every_skill_of_the_pack(lang):
     answer = get_topic("skill-pack", lang)["answer"]
     missing = [name for name in pack if f"`{name}`" not in answer and f"`/{name}" not in answer]
     assert not missing, f"[{lang}] skill-pack topic does not mention {missing}"
-    # OpalaTex' /clear erases every chat: the topic must steer away from it.
-    assert "/clear" in answer and ("/chat new" in answer)
+    # /clear_project_data erases every chat: the topic must steer away from it
+    # and point at the commands that start a fresh chat instead.
+    assert "/clear_project_data" in answer and "/clear`" in answer and "/chat new" in answer
 
 
 @pytest.mark.parametrize("lang", ["en", "pt"])
@@ -401,13 +402,14 @@ def test_pilot_skill_no_longer_advertises_unimplemented_commands():
     not exist. `/grill-me` exists now, as an Asset Store skill the user runs by
     typing its name (PROJECT_DESIGN 2.29); `/goal` still does not. So the rule is
     the general one: every `/name` the guide advertises is a built-in command or
-    a skill the store can install."""
+    a skill the store can install -- or one of the built-in aliases (2.20.5)."""
     import re
 
     from opalatex.assetstore import list_assets
     from opalatex.cli_commands import _registry
 
     known = {name.lstrip("/") for name in _registry.names()}
+    known |= {alias.name.lstrip("/") for alias in _registry.list_aliases() if alias.source == "builtin"}
     known |= {asset["id"] for asset in list_assets("skill")}
     for lang in ("en", "pt"):
         content = pilot_skill_content(lang)

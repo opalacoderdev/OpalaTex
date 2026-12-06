@@ -111,6 +111,9 @@ class TerminalEventRenderer:
         self._pending_reflection = ""
         self._agent_status: dict[str, str] = {}
         self._team_titles: dict[str, str] = {}
+        #: Called with ("delivered" | "backlog", item ids) for messages sent to
+        #: the running turn's inbox; set by the interactive REPL.
+        self.on_inbox_event = None
 
     # ── turn lifecycle ───────────────────────────────────────────────────────
 
@@ -199,7 +202,18 @@ class TerminalEventRenderer:
     def _erase(self, text: str) -> bool:
         """Remove *text* from the terminal, when it is still the visible tail."""
         console_file = getattr(T.console, "file", sys.stdout)
+        # Behind the interactive prompt (`cli_input.LineBufferedWriter`) the line
+        # being written has not reached the terminal yet: take it back there.
+        erase_tail = getattr(console_file, "erase_tail", None)
+        if erase_tail is not None and erase_tail(text):
+            self._at_line_start = not console_file.pending()
+            return True
         if not getattr(console_file, "isatty", lambda: False)():
+            return False
+        # Text already above the input line was written there a line at a
+        # time: the cursor is not after it, so moving it up would erase the
+        # wrong lines.
+        if not getattr(console_file, "can_erase", True):
             return False
         width = _visible_width()
         # Count the screen lines the text occupied. Only the tail matters, so
@@ -491,6 +505,19 @@ class TerminalEventRenderer:
         self._raw(response)
         self._newline()
 
+    def _on_user_message_delivered(self, data: dict) -> None:
+        """A message typed during the turn has just reached the model."""
+        self._close_visible_run()
+        T.console.print(f"  [dim]↳ {_('cli_message_delivered')}[/dim]")
+        if self.on_inbox_event is not None:
+            self.on_inbox_event("delivered", [str(data.get("item_id") or "")])
+
+    def _on_user_message_backlog(self, data: dict) -> None:
+        """Messages the turn ended without reading; the front-end sends them next."""
+        ids = [str(item.get("item_id") or "") for item in (data.get("items") or [])]
+        if self.on_inbox_event is not None:
+            self.on_inbox_event("backlog", ids)
+
     def _on_checkpoint_finalized(self, data: dict) -> None:
         if not data.get("success"):
             return
@@ -502,6 +529,35 @@ class TerminalEventRenderer:
 
 
 # ── Input requests in the terminal ───────────────────────────────────────────
+
+
+#: How the questions below read a line, when the interactive prompt owns the
+#: keyboard (`cli_input.TerminalPrompt`). ``None`` means `input()`/`getpass`.
+#: Each is called from a worker thread with the prompt text and returns the
+#: answer; it raises `T.UserCancelled` when the user pressed Ctrl+C or Ctrl+D.
+_line_reader = None
+_secret_reader = None
+
+
+def set_answer_readers(line_reader=None, secret_reader=None) -> None:
+    global _line_reader, _secret_reader
+    _line_reader = line_reader
+    _secret_reader = secret_reader
+
+
+def _cancelled_answer(request: dict) -> str:
+    """What a question the user abandoned with Ctrl+C answers.
+
+    Never the default: the default of a permission request is usually "yes",
+    and Ctrl+C must not approve anything.
+    """
+    kind = str(request.get("type") or "confirm")
+    if kind == "interactive_terminal":
+        return "cancel"
+    options = [str(o) for o in (request.get("options") or [])]
+    if kind == "confirm" and "no" in options:
+        return "no"
+    return ""
 
 
 async def terminal_input_transport(request: dict) -> str:
@@ -523,10 +579,20 @@ async def terminal_input_transport(request: dict) -> str:
     else:
         ask = _confirm
     loop = asyncio.get_event_loop()
-    return await loop.run_in_executor(None, ask, request)
+
+    def answer() -> str:
+        try:
+            return ask(request)
+        except T.UserCancelled:
+            T.console.print(f"  [dim]{_('cli_action_cancelled')}[/dim]")
+            return _cancelled_answer(request)
+
+    return await loop.run_in_executor(None, answer)
 
 
 def _read_answer() -> str:
+    if _line_reader is not None:
+        return str(_line_reader("  → ") or "").strip()
     return input("  → ").strip()
 
 
@@ -538,6 +604,8 @@ def _ask_secret(request: dict) -> str:
 
     T.console.print()
     T.console.print(f"[bold yellow]?[/bold yellow] {escape(str(request.get('prompt') or '').strip())}")
+    if _secret_reader is not None:
+        return str(_secret_reader("  → ") or "").strip()
     try:
         return getpass.getpass("  → ").strip()
     except EOFError:

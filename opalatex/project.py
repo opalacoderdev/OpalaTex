@@ -526,6 +526,15 @@ def _init_schema(db_path: str) -> None:
         except sqlite3.OperationalError:
             pass
 
+        # Tokens the provider charged for this chat's turns, summed (`/usage`,
+        # the terminal's status line). Unlike `context_usage` -- what the window
+        # holds now -- it only grows: clearing or editing the conversation does
+        # not give back what was spent.
+        try:
+            conn.execute("ALTER TABLE project_chats ADD COLUMN token_spend TEXT NOT NULL DEFAULT '{}'")
+        except sqlite3.OperationalError:
+            pass
+
         # Turns of this chat that arrived from elsewhere (another computer, the
         # mobile app) through the cloud mirror after `agent_state` was saved. The
         # orchestrator restores its context from `agent_state`, not from the
@@ -879,6 +888,9 @@ branch starts empty and the copied history is its only context.
 
 # Backward-compat alias so existing imports of SessionData still work during migration
 SessionData = ProjectData
+
+
+_TOKEN_SPEND_LOCK = threading.Lock()
 
 
 class ProjectStore:
@@ -2087,6 +2099,68 @@ class ProjectStore:
                 "UPDATE project_chats SET context_usage = ? WHERE project = ? AND id = ?",
                 (payload, name, chat_id),
             )
+
+    def get_chat_token_spend(self, name: str, chat_id: str) -> dict:
+        """The tokens spent in a chat so far: ``prompt_tokens``, ``completion_tokens``,
+        ``total_tokens``, ``requests`` and the same per agent under ``by_agent``
+        ({} when nothing was recorded)."""
+        with _conn(self.db_path) as conn:
+            row = conn.execute(
+                "SELECT token_spend FROM project_chats WHERE project = ? AND id = ?",
+                (name, chat_id),
+            ).fetchone()
+        if not row:
+            return {}
+        try:
+            spend = json.loads(row["token_spend"] or "{}")
+        except Exception:
+            return {}
+        return spend if isinstance(spend, dict) else {}
+
+    def add_chat_token_spend(self, name: str, chat_id: str, agent: str, usage: dict) -> dict:
+        """Add one provider-reported request to a chat's spend; returns the new totals.
+
+        Agents report from their own threads (workers, subagents, team members),
+        so the read-and-add is serialized.
+        """
+        def count(key: str) -> int:
+            try:
+                return max(int(usage.get(key) or 0), 0)
+            except (TypeError, ValueError):
+                return 0
+
+        prompt, completion = count("prompt_tokens"), count("completion_tokens")
+        total = count("total_tokens") or prompt + completion
+        if not total:
+            return self.get_chat_token_spend(name, chat_id)
+        with _TOKEN_SPEND_LOCK, _conn(self.db_path) as conn:
+            row = conn.execute(
+                "SELECT token_spend FROM project_chats WHERE project = ? AND id = ?",
+                (name, chat_id),
+            ).fetchone()
+            if not row:
+                return {}
+            try:
+                spend = json.loads(row["token_spend"] or "{}")
+            except Exception:
+                spend = {}
+            if not isinstance(spend, dict):
+                spend = {}
+
+            def add(bucket: dict) -> None:
+                bucket["prompt_tokens"] = int(bucket.get("prompt_tokens") or 0) + prompt
+                bucket["completion_tokens"] = int(bucket.get("completion_tokens") or 0) + completion
+                bucket["total_tokens"] = int(bucket.get("total_tokens") or 0) + total
+                bucket["requests"] = int(bucket.get("requests") or 0) + 1
+
+            add(spend)
+            by_agent = spend.setdefault("by_agent", {})
+            add(by_agent.setdefault(str(agent or "agent"), {}))
+            conn.execute(
+                "UPDATE project_chats SET token_spend = ? WHERE project = ? AND id = ?",
+                (json.dumps(spend, ensure_ascii=False), name, chat_id),
+            )
+        return spend
 
     def list_chat_reasoning_efforts(self, name: str) -> dict:
         """Return ``{chat_id: effort}`` for the chats that override their model's effort."""

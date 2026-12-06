@@ -1,7 +1,10 @@
 """REPL command registry and handlers for OpalaTex CLI."""
 
 import asyncio
+import json
 import os
+import re
+from dataclasses import dataclass
 
 from .project import ProjectStore, ProjectData
 from . import terminal as T
@@ -31,6 +34,10 @@ class REPLState:
         self._memgpt = None
         # The last /compact's result, for the GUI to draw its divider.
         self.last_compaction: dict | None = None
+        # Interrupts the running turn (set by `cli.run_turn` while one runs).
+        self.cancel_turn = None
+        # The chat a command switched to, for the GUI to follow (/clear, /resume).
+        self.switched_chat_id: str | None = None
 
     @property
     def memgpt(self):
@@ -74,6 +81,7 @@ class CommandRegistry:
 
     def __init__(self):
         self._cmds: dict[str, tuple] = {}
+        self._aliases: dict[str, "CommandAlias"] = {}
 
     def register(self, *names: str, usage: str = "", description: str = "",
                  cli_only: bool = False, details: str = ""):
@@ -144,6 +152,77 @@ class CommandRegistry:
         fn = self._cmds[cmd][0]
         return await fn(state, args)
 
+    # ── command aliases (PROJECT_DESIGN 2.20.5) ─────────────────────────────
+
+    def define_alias(self, alias: "CommandAlias") -> None:
+        """Add *alias*, refusing a name a command or another alias already holds.
+
+        An alias only adds a name: it never replaces what an existing name does.
+        """
+        problem = self.alias_name_problem(alias.name)
+        if problem:
+            raise ValueError(problem)
+        self._aliases[alias.name] = alias
+
+    def alias_name_problem(self, name: str) -> str:
+        """Why *name* cannot become an alias, or ""."""
+        if not re.fullmatch(r"/[A-Za-z0-9][A-Za-z0-9_\-]*", name or ""):
+            return f"'{name}' is not a command name: write / followed by letters, digits, - or _."
+        if name in self._cmds:
+            return f"'{name}' is already an OpalaTex command."
+        if name in self._aliases:
+            return f"'{name}' is already an alias of '{self._aliases[name].target}'."
+        return ""
+
+    def remove_alias(self, name: str) -> "CommandAlias | None":
+        return self._aliases.pop(name, None)
+
+    def alias(self, name: str) -> "CommandAlias | None":
+        return self._aliases.get(name)
+
+    def list_aliases(self) -> list["CommandAlias"]:
+        return sorted(self._aliases.values(), key=lambda a: (a.source != "builtin", a.name))
+
+    def expand(self, line: str) -> str:
+        """*line* with a leading alias replaced by its command, or *line* unchanged.
+
+        An alias may name another alias; a chain that comes back to itself is
+        refused instead of followed.
+        """
+        seen: list[str] = []
+        current = line.strip()
+        while current.startswith("/"):
+            name, _sep, rest = current.partition(" ")
+            alias = None if name in self._cmds else self._aliases.get(name)
+            if alias is None:
+                return current
+            if name in seen:
+                raise ValueError("Alias loop: " + " → ".join([*seen, name]))
+            seen.append(name)
+            current = alias.expand(rest.strip())
+        return current
+
+
+@dataclass(frozen=True)
+class CommandAlias:
+    """A name that stands for a command line.
+
+    ``target`` is the line run in its place. Arguments typed after the alias
+    replace ``{args}`` in it, or are appended when it has no ``{args}``.
+    ``source`` is "builtin" for the Claude Code names OpalaTex ships, "user"
+    for the user's own (`/alias`).
+    """
+
+    name: str
+    target: str
+    description: str = ""
+    source: str = "user"
+
+    def expand(self, args: str) -> str:
+        if "{args}" in self.target:
+            return self.target.replace("{args}", args).strip()
+        return f"{self.target} {args}".strip()
+
 
 _registry = CommandRegistry()
 
@@ -156,11 +235,13 @@ _registry = CommandRegistry()
 #: explicit and does not depend on which module imported first. A command
 #: missing from this map is a bug the help would hide, so a test fails on it.
 COMMAND_GROUPS: dict[str, tuple[str, ...]] = {
-    "help_group_session": ("/help", "/mode", "/cost", "/hooks", "/resume", "/thoughts", "/tools", "/exit"),
-    "help_group_projects": ("/project", "/list", "/load", "/rename", "/delete"),
-    "help_group_chats": ("/chat", "/effort", "/history", "/compact", "/clear_chat", "/clear"),
+    "help_group_session": ("/help", "/mode", "/cost", "/usage", "/hooks", "/continue", "/alias",
+                           "/thoughts", "/tools", "/exit"),
+    "help_group_projects": ("/project", "/list", "/load", "/delete"),
+    "help_group_chats": ("/clear", "/resume", "/rename", "/chat", "/effort", "/history",
+                         "/compact", "/clear_chat", "/clear_project_data"),
     "help_group_models": (
-        "/add-provider", "/add-model", "/models", "/providers",
+        "/quickstart", "/model", "/add-provider", "/add-model", "/models", "/providers",
         "/set-provider-field", "/set-model-field", "/remove-provider", "/remove-model",
         "/set-main-model", "/set-worker-model", "/set-team-model", "/set-model-param",
     ),
@@ -221,6 +302,18 @@ async def cmd_help(state: REPLState, args: list[str]) -> str | None:
         name = wanted[0]
         if not name.startswith("/"):
             name = "/" + name
+        load_user_aliases()
+        alias = _registry.alias(name) if name not in _registry else None
+        if alias is not None:
+            T.console.print()
+            T.console.print(f"  {name}  →  {alias.target}", markup=False, highlight=False, style="green")
+            if alias.description:
+                T.console.print(f"      {alias.description}", markup=False, highlight=False, style="dim")
+            try:
+                name = _registry.expand(name).split(maxsplit=1)[0]
+            except ValueError as exc:
+                T.error(str(exc))
+                return "continue"
         entry = _registry.entry(name)
         if entry is None:
             T.error(_("unknown_command", cmd=name))
@@ -249,13 +342,34 @@ async def cmd_help(state: REPLState, args: list[str]) -> str | None:
         T.console.print(f"\n  [bold]{_(group_key)}[/bold]")
         for entry in members:
             _print_command(entry)
+    load_user_aliases()
+    _print_aliases(include_cli_only)
     T.console.print(f"\n  [dim]{_escape(_('help_more'))}[/dim]\n")
     return "continue"
 
 
-@_registry.register("/clear", description="Clear project memory and ALL chats histories")
-async def cmd_clear(state: REPLState, _args: list[str]) -> None:
-    if await T.aconfirm("Are you sure you want to clear this project's global memory and ALL chats?"):
+@_registry.register(
+    "/clear", description="Start a new conversation; earlier chats are kept and /resume reopens them",
+    details="Like Claude Code's /clear: the agent starts from an empty conversation,\n"
+            "and nothing is deleted. The new chat is named from its first question.\n\n"
+            "To empty the current chat instead use /clear_chat; to erase the project's\n"
+            "memory and every chat, /clear_project_data.",
+)
+async def cmd_clear(state: REPLState, args: list[str]) -> str | None:
+    if " ".join(args).strip():
+        T.error(_escape(_("cli_usage_clear")))
+        return "continue"
+    if _start_new_chat(state) is None:
+        T.error(_("cli_chat_not_found", name=""))
+        return "continue"
+    T.success(_("cli_clear_new_chat"))
+    return "continue"
+
+
+@_registry.register("/clear_project_data",
+                    description="Erase the project's memory and ALL of its chats (asks first)")
+async def cmd_clear_project_data(state: REPLState, _args: list[str]) -> None:
+    if await T.aconfirm(_("cli_clear_project_data_confirm")):
         state.project = state.store.overwrite(
             state.project.name, state.project.mode, state.project.model,
             state.project.project_name, state.project.project_path,
@@ -275,7 +389,7 @@ async def cmd_clear(state: REPLState, _args: list[str]) -> None:
         # Every chat is gone, so no stored measurement describes anything.
         from .token_usage import reset_context_usage
         reset_context_usage()
-        T.success("Project global memory and all chats cleared.")
+        T.success(_("cli_clear_project_data_done"))
     else:
         T.warning(_("cli_action_cancelled"))
 
@@ -295,18 +409,24 @@ async def cmd_clear_chat(state: REPLState, _args: list[str]) -> None:
 
 
 
-@_registry.register("/rename", usage="<new_name>", description="Rename the current project")
+@_registry.register(
+    "/rename", usage="[name]", description="Rename the current chat (no name: title it from its conversation)",
+    details='Examples:\n  /rename "Chapter 3 review"   give this chat a name\n'
+            '  /rename                      let the model title it from the conversation\n\n'
+            'The project is renamed with /project rename <name>.',
+)
 async def cmd_rename(state: REPLState, args: list[str]) -> str | None:
-    if not args:
-        T.error("Usage: /rename <new_name>")
-        return "continue"
-    new_name = args[0].strip('"\'')
+    await _rename_current_chat(state, " ".join(args).strip().strip('"\''))
+    return "continue"
+
+
+def _rename_project(state: REPLState, new_name: str) -> None:
     if state.store.rename(state.project.name, new_name):
         state.project.name = new_name
         state.store.save(state.project)
-        T.success(f"Project renamed to '{new_name}'.")
+        T.success(_("cli_project_renamed", name=new_name))
     else:
-        T.error(f"A project named '{new_name}' already exists.")
+        T.error(_("cli_project_name_taken", name=new_name))
 
 
 @_registry.register("/list", description="List all projects")
@@ -407,22 +527,31 @@ async def _load_from_list(state: REPLState) -> str:
 
 
 @_registry.register(
-    "/project", usage="[new]", cli_only=True,
-    description="Show the current project, or create a new one and switch to it",
-    details="Examples:\n  /project        name, folder and model of the current project\n"
-            "  /project new    create a project interactively and switch to it\n\n"
-            "Other projects: /list, /load <name>, /rename, /delete.",
+    "/project", usage="[new | rename <name>]", cli_only=True,
+    description="Show the current project, create a new one, or rename this one",
+    details="Examples:\n  /project                 name, folder and model of the current project\n"
+            "  /project new             create a project interactively and switch to it\n"
+            "  /project rename thesis   rename the current project\n\n"
+            "Other projects: /list, /load <name>, /delete.",
 )
 async def cmd_project(state: REPLState, args: list[str]) -> str | None:
-    sub = args[0].strip().lower() if args and args[0].strip() else ""
+    words = " ".join(args).split(maxsplit=1)
+    sub = words[0].lower() if words else ""
     if not sub:
         T.console.print(f"\n[dim]Project '{_escape(state.display_name)}' ({_escape(state.project.name)}):[/dim]")
         T.console.print(f"  [cyan]folder[/cyan]  {_escape(state.project.project_path or '')}")
         T.console.print(f"  [cyan]model[/cyan]   {_escape(_describe_main_model(state.project))}")
         T.console.print(f"  [cyan]mode[/cyan]    {_escape(state.project.mode or '')}\n")
         return "continue"
+    if sub == "rename":
+        new_name = words[1].strip().strip('"\'') if len(words) > 1 else ""
+        if not new_name:
+            T.error(_escape(_("cli_usage_project")))
+            return "continue"
+        _rename_project(state, new_name)
+        return "continue"
     if sub != "new":
-        T.error("Usage: /project [new]")
+        T.error(_escape(_("cli_usage_project")))
         return "continue"
     import types
     from .cli import _create_project
@@ -964,10 +1093,10 @@ async def cmd_history(state: REPLState, args: list[str]) -> str | None:
         try:
             limit = int(args[0])
             if limit <= 0:
-                T.error("Usage: /history [n]  — n must be a positive integer")
+                T.error(_escape("Usage: /history [n]  — n must be a positive integer"))
                 return "continue"
         except ValueError:
-            T.error("Usage: /history [n]  — n must be a positive integer")
+            T.error(_escape("Usage: /history [n]  — n must be a positive integer"))
             return "continue"
 
     history = state.project.history
@@ -1015,28 +1144,102 @@ async def cmd_mode(state: REPLState, args: list[str]) -> str | None:
         return "continue"
     mode = args[0].strip().lower()
     if mode not in _MODES:
-        T.error(_("cli_usage_mode"))
+        T.error(_escape(_("cli_usage_mode")))
         return "continue"
-    previous_mode = state.project.mode
-    state.project.mode = mode
-    state.store.save(state.project)
-    state.store.record_mode_change(state.project, previous_mode, "the CLI's /mode command")
-    # The mode is read from the live session object by the tool permission gate
-    # (opalatex/tools.py), so the context has to be re-pointed at the saved project.
-    from .tools import set_project_context
-    set_project_context(state.project, state.store)
+    set_project_mode(state, mode, "the CLI's /mode command")
     T.success(_("cli_mode_set", mode=mode))
     return "continue"
 
 
-@_registry.register("/chat", usage="[list | new <name> | switch <name> | auto-rename]",
-                    description="List, create, switch, or auto-rename the chat this project is talking in",
-                    cli_only=True, details='Examples:\n  /chat                                    list this project\'s chats\n  /chat new "Chapter 3 review"             create one and switch to it\n  /chat switch "Chapter 3"                 switch by name (a prefix is enough)\n  /chat switch 7ac7a997-6a13-435f-8ad1     switch by id\n  /chat auto-rename                        rename the current chat from its conversation\n\nEach chat keeps its own history and working context. To empty the current\none use /clear_chat; /clear wipes every chat in the project.')
-async def cmd_chat(state: REPLState, args: list[str]) -> str | None:
-    import uuid
+def set_project_mode(state: REPLState, mode: str, source: str) -> None:
+    """Store *mode* on the project and record who changed it (`/mode`, Shift+Tab)."""
+    if mode not in _MODES:
+        raise ValueError(f"unknown mode: {mode}")
+    previous_mode = state.project.mode
+    state.project.mode = mode
+    state.store.save(state.project)
+    state.store.record_mode_change(state.project, previous_mode, source)
+    # The mode is read from the live session object by the tool permission gate
+    # (opalatex/tools.py), so the context has to be re-pointed at the saved project.
+    from .tools import set_project_context
+    set_project_context(state.project, state.store)
 
+
+def _find_chat(chats: list[dict], needle: str) -> dict | None:
+    """The chat *needle* names: its id, its whole name, or the start of its name."""
+    wanted = needle.strip().strip('"\'')
+    lowered = wanted.lower()
+    return next((c for c in chats if c["id"] == wanted or c["name"].lower() == lowered), None) \
+        or next((c for c in chats if lowered and c["name"].lower().startswith(lowered)), None)
+
+
+def _open_chat(state: REPLState, chat_id: str) -> str | None:
+    """Make *chat_id* the chat the commands and turns use; its name, or None if it is gone."""
     from .tools import set_project_context
 
+    loaded = state.store.load(state.project.name, chat_id=chat_id)
+    if loaded is None:
+        return None
+    state.project = loaded
+    set_project_context(state.project, state.store)
+    state.invalidate_memgpt()
+    state.switched_chat_id = chat_id
+    return next((c["name"] for c in (loaded.chats or []) if c["id"] == chat_id), chat_id)
+
+
+def _start_new_chat(state: REPLState, name: str = "") -> str | None:
+    """Create a chat and switch to it.
+
+    Without *name* it starts as the desktop's "+" makes it: the default name,
+    retitled from the first question.
+    """
+    import uuid
+
+    chat_id = str(uuid.uuid4())
+    if name:
+        state.store.create_chat(state.project.name, chat_id, name)
+    else:
+        state.store.create_chat(state.project.name, chat_id, _("default_chat_name"), auto_title_pending=True)
+    return _open_chat(state, chat_id)
+
+
+async def _rename_current_chat(state: REPLState, new_name: str) -> None:
+    """Name the current chat *new_name*, or title it from its conversation when empty."""
+    chat_id = state.project.current_chat_id
+    if not chat_id:
+        T.info(_("cli_no_chats"))
+        return
+    if new_name:
+        state.store.rename_chat(state.project.name, chat_id, new_name)
+        name = new_name
+    else:
+        from .chat_title import auto_title_chat
+        try:
+            res = await auto_title_chat(state.store, state.project.name, chat_id, force=True)
+        except Exception as exc:
+            T.error(_("cli_chat_rename_failed", error=exc))
+            return
+        if not (res.get("renamed") and res.get("name")):
+            T.info(_("cli_chat_rename_needs_messages") if res.get("reason") == "no_messages"
+                   else _("cli_chat_not_renamed"))
+            return
+        name = res["name"]
+    _open_chat(state, chat_id)
+    T.success(_("cli_chat_renamed", name=name))
+
+
+def _print_chats(state: REPLState, chats: list[dict]) -> None:
+    T.console.print(f"\n[dim]{_('cli_chats_header')}[/dim]")
+    for chat in chats:
+        mark = "[green]*[/green]" if chat["id"] == state.project.current_chat_id else " "
+        T.console.print(f"  {mark} [cyan]{_escape(chat['name'])}[/cyan]  [dim]{chat['id']}[/dim]")
+    T.console.print()
+
+
+@_registry.register("/chat", usage="[list | new [name] | switch <name> | auto-rename]",
+                    description="List, create, switch, or auto-rename the chat this project is talking in",
+                    cli_only=True, details='Examples:\n  /chat                                    list this project\'s chats\n  /chat new                                start a new chat, named from its first question\n  /chat new "Chapter 3 review"             create one with that name and switch to it\n  /chat switch "Chapter 3"                 switch by name (a prefix is enough)\n  /chat switch 7ac7a997-6a13-435f-8ad1     switch by id\n  /chat auto-rename                        rename the current chat from its conversation\n\nThe Claude Code names work too: /clear starts a new chat, /resume picks\none from a list, /rename names the current one. Each chat keeps its own\nhistory and working context. To empty the current one use /clear_chat;\n/clear_project_data erases every chat in the project.')
+async def cmd_chat(state: REPLState, args: list[str]) -> str | None:
     parts = " ".join(args).split()
     action = parts[0].lower() if parts else "list"
     rest = " ".join(parts[1:]).strip()
@@ -1045,78 +1248,35 @@ async def cmd_chat(state: REPLState, args: list[str]) -> str | None:
     if action == "list":
         if not chats:
             T.info(_("cli_no_chats"))
-            return "continue"
-        T.console.print(f"\n[dim]{_('cli_chats_header')}[/dim]")
-        for chat in chats:
-            mark = "[green]*[/green]" if chat["id"] == state.project.current_chat_id else " "
-            T.console.print(f"  {mark} [cyan]{_escape(chat['name'])}[/cyan]  [dim]{chat['id']}[/dim]")
-        T.console.print()
-        return "continue"
-
-    if action == "auto-rename":
-        chat_id = state.project.current_chat_id
-        if not chat_id:
-            T.info(_("cli_no_chats"))
-            return "continue"
-        from .chat_title import auto_title_chat
-        try:
-            res = await auto_title_chat(state.store, state.project.name, chat_id, force=True)
-        except Exception as exc:
-            T.error(f"Could not auto-rename chat: {exc}")
-            return "continue"
-        if res.get("renamed") and res.get("name"):
-            loaded = state.store.load(state.project.name, chat_id=chat_id)
-            if loaded is not None:
-                state.project = loaded
-                set_project_context(state.project, state.store)
-            T.success(f"Chat renamed to '{res['name']}'.")
-        elif res.get("reason") == "no_messages":
-            T.info("Send at least one message before auto-renaming this chat.")
         else:
-            T.info("Chat was not renamed.")
+            _print_chats(state, chats)
         return "continue"
-
-    if action == "new":
-        if not rest:
-            T.error(_("cli_usage_chat"))
-            return "continue"
-        chat_id = str(uuid.uuid4())
-        state.store.create_chat(state.project.name, chat_id, rest)
-        target = chat_id
-    elif action == "switch":
-        if not rest:
-            T.error(_("cli_usage_chat"))
-            return "continue"
-        needle = rest.lower()
-        match = next(
-            (c for c in chats if c["id"] == rest or c["name"].lower() == needle),
-            None,
-        ) or next((c for c in chats if c["name"].lower().startswith(needle)), None)
+    if action == "auto-rename":
+        await _rename_current_chat(state, "")
+        return "continue"
+    if action in ("new", "create"):
+        name = _start_new_chat(state, rest.strip('"\''))
+        if name is not None:
+            T.success(_("cli_chat_created", name=name))
+        return "continue"
+    if action == "switch" and rest:
+        match = _find_chat(chats, rest)
         if match is None:
             T.error(_("cli_chat_not_found", name=rest))
             return "continue"
-        target = match["id"]
-    else:
-        T.error(_("cli_usage_chat"))
+        name = _open_chat(state, match["id"])
+        if name is None:
+            T.error(_("cli_chat_not_found", name=rest))
+        else:
+            T.success(_("cli_chat_switched", name=name))
         return "continue"
-
-    loaded = state.store.load(state.project.name, chat_id=target)
-    if loaded is None:
-        T.error(_("cli_chat_not_found", name=rest))
-        return "continue"
-    state.project = loaded
-    set_project_context(state.project, state.store)
-    state.invalidate_memgpt()
-    name = next(
-        (c["name"] for c in (loaded.chats or []) if c["id"] == target), rest
-    )
-    T.success(_("cli_chat_created" if action == "new" else "cli_chat_switched", name=name))
+    T.error(_escape(_("cli_usage_chat")))
     return "continue"
 
 
 @_registry.register("/effort", usage="[default | low | medium | high | xhigh]",
-                    description="Show or set the reasoning effort of this chat",
-                    cli_only=True, details='Examples:\n  /effort            show what this chat uses\n  /effort low        think less in this chat, whatever the model catalog says\n  /effort default    follow the model catalog again\n\nThe setting belongs to the current chat and applies to its orchestrator\nand its workers from the next turn on. It has an effect only on a model\nwhose catalog entry declares thinking support.')
+                    description="Choose the reasoning effort of this chat",
+                    cli_only=True, details='Examples:\n  /effort            pick from a menu (the current one is marked)\n  /effort low        think less in this chat, whatever the model catalog says\n  /effort default    follow the model catalog again\n\nThe setting belongs to the current chat and applies to its orchestrator\nand its workers from the next turn on. It has an effect only on a model\nwhose catalog entry declares thinking support.')
 async def cmd_effort(state: REPLState, args: list[str]) -> str | None:
     from .config import get_agent_model
     from .models_store import get_model, get_model_by_runtime_id, resolve_runtime_model_id
@@ -1130,11 +1290,15 @@ async def cmd_effort(state: REPLState, args: list[str]) -> str | None:
 
     if not requested:
         current = state.store.get_chat_reasoning_effort(state.project.name, chat_id)
-        T.info(_("cli_effort_current", effort=current) if current else _("cli_effort_default"))
-        return "continue"
+        options = [("default", _("cli_effort_follow_catalog"))] + [(e, e) for e in CHAT_REASONING_EFFORTS]
+        choice = await T.achoose(_("cli_effort_pick"), options, current=current or "default")
+        if choice is None:
+            T.info(_("cli_effort_current", effort=current) if current else _("cli_effort_default"))
+            return "continue"
+        requested = choice
 
     if requested != "default" and requested not in CHAT_REASONING_EFFORTS:
-        T.error(_("cli_usage_effort"))
+        T.error(_escape(_("cli_usage_effort")))
         return "continue"
 
     stored = state.store.set_chat_reasoning_effort(
@@ -1182,6 +1346,57 @@ async def cmd_cost(state: REPLState, _args: list[str]) -> str | None:
     T.console.print(f"  [cyan]prompt tokens[/cyan]  {used}")
     T.console.print(f"  [cyan]context window[/cyan] {window or '?'}")
     T.console.print(f"  [cyan]occupancy[/cyan]      {pct}\n")
+    return "continue"
+
+
+def format_tokens(count: int) -> str:
+    """12345 -> "12.3k", 2500000 -> "2.5M": short enough for a status line."""
+    count = int(count or 0)
+    if count >= 1_000_000:
+        return f"{count / 1_000_000:.1f}M"
+    if count >= 1_000:
+        return f"{count / 1_000:.1f}k"
+    return str(count)
+
+
+@_registry.register(
+    "/usage",
+    description="Show the tokens spent in this chat so far, in total and per agent",
+    details="Every request the provider answered for this chat's turns is counted:\n"
+            "the orchestrator's and its helpers' (workers, subagents, teams).\n"
+            "Clearing or editing the conversation does not give back what was\n"
+            "spent; a new chat (/clear) starts from zero. How full the context\n"
+            "window is now is /context.",
+)
+async def cmd_usage(state: REPLState, _args: list[str]) -> str | None:
+    chat_id = getattr(state.project, "current_chat_id", "")
+    if not chat_id:
+        T.info(_("cli_no_chats"))
+        return "continue"
+    spend = state.store.get_chat_token_spend(state.project.name, chat_id)
+    if not int(spend.get("total_tokens") or 0):
+        T.info(_("cli_usage_none"))
+        return "continue"
+
+    def row(label: str, bucket: dict) -> str:
+        return (f"  {label:<24} {int(bucket.get('prompt_tokens') or 0):>12,} "
+                f"{int(bucket.get('completion_tokens') or 0):>12,} "
+                f"{int(bucket.get('total_tokens') or 0):>12,} {int(bucket.get('requests') or 0):>9,}")
+
+    lines = [
+        "",
+        _("cli_usage_header"),
+        f"  {'':<24} {_('cli_usage_input'):>12} {_('cli_usage_output'):>12} "
+        f"{_('cli_usage_total'):>12} {_('cli_usage_requests'):>9}",
+        row(_("cli_usage_this_chat"), spend),
+    ]
+    by_agent = spend.get("by_agent") or {}
+    if len(by_agent) > 1:
+        for agent, bucket in sorted(by_agent.items(), key=lambda item: -int(item[1].get("total_tokens") or 0)):
+            lines.append(row(f"  {agent}", bucket))
+    for line in lines:
+        T.console.print(line, markup=False, highlight=False)
+    T.console.print()
     return "continue"
 
 
@@ -1269,10 +1484,10 @@ async def cmd_hooks(state: REPLState, _args: list[str]) -> str | None:
     return "continue"
 
 
-@_registry.register("/resume", "/continue",
+@_registry.register("/continue",
                     description="Continue the turn that was interrupted in this chat",
                     cli_only=True)
-async def cmd_resume(state: REPLState, _args: list[str]) -> str | None:
+async def cmd_continue(state: REPLState, _args: list[str]) -> str | None:
     """Hand the REPL a sentinel: only the loop can start an agent turn."""
     from .agent_stdin import unfinished_turn_content
 
@@ -1280,6 +1495,115 @@ async def cmd_resume(state: REPLState, _args: list[str]) -> str | None:
         T.info(_("cli_resume_nothing"))
         return "continue"
     return "resume"
+
+
+@_registry.register(
+    "/resume", usage="[name-or-id]", cli_only=True,
+    description="Reopen an earlier chat of this project (no name: pick it from a list)",
+    details='Examples:\n  /resume                  choose a chat with the arrow keys\n'
+            '  /resume "Chapter 3"      reopen by name (a prefix is enough) or id\n\n'
+            'A turn that was interrupted is continued with /continue.',
+)
+async def cmd_resume(state: REPLState, args: list[str]) -> str | None:
+    chats = list(getattr(state.project, "chats", []) or [])
+    if not chats:
+        T.info(_("cli_no_chats"))
+        return "continue"
+    wanted = " ".join(args).strip()
+    if wanted:
+        match = _find_chat(chats, wanted)
+        if match is None:
+            T.error(_("cli_chat_not_found", name=wanted))
+            return "continue"
+        chat_id = match["id"]
+    else:
+        current = state.project.current_chat_id
+        chat_id = await T.achoose(
+            _("cli_resume_pick"), [(c["id"], c["name"]) for c in chats], current=current,
+        )
+        if chat_id is None:
+            T.warning(_("cli_action_cancelled"))
+            return "continue"
+        if chat_id == current:
+            T.info(_("cli_resume_already_here"))
+            return "continue"
+    name = _open_chat(state, chat_id)
+    if name is None:
+        T.error(_("cli_chat_not_found", name=wanted or chat_id))
+    else:
+        T.success(_("cli_chat_switched", name=name))
+    return "continue"
+
+
+def _model_label(model: dict) -> tuple[str, str]:
+    hint = []
+    if model.get("connection_label"):
+        hint.append(str(model["connection_label"]))
+    if model.get("num_ctx"):
+        hint.append(_("cli_model_context", tokens=f"{int(model['num_ctx']):,}"))
+    if model.get("is_default"):
+        hint.append(_("cli_model_global_default"))
+    return str(model.get("id") or ""), " · ".join(hint)
+
+
+def _match_model(models: list[dict], wanted: str) -> tuple[dict | None, list[str]]:
+    """The catalog model *wanted* names (its id, or a name only one model has)."""
+    for model in models:
+        if model.get("id") == wanted:
+            return model, []
+    by_name = [m for m in models if str(m.get("name") or "") == wanted]
+    if len(by_name) == 1:
+        return by_name[0], []
+    return None, [str(m.get("id")) for m in by_name]
+
+
+@_registry.register(
+    "/model", usage="[model-id | default]", cli_only=True,
+    description="Choose the model this chat talks to, among the registered ones",
+    details="Examples:\n  /model                       pick from the registered models (arrow keys)\n"
+            "  /model ollama/qwen3:8b       use that catalog model in this chat\n"
+            "  /model default               follow the project's model again\n\n"
+            "The choice belongs to the current chat, as the model selector of the\n"
+            "desktop chat. /set-main-model changes the project's default instead;\n"
+            "/models lists and edits the catalog, /quickstart registers a ready model.",
+)
+async def cmd_model(state: REPLState, args: list[str]) -> str | None:
+    from .models_store import get_default_model_id, load_models
+
+    chat_id = state.project.current_chat_id
+    if not chat_id:
+        T.info(_("cli_no_chats"))
+        return "continue"
+    models = load_models()
+    wanted = " ".join(args).strip()
+    fallback = str(state.project.model or "").strip() or get_default_model_id()
+    if not wanted:
+        if not models:
+            T.info(_("cli_no_catalog_models"))
+            return "continue"
+        options = [("", _("cli_model_follow_project", model=fallback or "—"))]
+        options += [(m["id"], *_model_label(m)) for m in models]
+        choice = await T.achoose(
+            _("cli_model_pick"), options, current=str(getattr(state.project, "chat_model", "") or ""),
+        )
+        if choice is None:
+            T.warning(_("cli_action_cancelled"))
+            return "continue"
+        model_id = choice
+    elif wanted.lower() == "default":
+        model_id = ""
+    else:
+        model, ambiguous = _match_model(models, wanted)
+        if model is None:
+            T.error(_("cli_model_ambiguous", model=wanted, ids=", ".join(ambiguous)) if ambiguous
+                    else _("cli_model_unknown", model=wanted))
+            return "continue"
+        model_id = model["id"]
+    stored = state.store.set_chat_model(state.project.name, chat_id, "model", model_id)
+    state.project.chat_model = stored
+    state.invalidate_memgpt()
+    T.success(_("cli_model_set", model=stored) if stored else _("cli_model_cleared", model=fallback or "—"))
+    return "continue"
 
 
 def _toggle(state: REPLState, args: list[str], attribute: str, feature_key: str) -> str:
@@ -1403,3 +1727,205 @@ async def cmd_exit(_state: REPLState, _args: list[str]) -> str:
 # Imported at the end so the registry above already exists when they do.
 from . import cli_catalog  # noqa: E402,F401  (import for side effect)
 from . import cli_connectors  # noqa: E402,F401  (import for side effect)
+from . import cli_quickstart  # noqa: E402,F401  (import for side effect)
+
+
+# ─── command aliases (PROJECT_DESIGN 2.20.5) ─────────────────────────────────
+#
+# An alias is a second name for a command line. OpalaTex ships the names a
+# Claude Code user types by reflex, wherever the name is free here; the user
+# adds their own with /alias. Neither can take a name a command already has,
+# so an alias never changes what an OpalaTex command does. A command is looked
+# up first, then a skill of the project, then an alias.
+
+#: Claude Code's names, for the OpalaTex command that does the same job.
+#: (/clear, /resume, /rename, /model, /effort, /compact, /context, /cost,
+#: /help, /hooks, /exit and /quit are already commands of the same name.)
+CLAUDE_CODE_ALIASES = (
+    ("/new", "/clear", "Claude Code's /new: start a new conversation"),
+    ("/reset", "/clear", "Claude Code's /reset: start a new conversation"),
+    ("/plan", "/mode plan", "Claude Code's /plan: switch to plan mode"),
+    ("/status", "/project", "Claude Code's /status: project, folder, model and mode"),
+    ("/mcp", "/connectors", "Claude Code's /mcp: the MCP connectors"),
+    ("/login", "/providers login", "Claude Code's /login: sign in to OpenRouter"),
+    ("/rewind", "/undo", "Claude Code's /rewind: revert the agent's last change"),
+)
+
+for _name, _target, _description in CLAUDE_CODE_ALIASES:
+    _registry.define_alias(CommandAlias(_name, _target, _description, source="builtin"))
+
+USER_ALIASES_FILENAME = "command_aliases.json"
+_user_aliases_stamp: tuple | None = None
+
+
+def user_aliases_path() -> str:
+    from .config import get_opalatex_home
+
+    return os.path.join(get_opalatex_home(), USER_ALIASES_FILENAME)
+
+
+def _read_user_aliases_file() -> list[dict]:
+    path = user_aliases_path()
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"{path}: {exc}") from exc
+    entries = data.get("aliases") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        raise ValueError(f"{path}: expected {{\"aliases\": [...]}}")
+    return [e for e in entries if isinstance(e, dict)]
+
+
+def load_user_aliases() -> None:
+    """(Re)read the user's aliases when their file changed since the last read.
+
+    The desktop and the terminal share the file, so an alias added in one is
+    seen by the other on its next command.
+    """
+    global _user_aliases_stamp
+    path = user_aliases_path()
+    try:
+        info = os.stat(path)
+        stamp = (path, info.st_mtime_ns, info.st_size)
+    except OSError:
+        stamp = (path, None, None)
+    if stamp == _user_aliases_stamp:
+        return
+    _user_aliases_stamp = stamp
+    for alias in list(_registry.list_aliases()):
+        if alias.source == "user":
+            _registry.remove_alias(alias.name)
+    try:
+        entries = _read_user_aliases_file()
+    except ValueError as exc:
+        T.warning(_("cli_alias_file_unreadable", error=exc))
+        return
+    for entry in entries:
+        alias = CommandAlias(str(entry.get("name") or ""), str(entry.get("target") or ""), source="user")
+        problem = _registry.alias_name_problem(alias.name) or _alias_target_problem(alias.target)
+        if problem:
+            # Said, not skipped in silence: a name that became a command in a
+            # newer OpalaTex no longer reaches the user's alias.
+            T.warning(_("cli_alias_ignored", name=alias.name, problem=problem))
+            continue
+        _registry.define_alias(alias)
+
+
+def _save_user_aliases() -> None:
+    global _user_aliases_stamp
+    path = user_aliases_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    entries = [{"name": a.name, "target": a.target} for a in _registry.list_aliases() if a.source == "user"]
+    tmp = f"{path}.tmp"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        json.dump({"aliases": entries}, handle, indent=2, ensure_ascii=False)
+    os.replace(tmp, path)
+    _user_aliases_stamp = None
+
+
+def _alias_target_problem(target: str) -> str:
+    first = target.split(maxsplit=1)[0] if target.strip() else ""
+    if first not in _registry and _registry.alias(first) is None:
+        return _("cli_alias_target_invalid", target=target)
+    return ""
+
+
+def expand_command_line(line: str) -> str:
+    """*line* with a leading alias replaced by the command line it stands for.
+
+    Raises ValueError for an alias chain that loops.
+    """
+    load_user_aliases()
+    return _registry.expand(line)
+
+
+def _normalize_command_name(name: str) -> str:
+    name = name.strip()
+    return name if name.startswith("/") else f"/{name}"
+
+
+def _print_aliases(include_cli_only: bool) -> None:
+    aliases = [a for a in _registry.list_aliases() if _alias_available(a, include_cli_only)]
+    if not aliases:
+        return
+    T.console.print(f"\n  [bold]{_('help_group_aliases')}[/bold]")
+    for alias in aliases:
+        T.console.print(
+            f"    {alias.name}  →  {alias.target}",
+            markup=False, highlight=False, soft_wrap=True, style="green",
+        )
+        if alias.description:
+            T.console.print(f"        {alias.description}", markup=False, highlight=False, style="dim")
+
+
+def _alias_available(alias: CommandAlias, include_cli_only: bool) -> bool:
+    """Whether the command *alias* reaches can run in this front-end."""
+    try:
+        first = _registry.expand(alias.name).split(maxsplit=1)[0]
+    except ValueError:
+        return False
+    return first in _registry and (include_cli_only or not _registry.is_cli_only(first))
+
+
+@_registry.register(
+    "/alias", usage="[list | <name> <command line> | remove <name>]",
+    description="List the command aliases, or add and remove your own",
+    details="Examples:\n"
+            "  /alias                          the aliases: Claude Code's names and yours\n"
+            "  /alias /s /mode plan            typing /s now runs /mode plan\n"
+            "  /alias /cm /commit {args}       arguments after /cm go where {args} is\n"
+            "  /alias remove /s                forget your alias\n\n"
+            "An alias cannot take the name of an OpalaTex command, and it stands for a\n"
+            "command (not a message). Arguments typed after an alias are appended to\n"
+            "its command line unless it says where with {args}. Your aliases are kept\n"
+            "in command_aliases.json in the OpalaTex folder and work in the terminal\n"
+            "and in the desktop chat.",
+)
+async def cmd_alias(state: REPLState, args: list[str]) -> str | None:
+    load_user_aliases()
+    words = " ".join(args).split(maxsplit=1)
+    action = words[0].lower() if words else "list"
+
+    if action == "list":
+        _print_aliases(include_cli_only=state.renderer is not None)
+        T.console.print()
+        return "continue"
+
+    if action in ("remove", "rm", "delete"):
+        name = _normalize_command_name(words[1]) if len(words) > 1 else ""
+        alias = _registry.alias(name) if name else None
+        if alias is None:
+            T.error(_("cli_alias_not_found", name=name or "?"))
+        elif alias.source != "user":
+            T.error(_("cli_alias_builtin", name=name))
+        else:
+            _registry.remove_alias(name)
+            _save_user_aliases()
+            T.success(_("cli_alias_removed", name=name))
+        return "continue"
+
+    if len(words) < 2 or not words[1].strip():
+        T.error(_escape(_("cli_usage_alias")))
+        return "continue"
+    name = _normalize_command_name(words[0])
+    target = words[1].strip()
+    if not target.startswith("/"):
+        target = f"/{target}"
+    problem = _registry.alias_name_problem(name) or _alias_target_problem(target)
+    if problem:
+        T.error(problem)
+        return "continue"
+    alias = CommandAlias(name, target, source="user")
+    _registry.define_alias(alias)
+    try:
+        _registry.expand(name)
+    except ValueError as exc:
+        _registry.remove_alias(name)
+        T.error(str(exc))
+        return "continue"
+    _save_user_aliases()
+    T.success(_("cli_alias_defined", name=name, target=target))
+    return "continue"

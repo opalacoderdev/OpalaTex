@@ -808,6 +808,22 @@ def ensure_default_openrouter_free_model(connection_id: str) -> Dict[str, Any] |
     return get_model(model_id)
 
 
+def ensure_local_ollama_connection() -> str:
+    """Register the local Ollama connection when it is missing; return its id.
+
+    An existing connection under that id is left exactly as the user saved it.
+    """
+    if not get_connection(_LOCAL_OLLAMA_CONNECTION_ID):
+        add_or_update_connection({
+            "id": _LOCAL_OLLAMA_CONNECTION_ID,
+            "label": "Local Ollama",
+            "provider": "ollama",
+            "api_key": "",
+            "api_base": _LOCAL_OLLAMA_API_BASE,
+        })
+    return _LOCAL_OLLAMA_CONNECTION_ID
+
+
 def load_local_ollama_models() -> List[Dict[str, Any]]:
     """Import unconfigured models exposed by the local Ollama API."""
     from .ollama_manager import check_ollama_status
@@ -826,14 +842,7 @@ def load_local_ollama_models() -> List[Dict[str, Any]]:
     if not isinstance(remote_models, list):
         raise LocalOllamaUnavailableError("The local Ollama API returned an invalid model list")
 
-    if not get_connection(_LOCAL_OLLAMA_CONNECTION_ID):
-        add_or_update_connection({
-            "id": _LOCAL_OLLAMA_CONNECTION_ID,
-            "label": "Local Ollama",
-            "provider": "ollama",
-            "api_key": "",
-            "api_base": _LOCAL_OLLAMA_API_BASE,
-        })
+    ensure_local_ollama_connection()
 
     configured_models = load_models()
     configured_names = {

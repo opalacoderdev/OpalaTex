@@ -623,9 +623,9 @@ tickets live (GitHub, GitLab or local files under `.scratch/`) and writes that d
 - Several skills start **subagents**: helper agents that only read (files, Git, the
   web) and report back, several at a time. They never change your files; the activity
   log shows them as `subagent:…`.
-- When a flow says to start fresh, open a **new chat** (New Chat in the chat panel, or
-  `/chat new <name>`). Do **not** use
-  `/clear`: in OpalaTex it erases every chat of the project.
+- When a flow says to start fresh, open a **new chat** (New Chat in the chat panel,
+  `/clear` as in Claude Code, or `/chat new <name>`); the earlier chats are kept. Do
+  **not** use `/clear_project_data`: it erases every chat of the project.
 - If a skill answers "installed but not active", activate it with `/addskill <name>` or
   in the Asset Store's *Active in project* tab.
 
@@ -1275,7 +1275,7 @@ tool call appears as `⏺ tool_name(...)` with its result underneath, and the re
 is shown dimmed. `/thoughts off` and `/tools off` quieten either one.
 
 **Interrupting** — `Ctrl+C` stops the running turn, not the session: whatever the agent
-had already written is saved, and `/resume` continues from there. `Ctrl+D` or `/exit`
+had already written is saved, and `/continue` continues from there. `Ctrl+D` or `/exit`
 quits.
 
 **Approving things** — in `edit` mode the agent asks in the terminal before each change,
@@ -1285,10 +1285,20 @@ switches between `auto`, `plan` and `edit`.
 **Commands** — `/help` lists them by section with the arguments each one takes, and
 `/help <command>` shows that command's worked examples (`/help /models`,
 `/help /providers`, `/help /chat`). Everything in the desktop chat works here, plus a
-few that only make sense in a terminal: `/chat` to list, create and switch conversations,
-`/effort` to set the current chat's reasoning effort, `/compile` to build the PDF
-with Tectonic, `/cost` to see how full the context window is, `/resume`, and
-`/monitors` to manage the background monitors (experimental; also `opalatex monitors`).
+few that only make sense in a terminal: `/resume` to reopen an earlier chat from a list,
+`/chat` to list, create and switch conversations, `/model` and `/effort` to pick the
+current chat's model and reasoning effort from a menu, `/continue` to continue an
+interrupted turn, `/compile` to build the PDF with Tectonic, `/cost` to see how full the
+context window is, and `/monitors` to manage the background monitors (experimental; also
+`opalatex monitors`).
+
+**Claude Code names** — the commands a Claude Code user types by habit work here too:
+`/clear` (also `/new`, `/reset`) starts a new conversation and keeps the old ones,
+`/rename` names the current chat, `/plan` is `/mode plan`, `/status` shows the project,
+`/mcp` opens the connectors, `/login` signs in to OpenRouter, `/rewind` undoes the
+agent's last change. `/alias` lists them and adds your own (`/alias /s /mode plan`); an
+alias can never take the name of an OpalaTex command. To erase the project's memory and
+every chat, the command is `/clear_project_data`.
 
 **Installing just this** — the command-line interface is the base install:
 `pip install opalatex` or `uv tool install opalatex` gives you the agent without the
