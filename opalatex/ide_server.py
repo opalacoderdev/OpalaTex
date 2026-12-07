@@ -6694,6 +6694,7 @@ class AsyncHTTPServer:
 
             if path == '/api/speech/voices' and method == 'GET':
                 from agenticblocks.blocks.speech import availability_problem
+                from opalatex import espeak_installer
                 refresh = query.get('refresh', ['0'])[0] in ('1', 'true')
                 installed = voice_store.installed_voices()
                 try:
@@ -6709,9 +6710,10 @@ class AsyncHTTPServer:
                     "installed": installed,
                     "selected": str(speech_config.load_config().get("local_voice", "") or ""),
                     "downloads": voice_store.download_progress(),
-                    # The phonemizer is the one piece the app cannot install for
-                    # the user (GPL-3.0, used from the system, never bundled).
+                    # The phonemizer is GPL-3.0 and never bundled: it comes from
+                    # the system, which the app can only ask to install it.
                     "phonemizer_problem": availability_problem(),
+                    "phonemizer_install": espeak_installer.status(),
                 }).encode('utf-8'), "application/json")
                 return
 
@@ -6757,6 +6759,26 @@ class AsyncHTTPServer:
 
             self.send_response(writer, 404, b'{"error":"unknown voices endpoint"}', "application/json")
             return
+
+        # 7k6b. Install the system espeak-ng through the platform's package
+        # manager (winget / pkexec + apt, dnf, zypper, pacman / brew).
+        elif path == '/api/speech/espeak/install' and method == 'POST':
+            from opalatex import espeak_installer
+            from opalatex.espeak_installer import EspeakInstallError
+            try:
+                # The package manager waits on an administrator prompt and a
+                # download: off the event loop, like a voice download.
+                result = await asyncio.to_thread(espeak_installer.install)
+                self.send_response(writer, 200, json.dumps({
+                    "success": True, **result,
+                }).encode('utf-8'), "application/json")
+            except EspeakInstallError as e:
+                status = {"busy": 409, "unsupported": 400}.get(e.kind, 500)
+                self.send_response(writer, status, json.dumps({
+                    "error": str(e), "kind": e.kind,
+                }).encode('utf-8'), "application/json")
+            except Exception as e:
+                self.send_response(writer, 500, json.dumps({"error": str(e)}).encode('utf-8'), "application/json")
 
         # 7k7. Dictation settings — GET / POST
         elif path == '/api/settings/transcription' and method == 'GET':

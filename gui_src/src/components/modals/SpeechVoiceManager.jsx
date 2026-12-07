@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Trash2, RefreshCw, Check, AlertTriangle } from 'lucide-react';
+import { Download, Trash2, RefreshCw, Check, AlertTriangle, Copy } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 /**
@@ -12,6 +12,12 @@ import { useTranslation } from 'react-i18next';
  *
  * The backend verifies each file's checksum and discards a corrupt download
  * (opalatex/voice_store.py), so anything listed as installed is known good.
+ *
+ * A voice also needs the system espeak-ng, which is GPL-3.0 and never bundled.
+ * When it is missing, the warning offers to install it through the platform's
+ * own package manager (opalatex/espeak_installer.py) where the system can ask
+ * for administrator permission itself, and shows the terminal command where it
+ * cannot.
  */
 
 const formatMb = (bytes) => `${Math.round((Number(bytes) || 0) / 1e6)} MB`;
@@ -20,11 +26,14 @@ export default function SpeechVoiceManager({ selected, onSelect, onChanged }) {
   const { t } = useTranslation();
   const [state, setState] = useState({
     catalog: [], installed: [], downloads: {}, phonemizer_problem: '', catalog_error: '',
+    phonemizer_install: null,
   });
   const [language, setLanguage] = useState('');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const [espeak, setEspeak] = useState({ busy: false, error: '', done: false });
   const pollRef = useRef(null);
+  const espeakPollRef = useRef(null);
 
   const load = useCallback(async (refresh = false) => {
     try {
@@ -42,7 +51,36 @@ export default function SpeechVoiceManager({ selected, onSelect, onChanged }) {
 
   // While a download runs the POST is still open, so progress is polled from
   // the same endpoint that lists the catalog.
-  useEffect(() => () => { if (pollRef.current) clearInterval(pollRef.current); }, []);
+  useEffect(() => () => {
+    if (pollRef.current) clearInterval(pollRef.current);
+    if (espeakPollRef.current) clearInterval(espeakPollRef.current);
+  }, []);
+
+  const espeakPlan = state.phonemizer_install;
+  // The install outlives this screen: reopened mid-install, it is still running.
+  const espeakRunning = espeak.busy || espeakPlan?.state === 'running';
+
+  const installEspeak = async () => {
+    setEspeak({ busy: true, error: '', done: false });
+    espeakPollRef.current = setInterval(() => load(), 2000);
+    try {
+      const res = await fetch('/api/speech/espeak/install', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || res.statusText);
+      setEspeak({ busy: false, error: '', done: true });
+    } catch (err) {
+      setEspeak({ busy: false, error: err.message || String(err), done: false });
+    } finally {
+      clearInterval(espeakPollRef.current);
+      espeakPollRef.current = null;
+      load();
+      onChanged?.();
+    }
+  };
+
+  const copyCommand = () => {
+    navigator.clipboard?.writeText(espeakPlan?.command || '').catch(() => {});
+  };
 
   const installed = useMemo(() => new Set(state.installed || []), [state.installed]);
 
@@ -116,7 +154,57 @@ export default function SpeechVoiceManager({ selected, onSelect, onChanged }) {
       {state.phonemizer_problem && (
         <div className="speech-voice-warning">
           <AlertTriangle size={13} style={{ flexShrink: 0 }} />
-          <span>{state.phonemizer_problem}</span>
+          <div className="speech-espeak-body">
+            <span>{state.phonemizer_problem}</span>
+
+            {espeakPlan?.automatic ? (
+              <div className="speech-espeak-actions">
+                <button
+                  type="button"
+                  className="vscode-bottom-panel-clear-btn speech-espeak-install"
+                  disabled={espeakRunning}
+                  onClick={installEspeak}
+                >
+                  <Download size={12} />
+                  {t('speechVoices.installEspeak', 'Install eSpeak NG')}
+                </button>
+                {espeakRunning && (
+                  <span className="speech-espeak-status">
+                    {t('speechVoices.installingEspeak', 'Installing eSpeak NG… Approve the administrator prompt if the system shows one.')}
+                  </span>
+                )}
+              </div>
+            ) : espeakPlan && (
+              <>
+                {espeakPlan.reason && <span>{espeakPlan.reason}</span>}
+                {espeakPlan.command && (
+                  <div className="speech-espeak-actions">
+                    <code className="speech-espeak-command">{espeakPlan.command}</code>
+                    <button
+                      type="button"
+                      className="speech-voice-btn"
+                      onClick={copyCommand}
+                      title={t('speechVoices.copyCommand', 'Copy the command')}
+                      aria-label={t('speechVoices.copyCommand', 'Copy the command')}
+                    >
+                      <Copy size={12} />
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+
+            {!espeakRunning && (espeak.error || (espeakPlan?.state === 'failed' && espeakPlan.error)) && (
+              <span className="speech-espeak-error">{espeak.error || espeakPlan.error}</span>
+            )}
+          </div>
+        </div>
+      )}
+
+      {espeak.done && !state.phonemizer_problem && (
+        <div className="speech-espeak-ok">
+          <Check size={13} style={{ flexShrink: 0 }} />
+          <span>{t('speechVoices.espeakInstalled', 'eSpeak NG is installed. Local voices are ready.')}</span>
         </div>
       )}
 

@@ -74,6 +74,37 @@ def test_terminator_is_read_from_the_source_span(span, expected):
     assert phonemes._terminator_in(span) == expected
 
 
+# espeak stops one character into the next clause, so a span ends with that
+# clause's first character. These are the spans espeak-ng 1.51 really advanced
+# over; before the read-ahead was accounted for, every "," and "?" here was
+# lost and a question was read as a statement.
+@pytest.mark.parametrize("span,expected", [
+    ("Olá, t", ","),
+    ("udo bem? I", "?"),
+    ("sto é um teste.", "."),
+    ("Hello, w", ","),
+    ("orld! H", "!"),
+    ('Ele disse: "', ":"),
+    ('vamos!"', "!"),
+    ("im...  M", "."),
+    ("Pergunta?   \n\n  R", "?"),
+    ("A, B", ","),
+    (", C", ","),
+    ("Is it 10:30? Y", "?"),
+    ("es; a", ";"),
+    ("Final sem pontuação", ""),
+])
+def test_terminator_survives_espeaks_read_ahead(span, expected):
+    assert phonemes._terminator_in(span) == expected
+
+
+def test_the_last_clause_has_no_read_ahead_to_set_aside():
+    # At the end of the text espeak has nothing to read into: the final "5"
+    # belongs to the clause, and setting it aside would invent a ":".
+    assert phonemes._terminator_in("valor: 5", read_ahead=False) == ""
+    assert phonemes._terminator_in("sto é um teste.", read_ahead=False) == "."
+
+
 # ─── Local synthesis ─────────────────────────────────────────────────────────
 
 class _FakeSession:

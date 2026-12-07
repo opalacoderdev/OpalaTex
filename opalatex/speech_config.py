@@ -204,9 +204,11 @@ def configuration_problem() -> str:
                 "again in Settings > General > Pronunciation."
             )
 
-        # Checked last because it is the only one the application cannot fix
-        # for the user: espeak-ng is GPL-3.0 and is therefore used from the
-        # system rather than bundled (see agenticblocks speech/phonemes.py).
+        # Checked last because it is the only piece the application does not
+        # ship: espeak-ng is GPL-3.0 and is therefore used from the system
+        # rather than bundled (see agenticblocks speech/phonemes.py). The voice
+        # manager offers to install it through the platform's package manager
+        # (espeak_installer.py).
         from agenticblocks.blocks.speech import availability_problem
 
         return availability_problem()

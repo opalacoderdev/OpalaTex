@@ -1763,7 +1763,12 @@
     "catalogOffline": "Não foi possível acessar o catálogo de vozes. As vozes instaladas continuam funcionando offline.",
     "empty": "Nenhuma voz instalada ainda. Escolha um idioma acima para ver o que pode ser baixado.",
     "download": "Baixar ({{size}})",
-    "remove": "Remover esta voz"
+    "remove": "Remover esta voz",
+    "installEspeak": "Instalar o eSpeak NG",
+    "installingEspeak": "Instalando o eSpeak NG… Aprove o pedido de permissão de administrador se o sistema mostrar um.",
+    "espeakInstalled": "O eSpeak NG está instalado. As vozes locais estão prontas.",
+    "espeakManual": "Execute isto em um terminal e depois reabra esta tela:",
+    "copyCommand": "Copiar o comando"
   },
   "dictation": {
     "start": "Ditar uma mensagem",

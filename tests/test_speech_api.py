@@ -272,7 +272,7 @@ def test_each_missing_piece_names_the_one_thing_to_do_next(local_engine, monkeyp
     speech_config.save_config({
         "enabled": True, "engine": "local", "local_voice": "pt_BR-faber-medium",
     })
-    # The last gate is espeak-ng, which the app cannot install for the user.
+    # The last gate is espeak-ng, which comes from the system, never the app.
     monkeypatch.setattr("agenticblocks.blocks.speech.availability_problem", lambda: "")
     assert speech_config.configuration_problem() == ""
 

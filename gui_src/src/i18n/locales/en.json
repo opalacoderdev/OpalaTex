@@ -1763,7 +1763,12 @@
     "catalogOffline": "The voice catalog could not be reached. Installed voices still work offline.",
     "empty": "No voice installed yet. Pick a language above to see what can be downloaded.",
     "download": "Download ({{size}})",
-    "remove": "Remove this voice"
+    "remove": "Remove this voice",
+    "installEspeak": "Install eSpeak NG",
+    "installingEspeak": "Installing eSpeak NG… Approve the administrator prompt if the system shows one.",
+    "espeakInstalled": "eSpeak NG is installed. Local voices are ready.",
+    "espeakManual": "Run this in a terminal, then reopen this screen:",
+    "copyCommand": "Copy the command"
   },
   "dictation": {
     "start": "Dictate a message",

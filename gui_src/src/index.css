@@ -3547,6 +3547,60 @@ input:focus, select:focus, textarea:focus {
   background-color: rgba(244, 135, 113, 0.1);
 }
 
+.speech-espeak-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.speech-espeak-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.speech-espeak-install {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+}
+
+.speech-espeak-status {
+  color: var(--vscode-descriptionForeground);
+}
+
+.speech-espeak-command {
+  font-family: var(--vscode-editor-font-family, monospace);
+  padding: 2px 6px;
+  border-radius: 3px;
+  color: var(--vscode-text-fg);
+  background-color: var(--vscode-input-bg, rgba(127, 127, 127, 0.15));
+  user-select: all;
+  word-break: break-all;
+}
+
+.speech-espeak-error {
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.speech-espeak-ok {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 8px;
+  font-size: 11px;
+  line-height: 1.45;
+  border-radius: 4px;
+  color: var(--vscode-fg-success, #4ade80);
+  background-color: rgba(74, 222, 128, 0.1);
+}
+
 /* Snippet pronunciation player. Deliberately a single row: it carries a
    transport, not a document, and it sits over the text the user is reading. */
 .snippet-speech-popup {
