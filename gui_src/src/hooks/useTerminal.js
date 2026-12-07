@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Terminal as XTerm } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
-import { useTranslation } from 'react-i18next';
 import { terminalRenderFontSize } from '../utils/terminalScale.js';
+import { TERMINAL_RECONNECT_NOTICE_DELAY_MS, terminalStateAfterError } from '../utils/terminalConnection.js';
 
 // Terminal font size, adjustable per panel on top of the global interface
 // scale (see utils/uiScale.js): the global scale sets a comfortable baseline
@@ -54,11 +54,6 @@ const DARK_TERMINAL_THEME = {
 
 // Hook that initialises an xterm.js terminal and connects it to the backend SSE stream.
 export function useTerminal({ activeProject, terminalRef, terminalInstanceRef, fitAddonRef, eventSourceRef, activeBottomTab, bottomPanelHeight, isTerminalCollapsed, theme, termId = 'main', isActive = true, fontSize = TERMINAL_FONT_SIZE_DEFAULT, uiScale = 1, onZoomIn, onZoomOut, onZoomReset }) {
-  const { t } = useTranslation();
-  // The terminal effect must not be torn down just because the language changed,
-  // so `t` is read through a ref instead of being an effect dependency.
-  const tRef = useRef(t);
-  tRef.current = t;
   const promptDrawnRef = useRef(false);
   // Written on every render so the ResizeObserver callback (a closure created
   // once at mount) always reads the latest value without a stale-closure race.
@@ -70,6 +65,11 @@ export function useTerminal({ activeProject, terminalRef, terminalInstanceRef, f
   // value actually flips, instead of on every written chunk.
   const [isScrolledUp, setIsScrolledUp] = useState(false);
   const isScrolledUpRef = useRef(false);
+  // The stream's state, shown beside the terminal (utils/terminalConnection.js):
+  // 'open', 'reconnecting' (a drop longer than the notice delay) or 'closed'.
+  const [connectionState, setConnectionState] = useState('open');
+  // Bumped by `reconnect` to build the terminal and its stream again.
+  const [connectionAttempt, setConnectionAttempt] = useState(0);
   // Read at terminal construction time. Kept in a ref so changing the size
   // re-styles the live terminal instead of tearing it down and losing the
   // visible scrollback, which depending on `fontSize` in the mount effect would.
@@ -213,8 +213,32 @@ export function useTerminal({ activeProject, terminalRef, terminalInstanceRef, f
       }
     };
 
+    // Nothing is written into the terminal: its screen belongs to the program
+    // running there. A drop is shown beside it, and only when the browser's own
+    // retry has not restored the stream within the notice delay.
+    setConnectionState('open');
+    let noticeTimer = null;
+    const clearNoticeTimer = () => {
+      if (noticeTimer) clearTimeout(noticeTimer);
+      noticeTimer = null;
+    };
+    evs.onopen = () => {
+      clearNoticeTimer();
+      setConnectionState('open');
+    };
     evs.onerror = () => {
-      term.write(`\r\n\x1b[31m[OpalaTex] ${tRef.current('bottomPanel.terminalConnectionLost', 'Terminal connection lost. Reconnecting...')}\x1b[0m\r\n`);
+      if (terminalStateAfterError(evs.readyState) === 'closed') {
+        clearNoticeTimer();
+        setConnectionState('closed');
+        return;
+      }
+      if (noticeTimer) return;
+      noticeTimer = setTimeout(() => {
+        noticeTimer = null;
+        if (evs.readyState !== EventSource.OPEN) {
+          setConnectionState(terminalStateAfterError(evs.readyState));
+        }
+      }, TERMINAL_RECONNECT_NOTICE_DELAY_MS);
     };
 
     // Forward keystrokes to the backend.
@@ -239,13 +263,21 @@ export function useTerminal({ activeProject, terminalRef, terminalInstanceRef, f
     resizeObserver.observe(terminalRef.current);
 
     return () => {
+      clearNoticeTimer();
       resizeObserver.disconnect();
       if (evs) evs.close();
       term.dispose();
       terminalInstanceRef.current = null;
       fitAddonRef.current = null;
     };
-  }, [projectPath, termId, syncTerminalSize]);
+  }, [projectPath, termId, syncTerminalSize, connectionAttempt]);
+
+  // After the browser gave up (`closed`): build the terminal and its stream
+  // again. The PTY kept running on the backend, which replays its scrollback
+  // into the new terminal, so what was on screen comes back.
+  const reconnect = useCallback(() => {
+    setConnectionAttempt((attempt) => attempt + 1);
+  }, []);
 
   // Re-fit the terminal when the terminal tab becomes visible, the panel is expanded, or resized.
   useEffect(() => {
@@ -283,5 +315,5 @@ export function useTerminal({ activeProject, terminalRef, terminalInstanceRef, f
     setIsScrolledUp(false);
   }, [terminalInstanceRef]);
 
-  return { isScrolledUp, scrollToBottom };
+  return { isScrolledUp, scrollToBottom, connectionState, reconnect };
 }

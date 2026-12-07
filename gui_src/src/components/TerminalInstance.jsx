@@ -1,5 +1,5 @@
 import React, { useRef, useEffect } from 'react';
-import { ArrowDownToLine } from 'lucide-react';
+import { ArrowDownToLine, RefreshCw, Unplug } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useTerminal } from '../hooks/useTerminal';
 
@@ -24,7 +24,7 @@ export default function TerminalInstance({
   const fitAddonRef = useRef(null);
   const eventSourceRef = useRef(null);
 
-  const { isScrolledUp, scrollToBottom } = useTerminal({
+  const { isScrolledUp, scrollToBottom, connectionState, reconnect } = useTerminal({
     activeProject,
     terminalRef,
     terminalInstanceRef,
@@ -63,6 +63,59 @@ export default function TerminalInstance({
       }}
     >
       <div ref={terminalRef} className="xterm-coordinate-space" />
+      {connectionState !== 'open' && (
+        // Beside the terminal, never in it: the screen belongs to the program
+        // running there (utils/terminalConnection.js).
+        <div
+          role="status"
+          style={{
+            position: 'absolute',
+            top: '8px',
+            right: '18px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '4px 10px',
+            fontSize: '11px',
+            borderRadius: '12px',
+            border: '1px solid var(--vscode-border)',
+            background: 'var(--vscode-editor-bg)',
+            color: 'var(--vscode-text-fg)',
+            boxShadow: '0 2px 8px rgba(0, 0, 0, 0.35)',
+            zIndex: 5
+          }}
+        >
+          {connectionState === 'closed' ? (
+            <>
+              <Unplug size={12} />
+              <span>{t('bottomPanel.terminalDisconnected', 'Terminal disconnected')}</span>
+              <button
+                onClick={reconnect}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  padding: '1px 8px',
+                  fontSize: '11px',
+                  borderRadius: '10px',
+                  border: '1px solid var(--vscode-border)',
+                  background: 'transparent',
+                  color: 'inherit',
+                  cursor: 'pointer'
+                }}
+              >
+                <RefreshCw size={11} />
+                {t('bottomPanel.terminalReconnect', 'Reconnect')}
+              </button>
+            </>
+          ) : (
+            <>
+              <RefreshCw size={12} className="spin" />
+              <span>{t('bottomPanel.terminalReconnecting', 'Reconnecting to the terminal…')}</span>
+            </>
+          )}
+        </div>
+      )}
       {isScrolledUp && (
         <button
           onClick={scrollToBottom}

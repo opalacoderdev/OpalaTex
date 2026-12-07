@@ -146,7 +146,9 @@ class Page:
             "expression": expression, "returnByValue": True, "awaitPromise": True,
         })
         if "exceptionDetails" in result:
-            raise RuntimeError(f"page error: {result['exceptionDetails'].get('text')}")
+            details = result['exceptionDetails']
+            thrown = (details.get('exception') or {}).get('description') or ''
+            raise RuntimeError(f"page error: {details.get('text')} {thrown}".rstrip())
         return result.get("result", {}).get("value")
 
     # ── real input ───────────────────────────────────────────────────────────
@@ -960,6 +962,73 @@ async def check_terminal_selection(page: Page, check: Checks) -> None:
         await page.js("document.querySelector('#terminal-fixture').style.display = 'none'")
 
 
+TERMINAL_TEXT_JS = (
+    "(() => { const b = window.__terminal.buffer.active; const rows = [];"
+    " for (let i = 0; i < b.length; i++) rows.push(b.getLine(i).translateToString(true));"
+    " return rows.join('\\n'); })()"
+)
+TERMINAL_STATUS_JS = "document.querySelector('#terminal-fixture [role=status]')"
+
+
+async def check_terminal_connection(page: Page, check: Checks) -> None:
+    """A dropped terminal stream is shown beside the terminal, never written into it.
+
+    The hook used to print "Terminal connection lost. Reconnecting..." into the
+    terminal on every EventSource error. A system standby aborts the embedded
+    browser's open requests, so after each one that line landed in the middle of
+    whatever the running program had drawn -- a full-screen CLI's status line.
+    The stream is driven here by hand (harness.jsx): a drop the browser recovers
+    from is not shown at all, a longer one gets a notice beside the terminal, and
+    one the browser gave up on offers to reconnect.
+    """
+    await page.js("document.querySelector('#terminal-fixture').style.display = 'block'")
+    try:
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            if await page.js("!!window.__terminal && (window.__eventSources || []).length > 0"):
+                break
+            await asyncio.sleep(0.1)
+        if not check("terminal stream opened", bool(await page.js("(window.__eventSources || []).length > 0"))):
+            return
+        source = "window.__eventSources[window.__eventSources.length - 1]"
+        await page.js(f"(() => {{ const s = {source}; s.readyState = 1; s.onopen && s.onopen(); }})()")
+        await asyncio.sleep(SETTLE)
+        before = await page.js(TERMINAL_TEXT_JS)
+
+        await page.js(f"(() => {{ const s = {source}; s.readyState = 0; s.onerror(); }})()")
+        await asyncio.sleep(1.0)
+        check("a drop the browser is still retrying shows nothing yet",
+              await page.js(f"!{TERMINAL_STATUS_JS}"))
+        check("a drop writes nothing into the terminal",
+              await page.js(TERMINAL_TEXT_JS) == before)
+        await asyncio.sleep(4.0)
+        check("a longer drop is shown beside the terminal",
+              await page.js(f"!!{TERMINAL_STATUS_JS} && !{TERMINAL_STATUS_JS}.querySelector('button')"))
+
+        await page.js(f"(() => {{ const s = {source}; s.readyState = 1; s.onopen(); }})()")
+        await asyncio.sleep(SETTLE)
+        check("the notice goes away once the stream is back", await page.js(f"!{TERMINAL_STATUS_JS}"))
+
+        streams = await page.js("window.__eventSources.length")
+        await page.js(f"(() => {{ const s = {source}; s.readyState = 2; s.onerror(); }})()")
+        await asyncio.sleep(SETTLE)
+        button = await page.js(
+            f"(() => {{ const b = {TERMINAL_STATUS_JS}?.querySelector('button'); if (!b) return null;"
+            " const r = b.getBoundingClientRect(); return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()"
+        )
+        if not check("a stream the browser gave up on offers to reconnect", button is not None):
+            return
+        check("giving up writes nothing into the terminal either", await page.js(TERMINAL_TEXT_JS) == before)
+        await page.press(button["x"], button["y"])
+        await page.release(button["x"], button["y"])
+        await asyncio.sleep(SETTLE)
+        check("reconnect opens a new stream and clears the notice",
+              await page.js("window.__eventSources.length") == streams + 1
+              and await page.js(f"!{TERMINAL_STATUS_JS}"))
+    finally:
+        await page.js("document.querySelector('#terminal-fixture').style.display = 'none'")
+
+
 MESSAGE_EDITOR_JS = (
     "[...document.querySelectorAll('textarea.vscode-chat-textarea')].find(t => !t.closest('form'))"
 )
@@ -1421,6 +1490,7 @@ async def check_chat_slash_menu(page: Page, check: Checks) -> None:
 
 SUITE = (
     check_terminal_selection,
+    check_terminal_connection,
     check_pdf_tab_switch,
     check_pdf_presentation,
     check_pdf_outline,

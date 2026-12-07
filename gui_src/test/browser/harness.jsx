@@ -20,9 +20,23 @@ import '../../src/index.css';
 import TerminalInstance from '../../src/components/TerminalInstance.jsx';
 
 // The terminal fixture exercises only the browser-side xterm integration. Its
-// backend transport is inert so the harness stays deterministic and offline.
+// backend transport is a stand-in the suite drives by hand -- open, drop,
+// give up -- so the harness stays deterministic and offline. Every stream the
+// terminal opens is kept in `window.__eventSources`, newest last.
 window.EventSource = class HarnessEventSource {
-  close() {}
+  static CONNECTING = 0;
+  static OPEN = 1;
+  static CLOSED = 2;
+
+  constructor(url) {
+    this.url = url;
+    this.readyState = HarnessEventSource.CONNECTING;
+    (window.__eventSources ||= []).push(this);
+  }
+
+  close() {
+    this.readyState = HarnessEventSource.CLOSED;
+  }
 };
 
 (function installTerminalApi() {
