@@ -970,9 +970,10 @@ through `_dispatch_line`, so commands, skills and turns are handled identically.
   tools; nothing is attached. History lives in `<home>/cli_prompt_history`; the old
   `readline` file is imported once, written with `\n` line ends because `FileHistory` reads
   bytes and a Windows `\r\n` would leave every entry ending in `\r`.
-- **The toolbar** shows project, mode, model (`resolve_chat_models`) and context use
-  (`token_usage.get_context_usage`); while a turn runs, its elapsed time, the keys, and how
-  many messages wait for the next turn.
+- **The status line** (the prompt's bottom toolbar) shows the mode's badge on the left and,
+  between turns, project, model (`resolve_chat_models`), context use
+  (`token_usage.get_context_usage`) and the chat's spend on the right; while a turn runs, how
+  many messages wait for the next turn. Its layout is §2.20.7.
 - **A turn runs in the background** (`InteractiveRepl.start_turn`) under `patch_stdout`,
   so its output is written above the open prompt. The console's file is then a
   `LineBufferedWriter`: prompt_toolkit redraws the input line below what is printed, and a
@@ -1054,6 +1055,60 @@ members), not only the context agents the window indicator is about. Unlike
 `context_usage` (what the window holds now) the spend only grows: clearing or
 editing the conversation does not give back what was spent; a new chat starts
 from zero. `/usage` prints it; the terminal's status line shows the chat's total.
+
+#### 2.20.7 The Terminal's Look, and `!` Shell Commands (`cli.InteractiveRepl`, `opalatex/cli_shell.py`)
+
+The interactive REPL follows Claude Code's layout, which is what a user of both expects:
+
+- **Header.** `cli.print_header` prints a box when the session opens: version, the
+  `/help` · `!` · `@` tips, the keys, then project, folder, model, mode and skills. It
+  replaces the ASCII-art banner and the "Active Project" rule. It is not pinned: a header
+  held in place with a terminal scroll region (DECSTBM) keeps every line that scrolls out of
+  the region out of the scrollback, which would cost the conversation's history.
+- **Input.** `> ` between two rules; the second rule heads the status line (mode badge
+  `⏵ edit`, `⏵⏵ auto`, `⏸ plan`, each in its colour, with `shift+tab to cycle`). The prompt
+  session erases itself on Enter (`erase_when_done`) and `InteractiveRepl.echo` prints
+  `> line` in its place, so the rules and the status line are never left in the scrollback.
+- **Spinner.** While a turn runs, a line above the input reads
+  `✻ Running read_file… (12s · 4.7k tokens spent · esc to interrupt)`. The words come from
+  `TerminalEventRenderer.activity`, which the events of the turn set (waiting for the model,
+  thinking, writing, running a tool, compacting, a team at work); `_tick` redraws the prompt
+  every 0.12 s while the turn runs so the frame turns and the clock moves.
+- **Transcript.** A run of the answer opens with `⏺ `; a tool result hangs under its call
+  with `⎿` and is escaped (a `[x]` in a result was read as Rich markup). A retraction that
+  takes back the whole run takes its marker with it.
+
+**`!command`** (Claude Code's bash mode). A line starting with `!` is run by `cli_shell`,
+not sent to the model. While it is typed the `>` and the rules turn pink and the status
+line says which shell it will run in.
+
+- It is the **user's** command: it runs on this machine in the project folder, never in
+  the agent's Docker sandbox and never behind the permission gate, as if typed in the
+  desktop app's integrated terminal, with that terminal's shell (PowerShell on Windows,
+  `$SHELL` else `/bin/sh` elsewhere) and its `PATH` (`environment_with_managed_tools`).
+  PowerShell's output encoding is set to UTF-8, since it goes to a pipe; that also sets the
+  code page of the console it shares with OpalaTex and the user's terminal, so the old one is
+  restored when the command ends. A native program that writes its own code page to a pipe
+  (`ping.exe` writes the OEM one) shows its accented characters as the replacement character `�`: the bytes are
+  decoded as UTF-8, with no guessing. Each command runs in a fresh shell, so `!cd` does not
+  carry over.
+- Output is streamed as it arrives and kept; the keyboard stays with the command. Ctrl+C
+  reaches the command through the terminal -- on Windows only once the inherited "ignore
+  Ctrl+C" flag is cleared (`enable_ctrl_c_for_children`, as the integrated terminal does):
+  started from a shell that set it, `!ping -n 30 …` ran through every Ctrl+C (the REPL's own handler is replaced meanwhile, or
+  `asyncio.run`'s would cancel the session); a command still running after the second
+  Ctrl+C is stopped with its process tree.
+- **Context for the agent.** The commands run since the last message are put before the
+  next message of the same chat, each in a `<user-shell-command shell cwd status>` block
+  with its output (at most `CONTEXT_OUTPUT_LIMIT` characters, start and end kept), and are
+  **stored with the message**: the orchestrator's history is rebuilt from the stored chat,
+  so a block kept out of storage would vanish from the next turn. A command of another chat
+  is dropped; a skill line (`/name`) leaves them for the next message, since the skill is
+  resolved from the line's start. During a turn `!` is refused like a command.
+
+Verified in a pseudo-terminal (winpty) against the local `lfm2.5-thinking` model: the
+output of `!Write-Output 'magic-word: pitanga'` was shown with its exit code, and the next
+message's answer named the word. Covered by `tests/test_cli_shell.py`.
 
 #### 2.20.1 Distribution
 

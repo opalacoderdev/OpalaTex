@@ -38,6 +38,8 @@ class REPLState:
         self.cancel_turn = None
         # The chat a command switched to, for the GUI to follow (/clear, /resume).
         self.switched_chat_id: str | None = None
+        # `!` commands run since the last message, for the next one (`cli_shell`).
+        self.shell_context: list = []
 
     @property
     def memgpt(self):

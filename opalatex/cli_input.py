@@ -37,6 +37,7 @@ from prompt_toolkit.filters import Condition
 from prompt_toolkit.formatted_text import ANSI, to_formatted_text
 from prompt_toolkit.history import FileHistory
 from prompt_toolkit.key_binding import KeyBindings
+from prompt_toolkit.lexers import Lexer
 from prompt_toolkit.styles import Style
 from prompt_toolkit.utils import get_cwidth
 
@@ -112,6 +113,39 @@ class ReplCompleter(Completer):
             shown += 1
             if shown >= _MAX_PATH_COMPLETIONS:
                 return
+
+
+class ShellPrefixLexer(Lexer):
+    """Colours the `!` that makes the line a shell command (`cli_shell`)."""
+
+    def lex_document(self, document):
+        lines = document.lines
+
+        def get_line(number: int):
+            line = lines[number] if number < len(lines) else ""
+            if number == 0 and line.startswith("!"):
+                return [("class:shell-mark", "!"), ("", line[1:])]
+            return [("", line)]
+
+        return get_line
+
+
+def is_shell_input(text: str) -> bool:
+    return text.startswith("!")
+
+
+#: The spinner's frames, as Claude Code draws its own.
+SPINNER_FRAMES = "·✢✳✶✻✽✻✶✳✢"
+
+
+def spinner_frame(now: float | None = None) -> str:
+    now = time.monotonic() if now is None else now
+    return SPINNER_FRAMES[int(now * 8) % len(SPINNER_FRAMES)]
+
+
+def text_width(fragments) -> int:
+    """Screen columns of formatted-text fragments."""
+    return sum(get_cwidth(char) for fragment in fragments for char in fragment[1])
 
 
 # ── output while the prompt is open ──────────────────────────────────────────
@@ -490,6 +524,17 @@ _STYLE = Style.from_dict({
     "toolbar.mode": "bold",
     "toolbar.busy": "ansicyan",
     "toolbar.warn": "ansiyellow",
+    # The rules above and below the input line, and the modes' badges.
+    "rule": "#585858",
+    "rule.shell": "#ff5fd7",
+    "mode.edit": "#d7af5f",
+    "mode.auto": "#af87ff bold",
+    "mode.plan": "#5fafaf bold",
+    "mode.shell": "#ff5fd7 bold",
+    "shell-mark": "#ff5fd7 bold",
+    "prompt-mark.shell": "#ff5fd7 bold",
+    "spinner": "#5fd7ff bold",
+    "spinner.text": "#5fd7ff",
     # Only the marker: the whole prompt area is "class:prompt", and the live line
     # drawn in it (`TerminalPrompt.live`) keeps the style the turn gave it.
     "prompt-mark": "ansicyan bold",
@@ -567,7 +612,11 @@ def build_session(
         multiline=True,
         key_bindings=build_key_bindings(controls),
         bottom_toolbar=controls.toolbar,
+        lexer=ShellPrefixLexer(),
         refresh_interval=0.5,
+        # The rules and the status line are for typing, not for the scrollback:
+        # the REPL prints the line it read itself (`cli.InteractiveRepl.echo`).
+        erase_when_done=True,
         prompt_continuation=lambda width, line_number, wrap_count: " " * width,
         style=_STYLE,
     )

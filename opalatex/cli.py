@@ -590,6 +590,16 @@ async def _dispatch_line(state: REPLState, line: str, args, start_turn) -> str |
     loop runs the turn to its end there, the interactive one starts it in the
     background and returns at once. Returns "break" when the REPL should end.
     """
+    from . import cli_shell
+
+    if cli_shell.is_shell_line(line):
+        command = line[len(cli_shell.SHELL_PREFIX):].strip()
+        if not command:
+            T.info(_("cli_shell_usage"))
+            return None
+        await cli_shell.run_in_terminal(state, command)
+        return None
+
     if line.startswith("/"):
         cmd = line.split(maxsplit=1)[0]
         if cmd not in _registry and _classify_skill_line(state.project, line) == "unknown":
@@ -623,7 +633,7 @@ async def _dispatch_line(state: REPLState, line: str, args, start_turn) -> str |
     if not _has_model(state.project):
         T.error(_("cli_no_model_configured"))
         return None
-    await start_turn(line)
+    await start_turn(cli_shell.take_context(state, line))
     return None
 
 
@@ -643,12 +653,7 @@ async def repl_loop(project: ProjectData, store: ProjectStore, args) -> None:
 
     state = REPLState(project, store, renderer=renderer)
 
-    T.section(f"Active Project: {_escape(project.project_name or project.name)}")
-    T.console.print(f"  [dim]Path:   {_escape(project.project_path)}[/dim]")
-    _active = ", ".join(s["name"] for s in active_skills(project.project_path))
-    T.console.print(f"  [dim]Skills: {_active}[/dim]")
-    hint = _("cli_interactive_hint") if interactive else _("cli_interrupt_hint")
-    T.console.print(f"  [dim]{_('type_help')} {_escape(hint)}[/dim]")
+    print_header(state, interactive=interactive, skills=[s["name"] for s in active_skills(project.project_path)])
 
     from .cli_commands import warn_if_project_dir_unusable
     warn_if_project_dir_unusable(state.project)
@@ -667,6 +672,55 @@ async def repl_loop(project: ProjectData, store: ProjectStore, args) -> None:
         if not interactive:
             _save_readline_history()
         cli_render.uninstall()
+
+
+#: Skills named in the header before the rest is counted.
+_HEADER_SKILLS = 6
+
+
+def print_header(state: REPLState, *, interactive: bool, skills: list[str]) -> None:
+    """The session's header box: what this session runs on, and how to drive it.
+
+    Printed once when the REPL opens, in the place of the old ASCII-art banner
+    and "Active Project" rule, the way Claude Code opens with its welcome box.
+    It scrolls with the conversation: a header pinned with a terminal scroll
+    region would keep every line that leaves the region out of the scrollback.
+    """
+    from rich.console import Group
+    from rich.panel import Panel
+    from rich.table import Table
+    from rich.text import Text
+
+    from .project import resolve_chat_models
+
+    project = state.project
+    try:
+        model = resolve_chat_models(project).model or ""
+    except Exception:
+        model = str(getattr(project, "model", "") or "")
+    shown = ", ".join(skills[:_HEADER_SKILLS])
+    if len(skills) > _HEADER_SKILLS:
+        shown += " " + _("cli_header_more", count=len(skills) - _HEADER_SKILLS)
+
+    title = Text.assemble(("✻ ", "bold cyan"), ("OpalaTex", "bold"), (f"  v{__version__}", "dim"))
+    facts = Table.grid(padding=(0, 2))
+    facts.add_column(style="dim", no_wrap=True)
+    facts.add_column(overflow="fold")
+    facts.add_row(_("cli_header_project"), Text(project.project_name or project.name, style="bold"))
+    facts.add_row(_("cli_header_folder"), Text(project.project_path or ""))
+    facts.add_row(_("cli_header_model"), Text(model or _("cli_model_not_set"), style="" if model else "yellow"))
+    facts.add_row(_("cli_header_mode"), Text(str(project.mode)))
+    if shown:
+        facts.add_row(_("cli_header_skills"), Text(shown))
+    tips = Text(_("cli_header_tips"), style="dim")
+    keys = Text(_("cli_header_keys") if interactive else _("cli_interrupt_hint"), style="dim")
+    T.console.print()
+    T.console.print(Panel(
+        Group(title, Text(""), tips, keys, Text(""), facts),
+        border_style="cyan",
+        expand=False,
+        padding=(0, 1),
+    ))
 
 
 async def _plain_loop(state: REPLState, args) -> None:
@@ -733,6 +787,7 @@ class InteractiveRepl:
         self._skills_cache: tuple[float, str, list] = (0.0, "", [])
         self._model_cache: tuple[float, str] = (0.0, "")
         self._spend_cache: tuple[float, str, str] = (0.0, "", "")
+        self._ticker: asyncio.Task | None = None
 
         history_path = os.path.join(get_opalatex_home(), PROMPT_HISTORY_FILENAME)
         cli_input.import_readline_history(_history_path(), history_path)
@@ -742,7 +797,7 @@ class InteractiveRepl:
             commands=self._commands,
             project_root=lambda: self.state.project.project_path,
         )
-        self.prompt = cli_input.TerminalPrompt(session, message=[("class:prompt-mark", "› ")])
+        self.prompt = cli_input.TerminalPrompt(session, message=self._prompt_message)
 
     # ── what the key bindings and the toolbar ask ───────────────────────────
 
@@ -798,33 +853,107 @@ class InteractiveRepl:
             return " · " + _("cli_toolbar_context_tokens", tokens=used)
         return ""
 
-    def toolbar(self):
-        from .cli_input import format_elapsed, monotonic
+    #: The badge of each mode in the status line (the style is `mode.<mode>`).
+    _MODE_BADGES = {"edit": "⏵", "auto": "⏵⏵", "plan": "⏸"}
 
-        project = self.state.project
+    def _shell_input(self) -> bool:
+        """Whether the line being typed is a `!` shell command."""
+        from .cli_input import is_shell_input
+
+        try:
+            return is_shell_input(self.prompt.session.default_buffer.text)
+        except Exception:
+            return False
+
+    def _prompt_message(self):
+        """Above the input: the spinner while a turn runs, then a rule and the `>`."""
+        shell = self._shell_input()
         parts: list[tuple[str, str]] = []
         if self.busy():
-            parts.append(("class:toolbar.busy", " ● " + _("cli_toolbar_working", elapsed=format_elapsed(monotonic() - self._turn_started))))
-            parts.append(("class:toolbar.dim", "  " + _("cli_toolbar_busy_hint")))
-            if self.queued:
-                parts.append(("class:toolbar.warn", "  " + _("cli_toolbar_queued", count=len(self.queued))))
-            spent = self._spend_label()
-            if spent:
-                parts.append(("class:toolbar.dim", f"  · {spent}"))
+            parts += self.spinner_line()
+            parts.append(("", "\n"))
+        parts.append(("class:rule.shell" if shell else "class:rule", "─" * self._columns() + "\n"))
+        parts.append(("class:prompt-mark.shell" if shell else "class:prompt-mark", "> "))
+        return parts
+
+    def spinner_line(self) -> list[tuple[str, str]]:
+        """`✻ Running read_file… (12s · 3.4k tokens · esc to interrupt)`."""
+        from .cli_input import format_elapsed, monotonic, spinner_frame
+
+        renderer = self.state.renderer
+        try:
+            doing = renderer.activity_label() if renderer is not None else _("cli_activity_waiting")
+        except Exception:
+            doing = _("cli_activity_waiting")
+        details = [format_elapsed(monotonic() - self._turn_started)]
+        spent = self._spend_label()
+        if spent:
+            details.append(spent)
+        details.append(_("cli_spinner_interrupt"))
+        return [
+            ("class:spinner", spinner_frame() + " "),
+            ("class:spinner.text", f"{doing}… "),
+            ("class:toolbar.dim", f"({' · '.join(details)})"),
+        ]
+
+    def toolbar(self):
+        """Below the input: a rule, then the mode on the left and the session on the right."""
+        from .cli_input import monotonic, text_width
+        from .cli_shell import shell_name
+
+        project = self.state.project
+        columns = self._columns()
+        shell = self._shell_input()
+        left: list[tuple[str, str]] = [("", "  ")]
+        if shell:
+            left.append(("class:mode.shell", "! " + _("cli_shell_mode")))
+            left.append(("class:toolbar.dim", " · " + _("cli_shell_mode_hint", shell=shell_name())))
         else:
-            name = project.project_name or project.name
-            parts.append(("class:toolbar.dim", f" {name} · "))
-            parts.append(("class:toolbar.mode", str(project.mode)))
-            parts.append(("class:toolbar.dim", f" ({_('cli_toolbar_mode_hint')})"))
-            model = self._active_model()
-            parts.append(("class:toolbar.dim", f" · {model or _('cli_model_not_set')}{self._context_label()}"))
-            spent = self._spend_label()
-            if spent:
-                parts.append(("class:toolbar.dim", f" · {spent}"))
+            mode = str(project.mode)
+            left.append((f"class:mode.{mode}", f"{self._MODE_BADGES.get(mode, '⏵')} {_('cli_mode_badge', mode=mode)}"))
+            left.append(("class:toolbar.dim", f" ({_('cli_toolbar_mode_hint')})"))
+            if self.busy():
+                left.append(("class:toolbar.dim", " · " + _("cli_toolbar_busy_hint")))
+        # The right side: a notice when there is one, otherwise the session --
+        # which a running turn's spinner line already sums up.
+        right: list[tuple[str, str]] = []
+        notice = False
         text, stamp = self._flash
         if text and monotonic() - stamp < 4.0:
-            parts.append(("class:toolbar.warn", "  " + text))
-        return parts
+            right.append(("class:toolbar.warn", text))
+            notice = True
+        elif self.busy() and self.queued:
+            right.append(("class:toolbar.warn", _("cli_toolbar_queued", count=len(self.queued))))
+            notice = True
+        elif not self.busy():
+            name = project.project_name or project.name
+            model = self._active_model() or _("cli_model_not_set")
+            session = f"{name} · {model}{self._context_label()}"
+            spent = self._spend_label()
+            if spent:
+                session += f" · {spent}"
+            right.append(("class:toolbar.dim", session))
+        gap = columns - text_width(left) - text_width(right) - 1
+        if gap >= 2:
+            line = [*left, ("", " " * gap), *right]
+        elif notice:
+            # A notice must be read: it goes first, the hints after it.
+            line = [("", "  "), *right, ("class:toolbar.dim", " · "), *left[1:]]
+        else:
+            line = left
+        return [("class:rule.shell" if shell else "class:rule", "─" * columns + "\n"), *line]
+
+    def echo(self, line: str) -> None:
+        """Put the line just sent into the scrollback, the input box having been erased."""
+        from .cli_input import LineBufferedWriter
+
+        console_file = getattr(T.console, "_file", None)
+        if isinstance(console_file, LineBufferedWriter):
+            console_file.flush_partial()
+        first, *rest = line.split("\n")
+        T.console.print(f"[dim]>[/dim] {_escape(first)}")
+        for extra in rest:
+            T.console.print(f"  {_escape(extra)}")
 
     def _spend_label(self) -> str:
         """The tokens spent in the current chat (`/usage`), re-read every 2 s."""
@@ -895,6 +1024,8 @@ class InteractiveRepl:
                 line = line.strip()
                 if not line:
                     continue
+                if not line.startswith("!") or self.busy():
+                    self.echo(line)
                 try:
                     if await self.handle_line(line) == "break":
                         return
@@ -928,6 +1059,9 @@ class InteractiveRepl:
             if line.startswith("/"):
                 T.warning(_("cli_busy_command"))
                 return None
+            if line.startswith("!"):
+                T.warning(_("cli_shell_busy"))
+                return None
             self._send_to_turn(line)
             return None
         T._check_cancel(line)
@@ -939,6 +1073,15 @@ class InteractiveRepl:
 
         self._turn_started = monotonic()
         self.turn = asyncio.ensure_future(self._turn_body(prompt, resume))
+        if self._ticker is None or self._ticker.done():
+            self._ticker = asyncio.ensure_future(self._tick())
+
+    async def _tick(self) -> None:
+        """Redraw the prompt while a turn runs, so the spinner turns and the clock moves."""
+        while self.busy():
+            self.prompt.refresh()
+            await asyncio.sleep(0.12)
+        self.prompt.refresh()
 
     async def _turn_body(self, prompt: str, resume: bool) -> None:
         from prompt_toolkit.patch_stdout import patch_stdout
@@ -1308,9 +1451,6 @@ def main() -> None:
         from .cli_quickstart import offer_at_startup
         asyncio.run(offer_at_startup())
         project = asyncio.run(resolve_project(store, args, pick=True))
-        # After resolution, so the banner reports the mode this session will
-        # actually run in rather than the configured default.
-        T.print_banner(version=__version__, mode=project.mode)
         asyncio.run(repl_loop(project, store, args))
     except KeyboardInterrupt:
         T.warning(_("repl_interrupted"))

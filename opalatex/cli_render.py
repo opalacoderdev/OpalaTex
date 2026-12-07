@@ -49,6 +49,9 @@ def _visible_text(value: object) -> str:
     return _THINK_TAG.sub("", str(value or ""))
 
 
+#: What opens a run of the agent's answer, as in Claude Code's transcript.
+ANSWER_MARKER = "⏺ "
+
 #: How much of a tool result is shown before it is cut short.
 TOOL_RESULT_PREVIEW = 220
 
@@ -111,6 +114,10 @@ class TerminalEventRenderer:
         self._pending_reflection = ""
         self._agent_status: dict[str, str] = {}
         self._team_titles: dict[str, str] = {}
+        #: What the turn is doing now, for the interactive prompt's spinner:
+        #: (``waiting`` | ``thinking`` | ``writing`` | ``tool`` | ``compacting``
+        #: | ``team``, detail).
+        self.activity: tuple[str, str] = ("waiting", "")
         #: Called with ("delivered" | "backlog", item ids) for messages sent to
         #: the running turn's inbox; set by the interactive REPL.
         self.on_inbox_event = None
@@ -125,6 +132,16 @@ class TerminalEventRenderer:
         self._pending_reflection = ""
         self._agent_status = {}
         self._team_titles = {}
+        self.activity = ("waiting", "")
+
+    def activity_label(self) -> str:
+        """The spinner's words for `activity`."""
+        kind, detail = self.activity
+        if kind == "tool":
+            return _("cli_activity_tool", tool=detail)
+        if kind == "team":
+            return _("cli_activity_team", title=detail)
+        return _(f"cli_activity_{kind}")
 
     # ── low-level writing ────────────────────────────────────────────────────
 
@@ -175,11 +192,20 @@ class TerminalEventRenderer:
 
     def _on_stream_chunk(self, data: dict) -> None:
         text = _visible_text(data.get("content"))
+        if not self._visible_run:
+            # A run of answer text opens with its marker; blank lines before
+            # the first word would leave the marker alone on its line.
+            text = text.lstrip("\n")
         if not text:
             return
+        self.activity = ("writing", "")
         if self._thought_open:
             self._newline()
             self._thought_open = False
+        if not self._visible_run:
+            self._newline()
+            T.console.print(ANSWER_MARKER, end="", markup=False, highlight=False, style="bold")
+            self._at_line_start = False
         self.streamed_text += text
         self._visible_run += text
         self._raw(text)
@@ -192,6 +218,9 @@ class TerminalEventRenderer:
             self.streamed_text = self.streamed_text[: -len(text)]
         if self._visible_run.endswith(text) and self._erase(text):
             self._visible_run = self._visible_run[: -len(text)]
+            if not self._visible_run:
+                # Nothing of the run is left: its marker goes with it.
+                self._erase_marker()
             return
         # Could not unprint it. Say what it was instead of leaving reasoning
         # sitting in the terminal disguised as the answer.
@@ -220,6 +249,8 @@ class TerminalEventRenderer:
         # the run is measured from the start of the line the retraction began on.
         prefix = self._visible_run[: -len(text)]
         start_col = len(prefix) - (prefix.rfind("\n") + 1)
+        if "\n" not in prefix:
+            start_col += len(ANSWER_MARKER)
         rows = 0
         col = start_col
         for char in text:
@@ -241,6 +272,16 @@ class TerminalEventRenderer:
         self._at_line_start = True
         return True
 
+    def _erase_marker(self) -> None:
+        """Take back the answer marker when the writer still holds it.
+
+        On a plain TTY `_erase` already cleared the whole line, marker included.
+        """
+        console_file = getattr(T.console, "file", sys.stdout)
+        erase_tail = getattr(console_file, "erase_tail", None)
+        if erase_tail is not None and erase_tail(ANSWER_MARKER):
+            self._at_line_start = not console_file.pending()
+
     def _on_thought(self, data: dict) -> None:
         """Model reasoning, streamed as deltas, written as one running block.
 
@@ -249,6 +290,8 @@ class TerminalEventRenderer:
         its own, stripped, put every word of the reasoning on a separate line.
         Narration the engine writes itself (``auxiliary``) is a whole sentence.
         """
+        if not data.get("auxiliary"):
+            self.activity = ("thinking", "")
         if not self.show_thoughts:
             return
         if data.get("auxiliary"):
@@ -305,6 +348,7 @@ class TerminalEventRenderer:
             self._print_thought_block(pending)
 
     def _on_tool_call(self, data: dict) -> None:
+        self.activity = ("tool", str(data.get("tool") or "?"))
         if not self.show_tools:
             return
         from .agent_stdin import _compact_tool_argument_summary
@@ -315,16 +359,19 @@ class TerminalEventRenderer:
         T.console.print(f"[bold cyan]⏺[/bold cyan] [cyan]{tool}[/cyan][dim]({summary})[/dim]")
 
     def _on_tool_result(self, data: dict) -> None:
+        self.activity = ("waiting", "")
         if not self.show_tools:
             return
+        from rich.markup import escape
+
         self._close_visible_run()
         result = str(data.get("result") or "").strip().replace("\n", " ")
         if len(result) > TOOL_RESULT_PREVIEW:
             result = result[:TOOL_RESULT_PREVIEW] + "…"
         if data.get("is_error"):
-            T.console.print(f"  [red]⌞ {result}[/red]")
+            T.console.print(f"  [red]⎿  {escape(result)}[/red]")
         elif result:
-            T.console.print(f"  [dim]⌞ {result}[/dim]")
+            T.console.print(f"  [dim]⎿  {escape(result)}[/dim]")
 
     def _on_info(self, data: dict) -> None:
         self._print_notice(data, "dim")
@@ -393,6 +440,7 @@ class TerminalEventRenderer:
         self._close_visible_run()
         title = str(data.get("title") or "")
         self._team_titles[str(data.get("team_id") or "")] = title
+        self.activity = ("team", title)
         T.console.print("[bold magenta]◆[/bold magenta] " + escape(_(
             "cli_team_started", title=title, count=len(data.get("agents") or []),
             model=str(data.get("model") or "?"),
@@ -440,6 +488,7 @@ class TerminalEventRenderer:
         seconds = int(float(data.get("elapsed_seconds") or 0))
         agent = str(data.get("agent") or "")
         label = f"[dim]{agent}:[/dim] " if agent.startswith("worker:") else ""
+        self.activity = ("waiting", "")
         if not data.get("waiting"):
             T.console.print(f"  {label}[dim]{_('cli_provider_wait_over', seconds=seconds)}[/dim]")
             return
@@ -450,6 +499,7 @@ class TerminalEventRenderer:
         """The turn compacted its context because the window passed the threshold."""
         self._close_visible_run()
         phase = data.get("phase")
+        self.activity = ("compacting", "") if phase == "started" else ("waiting", "")
         if phase == "started":
             T.info(_("cli_compact_auto_started", before=int(data.get("pre_tokens") or 0)))
         elif phase == "completed":
@@ -501,7 +551,7 @@ class TerminalEventRenderer:
         if streamed == response:
             return
         self._newline()
-        T.console.print(f"[bold green]{_('cli_assistant_label')}[/bold green]")
+        T.console.print(ANSWER_MARKER, end="", markup=False, highlight=False, style="bold")
         self._raw(response)
         self._newline()
 

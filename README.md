@@ -340,7 +340,8 @@ echo "summarise the changes" | opalatex -p -            # prompt from standard i
 
 | While a session runs | |
 |---|---|
-| Streaming | The answer streams as the model writes it. Tool calls appear as `⏺ tool_name(...)` with their results, and reasoning is dimmed. |
+| Streaming | The answer streams as the model writes it, opened by `⏺`. Tool calls appear as `⏺ tool_name(...)` with their results under `⎿`, and reasoning is dimmed. A spinner above the input says what the agent is doing (thinking, writing, running a tool) and for how long. |
+| Shell commands | `!git status` runs the command in your shell (PowerShell on Windows, `$SHELL` elsewhere) in the project folder, without asking the model, and shows its output. The command and its output go to the agent with your next message, so you can ask about them. |
 | Quieter output | `/thoughts off` and `/tools off` |
 | Interrupting | `Ctrl+C` interrupts the running turn without ending the session. What the agent had already written is kept, and `/continue` continues from there. |
 | Permissions | In `edit` mode the agent asks for permission in the terminal before each change. In `plan` mode it presents the plan for approval. |
