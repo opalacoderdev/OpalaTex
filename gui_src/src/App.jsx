@@ -1,5 +1,5 @@
 import { createFileSaveQueue } from './utils/fileSave.js';
-import React, { useState, useEffect, useMemo, useRef, useCallback, useTransition } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, useTransition } from 'react';
 import '@xterm/xterm/css/xterm.css';
 import { useTranslation } from 'react-i18next';
 import i18n from './i18n/index.js';
@@ -7,7 +7,8 @@ import i18n from './i18n/index.js';
 // Utils
 import { getPreference, setPreference } from './utils/preferences';
 import { UI_SCALE_DEFAULT, UI_SCALE_KEY_STEP, clampUiScale, readUiScale, roundUiScale, viewportPointToApp, viewportPxToApp } from './utils/uiScale';
-import { enterLayout, layoutAfterOpeningFile, layoutAllowsChatToggle, layoutAllowsTerminalToggle, layoutHasChatSidebar, layoutHasDockedSidebar, layoutPinsTerminal, layoutShowsEditor } from './utils/layoutModes';
+import { enterLayout, layoutAfterOpeningFile, layoutAllowsChatToggle, layoutAllowsEditorToggle, layoutAllowsTerminalRight, layoutAllowsTerminalToggle, layoutHasChatSidebar, layoutHasDockedSidebar, layoutPinsTerminal, layoutShowsEditor } from './utils/layoutModes';
+import { ideArrangement, normalizeTerminalPosition, readTerminalPosition, resolveRightSlot, writeTerminalPosition } from './utils/ideArrangement';
 import { compactChatLayoutFor } from './utils/chatCompact';
 import { clearAnsweredRequest, confirmRequestDialog, dialogRequestKey, isSecretRequest, normalizeInputRequest } from './utils/askQuestion';
 import { readRunConflict, RUN_CONFLICT_TURN_STOPPING } from './utils/agentRunConflict';
@@ -673,6 +674,35 @@ export default function App() {
     if (isCliLayout) setIsEditorMaximized(false);
   }, [isCliLayout]);
   const [isBottomMaximized, setIsBottomMaximized] = useState(false);
+  // The IDE layout lets the user hide the editor and move the terminal into the
+  // chat's slot on the right (utils/ideArrangement.js). The editor's visibility
+  // is session state, like the other panels'; the terminal's position is a
+  // preference and survives a restart.
+  const [isEditorVisible, setIsEditorVisible] = useState(true);
+  const [terminalPosition, setTerminalPosition] = useState(() => readTerminalPosition());
+  const isIdeLayout = layoutMode === 'ide';
+  const ideLayout = isIdeLayout
+    ? ideArrangement({
+      editorVisible: isEditorVisible,
+      terminalVisible: !isTerminalCollapsed,
+      terminalPosition,
+      chatVisible: isChatVisible,
+    })
+    : null;
+  // With the terminal on the right, the slot has one occupant: whichever of
+  // the chat and the terminal was asked for last (the chat when nothing says).
+  // Every path that shows either one — the toggles, Ctrl+J/Ctrl+T, switching
+  // chats, the agent — goes through the two flags, so the rule is applied to
+  // them here rather than at each of those call sites. A layout effect, so the
+  // losing panel is never painted for a frame.
+  const rightSlotRef = useRef({ chatVisible: isChatVisible, terminalVisible: !isTerminalCollapsed });
+  useLayoutEffect(() => {
+    const next = { chatVisible: isChatVisible, terminalVisible: !isTerminalCollapsed };
+    const fix = isIdeLayout ? resolveRightSlot(rightSlotRef.current, next, terminalPosition) : null;
+    rightSlotRef.current = next;
+    if (fix?.chatVisible === false) setIsChatVisible(false);
+    if (fix?.terminalVisible === false) setIsTerminalCollapsed(true);
+  }, [isChatVisible, isTerminalCollapsed, terminalPosition, isIdeLayout]);
   // The studio's whole geometry is this one grid template: the panels below are
   // the IDE's own components kept at their existing positions in the tree — so
   // switching layouts never remounts the editor or tears down a live terminal —
@@ -724,6 +754,31 @@ export default function App() {
       setIsBottomMaximized(false);
     } else {
       setIsTerminalCollapsed(!isTerminalCollapsed);
+    }
+  };
+
+  // Hiding the editor gives the centre to the next surface on screen
+  // (ideArrangement). It is never unmounted: its Monaco models, PDF position
+  // and split survive being hidden.
+  const isEditorPanelVisible = !layoutAllowsEditorToggle(layoutMode) || isEditorVisible;
+  const toggleEditorPanel = () => {
+    if (isEditorMaximized) setIsEditorMaximized(false);
+    setIsEditorVisible(!isEditorPanelVisible);
+  };
+
+  // Moving the terminal shows it where it goes: moved to the right, it takes
+  // the chat's slot from an open chat, on its terminal tab.
+  const moveTerminal = (position) => {
+    const next = normalizeTerminalPosition(position);
+    setTerminalPosition(next);
+    writeTerminalPosition(next);
+    setIsBottomMaximized(false);
+    setIsTerminalCollapsed(false);
+    if (next === 'right') {
+      setIsChatVisible(false);
+      // It takes the chat's place as the terminal, not as whichever log tab
+      // was last read there.
+      setActiveBottomTab('terminal');
     }
   };
 
@@ -2697,6 +2752,7 @@ export default function App() {
   // just picked.
   const revealEditorLayout = useCallback(() => {
     setLayoutMode(layoutAfterOpeningFile);
+    setIsEditorVisible(true);
   }, []);
 
   // The diff view's baseline for a freshly read file: its content at git HEAD,
@@ -6039,8 +6095,12 @@ export default function App() {
         <main
           className={`vscode-editor-panel ${layoutMode === 'chat-bottom' ? 'vscode-chat-bottom-layout' : ''} ${isStudioLayout ? 'vscode-studio-layout' : ''}`}
           style={{
-            flex: layoutMode === 'chat' ? 0 : 1,
-            display: layoutMode === 'chat' ? 'none' : isStudioLayout ? 'grid' : 'flex',
+            // In the IDE layout a hidden editor can leave the centre to the
+            // chat, which then fills the window outside <main> (ideArrangement).
+            flex: layoutMode === 'chat' || ideLayout?.chat === 'center' ? 0 : 1,
+            display: layoutMode === 'chat' || ideLayout?.chat === 'center' ? 'none' : isStudioLayout ? 'grid' : 'flex',
+            // The terminal in the chat's slot sits beside the editor.
+            ...(ideLayout?.terminal === 'right' ? { flexDirection: 'row' } : {}),
             // Inline, because the flex/grid switch above is inline too and a
             // class-level template would lose to it.
             ...(isStudioLayout ? { gridTemplateColumns: studioGrid.gridTemplateColumns, gridTemplateRows: studioGrid.gridTemplateRows } : {}),
@@ -6077,7 +6137,11 @@ export default function App() {
             <div
               ref={editorGroupsRef}
               className={`vscode-editor-panel vscode-editor-groups is-${editorLayout.orientation}${isEditorSplit(editorLayout) ? ' is-split' : ''}${isResizingEditorSplit ? ' is-resizing' : ''}`}
-              style={{ flexDirection: editorLayout.orientation === 'vertical' ? 'column' : 'row' }}
+              style={{
+                flexDirection: editorLayout.orientation === 'vertical' ? 'column' : 'row',
+                // Hidden, never unmounted: the panes keep their state.
+                ...(ideLayout && !ideLayout.editor ? { display: 'none' } : {}),
+              }}
             >
             {editorLayout.groups.map((group, groupIndex) => {
               const isPaneFocused = group.id === focusedEditorGroup.id;
@@ -6291,12 +6355,49 @@ export default function App() {
               autoRenamingChatIds={autoRenamingChatIds}
             />
           )}
+          {/* The IDE layout with every panel hidden: say so, and offer them,
+              rather than leave a blank window. */}
+          {ideLayout?.empty && !isEditorMaximized && (
+            <div className="vscode-ide-empty">
+              <div className="vscode-ide-empty-title">{t('layout.emptyIde.title')}</div>
+              <div className="vscode-ide-empty-hint">{t('layout.emptyIde.hint')}</div>
+              <div className="vscode-ide-empty-actions">
+                <button type="button" className="vscode-button-secondary" onClick={toggleEditorPanel}>
+                  {t('layout.emptyIde.editor')}
+                </button>
+                <button type="button" className="vscode-button-secondary" onClick={toggleTerminalPanel}>
+                  {t('layout.emptyIde.terminal')}
+                </button>
+                <button type="button" className="vscode-button-secondary" onClick={toggleChatPanel}>
+                  {t('layout.emptyIde.chat')}
+                </button>
+              </div>
+            </div>
+          )}
+          {/* The terminal in the chat's slot is resized like the chat, and
+              shares its width: it is the same slot. */}
+          {ideLayout?.terminal === 'right' && !isEditorMaximized && (
+            <div className="vscode-resizer-horizontal" onMouseDown={(e) => startResizing(e, 'right')} />
+          )}
           <div
             className={isStudioLayout ? 'vscode-studio-terminal-cell' : undefined}
-            style={isCliLayout
+            style={isCliLayout || ideLayout?.terminal === 'center'
               // The CLI layout's centre is the panel, whatever the collapse and
-              // maximize flags the other layouts keep say.
-              ? { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0 }
+              // maximize flags the other layouts keep say; so is the IDE
+              // layout's when the editor is hidden.
+              ? { display: isEditorMaximized && !isCliLayout ? 'none' : 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0 }
+              : ideLayout?.terminal === 'right'
+              ? {
+                display: isEditorMaximized ? 'none' : 'flex',
+                flexDirection: 'column',
+                width: `${chatWidth}px`,
+                flexShrink: 0,
+                minHeight: 0,
+                minWidth: 0,
+                borderLeft: '1px solid var(--vscode-border)',
+              }
+              : ideLayout && ideLayout.terminal === null
+              ? { display: 'none' }
               : {
                 display: isStudioLayout
                   ? (isEditorMaximized || isTerminalCollapsed ? 'none' : 'flex')
@@ -6321,18 +6422,21 @@ export default function App() {
               terminalInstanceRef={terminalInstanceRef}
               logEndRef={logEndRef}
               startResizing={startResizing}
-              isBottomMaximized={isCliLayout ? false : isBottomMaximized}
+              isBottomMaximized={isCliLayout || ideLayout?.terminal === 'right' || ideLayout?.terminal === 'center' ? false : isBottomMaximized}
               onToggleMaximizeBottom={() => setIsBottomMaximized(!isBottomMaximized)}
               theme={theme}
               uiScale={uiScale}
-              fillContainer={isStudioLayout || isCliLayout}
+              fillContainer={isStudioLayout || isCliLayout || ideLayout?.terminal === 'right' || ideLayout?.terminal === 'center'}
               isPinned={isCliLayout}
+              isInCell={ideLayout?.terminal === 'right' || ideLayout?.terminal === 'center'}
+              terminalPosition={isIdeLayout ? terminalPosition : null}
+              onMoveTerminal={isIdeLayout ? moveTerminal : null}
             />
           </div>
         </main>
 
         {/* Right resize handle */}
-        {!isEditorMaximized && isChatVisible && docksChatRight && (
+        {!isEditorMaximized && isChatVisible && docksChatRight && ideLayout?.chat !== 'center' && (
           <div className="vscode-resizer-horizontal" onMouseDown={(e) => startResizing(e, 'right')} />
         )}
 
@@ -6341,6 +6445,7 @@ export default function App() {
           <>
             <ChatPanel
               isChatMode={layoutMode === 'chat'}
+              fillContainer={ideLayout?.chat === 'center'}
               isTutorialChat={Boolean(tutorialChatId) && activeChatId === tutorialChatId}
               tutorialTopics={tutorialTopics}
               onTutorialTopic={handleTutorialTopic}
@@ -6440,8 +6545,10 @@ export default function App() {
           <LayoutControls
             layoutMode={layoutMode}
             onSelectLayout={selectLayout}
+            terminalPosition={layoutAllowsTerminalRight(layoutMode) ? terminalPosition : 'bottom'}
             panels={{
               workspace: { visible: isWorkspacePanelVisible, onToggle: toggleWorkspacePanel },
+              editor: { visible: isEditorPanelVisible && !isBottomMaximized, onToggle: toggleEditorPanel },
               terminal: { visible: isTerminalPanelVisible, onToggle: toggleTerminalPanel },
               chat: { visible: isChatPanelVisible, onToggle: toggleChatPanel },
             }}

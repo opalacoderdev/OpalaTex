@@ -22,7 +22,7 @@ export const layoutShowsEditor = (mode) => EDITOR_LAYOUT_SET.has(mode);
  */
 export const layoutAfterOpeningFile = (mode) => (layoutShowsEditor(mode) ? mode : 'ide');
 
-// The three panels a layout can offer around its centre, and what each one can
+// The panels a layout can offer around (and as) its centre, and what each one can
 // do there. The window's panel toggles (`LayoutControls`, in the status bar),
 // their shortcuts and the Activity Bar all read these, so a toggle is never
 // offered where the layout has nothing to show or hide.
@@ -37,17 +37,20 @@ export const layoutAfterOpeningFile = (mode) => (layoutShowsEditor(mode) ? mode 
 //     maximized. `null`: not rendered (chat, review).
 //   chat — `toggle`: a panel shown and hidden at will. `layout`: the chat is
 //     the layout itself (chat, chat-bottom). `null`: not rendered (review).
+//   editor — `toggle`: hidden at will, its place going to the next surface on
+//     screen (the IDE layout; utils/ideArrangement.js). `layout`: always shown,
+//     since the layout is built around it (studio, study). `null`: not rendered.
 const PANELS = {
-  ide: { workspace: 'docked', terminal: 'toggle', chat: 'toggle' },
-  studio: { workspace: 'docked', terminal: 'toggle', chat: 'toggle' },
-  study: { workspace: 'docked', terminal: 'toggle', chat: 'toggle' },
-  cli: { workspace: 'docked', terminal: 'pinned', chat: 'toggle' },
-  chat: { workspace: 'chat-sidebar', terminal: null, chat: 'layout' },
-  'chat-bottom': { workspace: 'chat-sidebar', terminal: 'toggle', chat: 'layout' },
-  review: { workspace: null, terminal: null, chat: null },
+  ide: { workspace: 'docked', editor: 'toggle', terminal: 'toggle', chat: 'toggle' },
+  studio: { workspace: 'docked', editor: 'layout', terminal: 'toggle', chat: 'toggle' },
+  study: { workspace: 'docked', editor: 'layout', terminal: 'toggle', chat: 'toggle' },
+  cli: { workspace: 'docked', editor: null, terminal: 'pinned', chat: 'toggle' },
+  chat: { workspace: 'chat-sidebar', editor: null, terminal: null, chat: 'layout' },
+  'chat-bottom': { workspace: 'chat-sidebar', editor: null, terminal: 'toggle', chat: 'layout' },
+  review: { workspace: null, editor: null, terminal: null, chat: null },
 };
 
-const NO_PANELS = { workspace: null, terminal: null, chat: null };
+const NO_PANELS = { workspace: null, editor: null, terminal: null, chat: null };
 
 /** What the workspace sidebar, the terminal and the chat can do in `mode`. */
 export const layoutPanels = (mode) => PANELS[mode] || NO_PANELS;
@@ -66,6 +69,12 @@ export const layoutAllowsTerminalToggle = (mode) => layoutPanels(mode).terminal 
 
 /** Can the chat panel be shown/hidden in `mode`? */
 export const layoutAllowsChatToggle = (mode) => layoutPanels(mode).chat === 'toggle';
+
+/** Can the editor be hidden in `mode`? */
+export const layoutAllowsEditorToggle = (mode) => layoutPanels(mode).editor === 'toggle';
+
+/** Can the terminal be moved to the chat's slot on the right in `mode`? */
+export const layoutAllowsTerminalRight = (mode) => mode === 'ide';
 
 // Every layout the window has, in the order the layout selector lists them.
 // The agent's `set_layout` tool offers these same names (opalatex/tools.py

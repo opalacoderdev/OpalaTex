@@ -1,14 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, ChevronUp, PanelBottom, PanelLeft, PanelRight } from 'lucide-react';
+import { Check, ChevronUp, PanelBottom, PanelLeft, PanelRight, PanelTop, SquareTerminal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { LAYOUT_MODES, layoutPanels } from '../utils/layoutModes';
 
 // The window's arrangement controls, at the right end of the status bar:
 //
-//   [diagram  Layout name  ^]  [left] [bottom] [right]
+//   [diagram  Layout name  ^]  [left] [editor] [bottom] [right]
 //
-// The first opens the layout selector; the other three show and hide the
-// workspace sidebar, the terminal and the chat inside the current layout. What
+// The first opens the layout selector; the other four show and hide the
+// workspace sidebar, the editor, the terminal and the chat inside the current
+// layout. The terminal's icon follows where it sits: under the editor, or on
+// the right in the chat's slot (utils/ideArrangement.js). What
 // each panel can do in each layout is `layoutPanels` (utils/layoutModes.js): a
 // toggle the layout cannot honour is rendered disabled, with the reason as its
 // tooltip, rather than left clickable and inert.
@@ -75,9 +77,17 @@ function LayoutDiagram({ mode }) {
   );
 }
 
-const PANEL_ICONS = { workspace: PanelLeft, terminal: PanelBottom, chat: PanelRight };
+const PANEL_ICONS = { workspace: PanelLeft, editor: PanelTop, terminal: PanelBottom, chat: PanelRight };
 
-export default function LayoutControls({ layoutMode, onSelectLayout, panels }) {
+// On the right the terminal shares the chat's slot, so the chat's panel icon
+// would make the two toggles look alike.
+const panelIcon = (panel, terminalPosition) => (
+  panel === 'terminal' && terminalPosition === 'right' ? SquareTerminal : PANEL_ICONS[panel]
+);
+
+const PANEL_ORDER = ['workspace', 'editor', 'terminal', 'chat'];
+
+export default function LayoutControls({ layoutMode, onSelectLayout, panels, terminalPosition = 'bottom' }) {
   const { t } = useTranslation();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const rootRef = useRef(null);
@@ -155,12 +165,12 @@ export default function LayoutControls({ layoutMode, onSelectLayout, panels }) {
 
       <span className="layout-controls-separator" aria-hidden="true" />
 
-      {['workspace', 'terminal', 'chat'].map(panel => {
+      {PANEL_ORDER.map(panel => {
         const capability = available[panel];
         const canToggle = capability === 'toggle' || capability === 'docked' || capability === 'chat-sidebar';
         // A panel that is the layout itself is always on screen.
         const visible = capability === 'pinned' || capability === 'layout' || (canToggle && panels[panel].visible);
-        const Icon = PANEL_ICONS[panel];
+        const Icon = panelIcon(panel, terminalPosition);
         const title = panelTitle(panel, canToggle ? 'toggle' : capability, visible);
         return (
           <button

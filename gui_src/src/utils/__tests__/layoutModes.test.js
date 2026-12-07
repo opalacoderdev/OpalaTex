@@ -7,6 +7,8 @@ import {
   enterLayout,
   layoutAfterOpeningFile,
   layoutAllowsChatToggle,
+  layoutAllowsEditorToggle,
+  layoutAllowsTerminalRight,
   layoutAllowsTerminalToggle,
   layoutHasChatSidebar,
   layoutHasDockedSidebar,
@@ -82,8 +84,9 @@ test('the terminal can be toggled only where the bottom panel is docked', () => 
   }
 });
 
-test('every layout declares its three panels', () => {
+test('every layout declares its four panels', () => {
   const workspace = new Set(['docked', 'chat-sidebar', null]);
+  const editor = new Set(['toggle', 'layout', null]);
   const terminal = new Set(['toggle', 'pinned', null]);
   const chat = new Set(['toggle', 'layout', null]);
   for (const mode of LAYOUT_MODES) {
@@ -91,12 +94,25 @@ test('every layout declares its three panels', () => {
     assert.ok(workspace.has(panels.workspace), `${mode} workspace`);
     assert.ok(terminal.has(panels.terminal), `${mode} terminal`);
     assert.ok(chat.has(panels.chat), `${mode} chat`);
+    assert.ok(editor.has(panels.editor), `${mode} editor`);
   }
-  assert.deepEqual(layoutPanels('nonexistent'), { workspace: null, terminal: null, chat: null });
+  assert.deepEqual(layoutPanels('nonexistent'), { workspace: null, editor: null, terminal: null, chat: null });
 });
 
 test('the review layout offers no panel toggles', () => {
-  assert.deepEqual(layoutPanels('review'), { workspace: null, terminal: null, chat: null });
+  assert.deepEqual(layoutPanels('review'), { workspace: null, editor: null, terminal: null, chat: null });
+});
+
+test('only the IDE layout lets the editor be hidden and the terminal take the chat slot', () => {
+  assert.equal(layoutAllowsEditorToggle('ide'), true);
+  assert.equal(layoutAllowsTerminalRight('ide'), true);
+  for (const mode of ['studio', 'study', 'cli', 'chat', 'chat-bottom', 'review', undefined]) {
+    assert.equal(layoutAllowsEditorToggle(mode), false, `${mode} editor toggle`);
+    assert.equal(layoutAllowsTerminalRight(mode), false, `${mode} terminal right`);
+  }
+  // The layouts built around the editor always show it.
+  assert.equal(layoutPanels('studio').editor, 'layout');
+  assert.equal(layoutPanels('study').editor, 'layout');
 });
 
 test('the chat-first layouts dock the chat-list sidebar', () => {

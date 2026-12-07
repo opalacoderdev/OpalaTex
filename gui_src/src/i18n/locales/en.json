@@ -55,7 +55,20 @@
         "description": "The checkpoints of the agent's changes, to inspect or undo"
       }
     },
+    "emptyIde": {
+      "title": "Every panel is hidden",
+      "hint": "Show one to work with it:",
+      "editor": "Editor",
+      "terminal": "Terminal",
+      "chat": "Chat"
+    },
     "panels": {
+      "editor": {
+        "show": "Show editor",
+        "hide": "Hide editor",
+        "absent": "The {{layout}} layout has no editor",
+        "isLayout": "The editor is always shown in the {{layout}} layout"
+      },
       "workspace": {
         "show": "Show workspace files",
         "hide": "Hide workspace files",
@@ -656,6 +669,9 @@
     "collapsePanel": "Collapse Panel",
     "restorePanel": "Restore Panel",
     "maximizePanel": "Maximize Panel",
+    "moveToRight": "Move panel to the right, in place of the chat",
+    "moveToBottom": "Move panel under the editor",
+    "hidePanel": "Hide panel",
     "noLogs": "No logs generated. Send a prompt in the chat to start...",
     "noProblems": "No problems detected.",
     "errorIn": "Error in {{tool}}:",

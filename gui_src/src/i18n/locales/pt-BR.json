@@ -55,7 +55,20 @@
         "description": "Os checkpoints das alterações do agente, para inspecionar ou desfazer"
       }
     },
+    "emptyIde": {
+      "title": "Todos os painéis estão ocultos",
+      "hint": "Mostre um para trabalhar com ele:",
+      "editor": "Editor",
+      "terminal": "Terminal",
+      "chat": "Chat"
+    },
     "panels": {
+      "editor": {
+        "show": "Mostrar editor",
+        "hide": "Ocultar editor",
+        "absent": "O layout {{layout}} não tem editor",
+        "isLayout": "O editor sempre aparece no layout {{layout}}"
+      },
       "workspace": {
         "show": "Mostrar arquivos do workspace",
         "hide": "Ocultar arquivos do workspace",
@@ -656,6 +669,9 @@
     "collapsePanel": "Recolher Painel",
     "restorePanel": "Restaurar Painel",
     "maximizePanel": "Maximizar Painel",
+    "moveToRight": "Mover o painel para a direita, no lugar do chat",
+    "moveToBottom": "Mover o painel para baixo do editor",
+    "hidePanel": "Ocultar painel",
     "noLogs": "Nenhum log gerado. Envie uma instrução no chat para iniciar...",
     "noProblems": "Nenhum problema detectado.",
     "errorIn": "Erro em {{tool}}:",

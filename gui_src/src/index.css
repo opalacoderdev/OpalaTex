@@ -1060,6 +1060,31 @@ input:focus, select:focus, textarea:focus {
   min-height: 0;
 }
 
+/* The IDE layout with the editor, the terminal and the chat all hidden
+   (utils/ideArrangement.js): the centre offers them back instead of staying
+   blank. */
+.vscode-ide-empty {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--vscode-text-subtle);
+}
+
+.vscode-ide-empty-title {
+  font-size: 14px;
+  color: var(--vscode-text-fg);
+}
+
+.vscode-ide-empty-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
 .vscode-editor-group {
   display: flex;
   flex-direction: column;
@@ -1341,6 +1366,7 @@ input:focus, select:focus, textarea:focus {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding: 0 16px;
 }
 
@@ -1348,6 +1374,13 @@ input:focus, select:focus, textarea:focus {
   display: flex;
   gap: 16px;
   height: 100%;
+  /* In a narrow cell (the IDE layout's right slot) the tabs scroll sideways
+     rather than wrap and push the header's buttons out. */
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  /* The offset parent of its tabs, so BottomPanel can scroll one into view. */
+  position: relative;
 }
 
 .vscode-bottom-tab {
@@ -1359,6 +1392,8 @@ input:focus, select:focus, textarea:focus {
   align-items: center;
   cursor: pointer;
   height: 100%;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .vscode-bottom-tab.active {

@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState, useEffect } from 'react';
-import { AlertCircle, Bot, Trash, Maximize2, Minimize2, ChevronUp, ChevronDown, Plus, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { AlertCircle, Bot, Trash, Maximize2, Minimize2, ChevronUp, ChevronDown, PanelBottom, PanelRight, Plus, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useTextContextMenu } from '../hooks/useTextContextMenu.js';
 import { readSelectionWithin } from '../utils/documentSelection.js';
@@ -45,9 +45,32 @@ export default function BottomPanel({
   // The CLI layout makes the panel the centre of the window, so it can be
   // neither collapsed nor maximized there and those two buttons are not shown.
   isPinned = false,
+  // The IDE layout can put the panel in a cell of its own instead of under the
+  // editor: on the right, in the chat's slot, or in the centre when the editor
+  // is hidden (utils/ideArrangement.js). In a cell there is no tab strip to
+  // collapse to, so the collapse button hides the panel, and there is nothing
+  // to maximize over.
+  isInCell = false,
+  // Where the IDE layout keeps the panel ('bottom' | 'right'), and how to move
+  // it. Null outside the IDE layout, where the panel has one place.
+  terminalPosition = null,
+  onMoveTerminal = null,
 }) {
   const { t } = useTranslation();
   const contentRef = useRef(null);
+  const tabListRef = useRef(null);
+  // In a narrow cell the tab list scrolls sideways (index.css), so the active
+  // tab is brought into view rather than left scrolled off the end. Only the
+  // list's own scroll offset moves; nothing around it is scrolled.
+  useEffect(() => {
+    const list = tabListRef.current;
+    const active = list?.querySelector('.vscode-bottom-tab.active');
+    if (!list || !active) return;
+    const start = active.offsetLeft;
+    const end = start + active.offsetWidth;
+    if (start < list.scrollLeft) list.scrollLeft = start;
+    else if (end > list.scrollLeft + list.clientWidth) list.scrollLeft = end - list.clientWidth;
+  }, [activeBottomTab, isInCell, fillContainer]);
   const logsContainerRef = useRef(null);
   const logScrollFrameRef = useRef(null);
   const terminalInstancesRef = useRef({});
@@ -194,7 +217,7 @@ export default function BottomPanel({
       >
         {/* Tab header */}
         <div className="vscode-bottom-tabs">
-          <div className="vscode-bottom-tab-list">
+          <div className="vscode-bottom-tab-list" ref={tabListRef}>
             {['output', 'problems', 'thinking', 'terminal'].map((tab) => (
               <span
                 key={tab}
@@ -267,7 +290,27 @@ export default function BottomPanel({
                 </button>
               </div>
             )}
-            {!isPinned && (
+            {onMoveTerminal && (
+              <button
+                onClick={() => onMoveTerminal(terminalPosition === 'right' ? 'bottom' : 'right')}
+                style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--vscode-text-subtle)' }}
+                title={terminalPosition === 'right' ? t('bottomPanel.moveToBottom') : t('bottomPanel.moveToRight')}
+                aria-label={terminalPosition === 'right' ? t('bottomPanel.moveToBottom') : t('bottomPanel.moveToRight')}
+              >
+                {terminalPosition === 'right' ? <PanelBottom size={12} /> : <PanelRight size={12} />}
+              </button>
+            )}
+            {!isPinned && isInCell && (
+              <button
+                onClick={() => setIsTerminalCollapsed(true)}
+                style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--vscode-text-subtle)' }}
+                title={t('bottomPanel.hidePanel')}
+                aria-label={t('bottomPanel.hidePanel')}
+              >
+                <X size={14} />
+              </button>
+            )}
+            {!isPinned && !isInCell && (
             <button
               onClick={() => {
                 if (isBottomMaximized) {
@@ -282,7 +325,7 @@ export default function BottomPanel({
               {isTerminalCollapsed ? <ChevronUp size={14} /> : isBottomMaximized ? <Minimize2 size={12} /> : <ChevronDown size={14} />}
             </button>
             )}
-            {!isPinned && !isTerminalCollapsed && !isBottomMaximized && (
+            {!isPinned && !isInCell && !isTerminalCollapsed && !isBottomMaximized && (
               <button
                 onClick={onToggleMaximizeBottom}
                 style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--vscode-text-subtle)' }}
