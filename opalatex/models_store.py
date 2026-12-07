@@ -7,6 +7,11 @@ from urllib import error as urllib_error
 from urllib import request as urllib_request
 
 from .config import DEFAULT_DB_PATH, get_opalatex_home
+from .reasoning_effort import (
+    REASONING_EFFORT_LEVELS,
+    effort_is_supported,
+    normalize_supported_reasoning_efforts,
+)
 
 _DEFAULT_MODELS_STORE_PATH = Path(get_opalatex_home()) / "models.json"
 _MODELS_STORE_PATH = _DEFAULT_MODELS_STORE_PATH
@@ -56,6 +61,7 @@ RESERVED_EXTRA_MODEL_PARAM_NAMES = frozenset({
     "prompt_features", "orchestrator_policy", "supports_image_generation", "image_route", "num_ctx",
     "discovered_num_ctx",
     "supports_speech_synthesis", "speech_route",
+    "supported_reasoning_efforts",
     "think", "extra_model_params",
     "temperature", "max_tokens", "seed", "top_p", "top_k", "min_p",
     "frequency_penalty", "presence_penalty", "repetition_penalty", "reasoning_effort",
@@ -67,6 +73,10 @@ RESERVED_EXTRA_MODEL_PARAM_NAMES = frozenset({
 })
 _EXTRA_MODEL_PARAM_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
 _MAX_EXTRA_MODEL_PARAMS = 100
+
+#: Values the catalog's `reasoning_effort` field accepts. `none` means "send no
+#: effort" (`config.sanitize_litellm_kwargs_for_model`).
+_CATALOG_REASONING_EFFORTS = ("none",) + REASONING_EFFORT_LEVELS
 
 
 def normalize_extra_model_params(params: Any, *, strict: bool = False) -> Dict[str, Any]:
@@ -257,10 +267,15 @@ def normalize_model_entry(model: Dict[str, Any]) -> Dict[str, Any]:
         entry["repetition_penalty"] = None
 
     _reasoning_effort = str(entry.get("reasoning_effort") or "").strip().lower()
-    if _reasoning_effort in ("none", "low", "medium", "high", "xhigh"):
+    if _reasoning_effort in _CATALOG_REASONING_EFFORTS:
         entry["reasoning_effort"] = _reasoning_effort
     else:
         entry["reasoning_effort"] = None
+    # The effort levels the provider accepts for this model (empty: not
+    # declared, every level is let through). See `opalatex.reasoning_effort`.
+    entry["supported_reasoning_efforts"] = normalize_supported_reasoning_efforts(
+        entry.get("supported_reasoning_efforts")
+    )
     # Image generation is a separate capability from chat, not a stronger form of
     # it: a diffusion model answers /v1/images/generations and nothing else, so a
     # catalog entry that declares it is never a candidate for the orchestrator or
@@ -1051,11 +1066,23 @@ def validate_model_inference_params(model_data: Dict[str, Any]) -> None:
         except (TypeError, ValueError):
             raise ValueError("Repetition penalty must be a non-negative number")
 
+    supported = normalize_supported_reasoning_efforts(
+        model_data.get("supported_reasoning_efforts"), strict=True
+    )
     effort = model_data.get("reasoning_effort")
     if effort not in (None, ""):
         clean_effort = str(effort).strip().lower()
-        if clean_effort not in ("none", "low", "medium", "high", "xhigh"):
-            raise ValueError("Reasoning effort must be one of: none, low, medium, high, xhigh")
+        if clean_effort not in _CATALOG_REASONING_EFFORTS:
+            raise ValueError(
+                "Reasoning effort must be one of: " + ", ".join(_CATALOG_REASONING_EFFORTS)
+            )
+        # The catalog's own default must be one the model takes, or every turn
+        # that follows the catalog would fail at the provider.
+        if not effort_is_supported(supported, clean_effort):
+            raise ValueError(
+                f"Reasoning effort '{clean_effort}' is not among the model's supported "
+                f"reasoning efforts ({', '.join(supported)})"
+            )
 
 
 def add_or_update_model(model_data: Dict[str, Any]) -> None:

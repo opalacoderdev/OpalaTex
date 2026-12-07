@@ -621,7 +621,11 @@
     "globalDefaultModel": "Padrão global: {{model}}",
     "chatModelSaveFailed": "Não foi possível salvar o modelo do chat: {{message}}",
     "agentsCount": "Agentes: {{count}}",
-    "agentsWorkingTooltip": "Agentes trabalhando agora: {{breakdown}}"
+    "agentsWorkingTooltip": "Agentes trabalhando agora: {{breakdown}}",
+    "reasoningEffortMax": "Máximo",
+    "reasoningEffortMaxDesc": "O máximo de raciocínio que o modelo permite",
+    "reasoningEffortNotAccepted": "Não aceito pelo modelo deste chat. Escolha outro nível.",
+    "reasoningEffortNotAcceptedTooltip": "O esforço de raciocínio deste chat ({{level}}) não é aceito pelo modelo, então a próxima mensagem vai falhar. Aceitos: {{levels}}."
   },
   "chatSidebar": {
     "newChat": "Novo Chat",
@@ -1254,7 +1258,9 @@
       "chat_multimodalHint": "Para modelos que devolvem a imagem dentro de uma resposta de chat, como o gemini-2.5-flash-image. Use quando o modelo servir para refinar a imagem conversando."
     },
     "supportsSpeechSynthesisLabel": "Síntese de voz (texto para fala)",
-    "supportsSpeechSynthesisHint": "Esta entrada responde a /v1/audio/speech e é usada apenas para pronúncia, nunca para chat. Cobre provedores hospedados e qualquer servidor local compatível com OpenAI (Kokoro-FastAPI, openedai-speech, LocalAI, Piper) registrado com seu api_base."
+    "supportsSpeechSynthesisHint": "Esta entrada responde a /v1/audio/speech e é usada apenas para pronúncia, nunca para chat. Cobre provedores hospedados e qualquer servidor local compatível com OpenAI (Kokoro-FastAPI, openedai-speech, LocalAI, Piper) registrado com seu api_base.",
+    "supportedReasoningEffortsLabel": "Esforços de raciocínio suportados",
+    "supportedReasoningEffortsHint": "Os níveis que o provedor aceita para este modelo. Deixe todos desmarcados se não souber: aí qualquer nível é enviado. Se marcados, o chat oferece só esses níveis e nenhum outro é enviado."
   },
   "connectionForm": {
     "addTitle": "Adicionar Conexão",
@@ -1561,7 +1567,8 @@
     "optionXHigh": "Muito Alto",
     "optionAll": "Todos",
     "yes": "sim",
-    "no": "não"
+    "no": "não",
+    "optionMax": "Máximo"
   },
   "chat": {
     "searchChats": "Buscar Chats",

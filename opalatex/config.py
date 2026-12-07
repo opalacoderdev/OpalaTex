@@ -848,6 +848,7 @@ def get_agent_llm_kwargs(
     store_api_base = None
     store_api_key = None
     store_supports_thinking = False
+    store_supported_efforts: list[str] = []
     store_extra_model_params = {}
     store_inference_params = {}
     session_api_base = None
@@ -859,6 +860,7 @@ def get_agent_llm_kwargs(
             store_api_base = store_model.get("api_base")
             store_api_key = store_model.get("api_key")
             store_supports_thinking = bool(store_model.get("supports_thinking", False))
+            store_supported_efforts = list(store_model.get("supported_reasoning_efforts") or [])
             store_extra_model_params = dict(store_model.get("extra_model_params") or {})
             for p in (
                 "temperature", "max_tokens", "seed", "top_p", "top_k", "min_p",
@@ -878,6 +880,15 @@ def get_agent_llm_kwargs(
     merged.update(project_llm_params)
     if reasoning_effort_override is not None and store_supports_thinking:
         merged["reasoning_effort"] = reasoning_effort_override
+    # A model that declares the levels it accepts is never sent another one: the
+    # provider would refuse it (GLM-5.4 answers `medium` with a misleading
+    # "does not support disabling thinking"), and moving the request to a
+    # neighbouring level would run it at an effort nobody chose.
+    if store_supports_thinking:
+        from .reasoning_effort import require_supported_effort
+        require_supported_effort(
+            resolved_model, store_supported_efforts, merged.get("reasoning_effort")
+        )
 
     active_session = None
     try:
@@ -970,8 +981,9 @@ def get_agent_llm_kwargs(
 # `ollama_chat/glm-5.3:cloud`, which answers `HTTP 400 invalid think value` for
 # anything outside `high`/`medium`/`low`/`max`/`true`/`false` -- so the catalog's
 # `none` and `xhigh` are deliberately absent and resolve to a boolean instead.
-# `max` is omitted because no catalog field offers it.
-_PROVIDER_THINK_LEVELS = frozenset({"low", "medium", "high"})
+# `max` is a catalog level since models may declare it in
+# `supported_reasoning_efforts` (`opalatex.reasoning_effort`).
+_PROVIDER_THINK_LEVELS = frozenset({"low", "medium", "high", "max"})
 
 
 def resolve_think_request(

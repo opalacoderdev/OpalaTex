@@ -672,7 +672,7 @@ _CATALOG_ACTIONS = ("list", "show", "add", "set", "remove")
     "/models",
     usage="[list | show <id> | add key=value... | set <id> key=value... | remove <id>]",
     description="Show the models this project uses, or manage the model catalog",
-    details='A usable model is two records: a provider connection holding the\ncredentials (/providers), and a catalog entry naming a model under it.\n\nExamples:\n  /models                                  what this project runs on\n  /models list                             every model in the catalog\n  /models show ollama/gemma4:26b           one entry in full\n  /models add name=gemma4:26b connection=ollama-gil num_ctx=65000 supports_thinking=true\n  /models add name=gpt-4o-mini connection=openai temperature=0.3\n  /models set ollama/gemma4:26b profile=light policy=delegate\n  /models remove ollama/gemma4:26b\n\nThen point the project at it with /set-main-model <id>.\n\nFields: name, connection (=connection_id), id, num_ctx (=context),\n  supports_thinking (=thinking), requires_single_system_message,\n  prompt_profile (=profile: full|light|tiny), orchestrator_policy (=policy:\n  direct|delegate), temperature, max_tokens, seed, top_p, top_k, min_p,\n  frequency_penalty, presence_penalty, repetition_penalty, reasoning_effort,\n  supports_image_generation, image_route, supports_speech_synthesis, speech_route.\n\nAny other field is refused, so a typo cannot become an invisible setting.\nA parameter you do want sent to the provider is written extra.<name>=<value>,\nfor example extra.keep_alive=30m. Quote values with spaces.',
+    details='A usable model is two records: a provider connection holding the\ncredentials (/providers), and a catalog entry naming a model under it.\n\nExamples:\n  /models                                  what this project runs on\n  /models list                             every model in the catalog\n  /models show ollama/gemma4:26b           one entry in full\n  /models add name=gemma4:26b connection=ollama-gil num_ctx=65000 supports_thinking=true\n  /models add name=gpt-4o-mini connection=openai temperature=0.3\n  /models set ollama/gemma4:26b profile=light policy=delegate\n  /models remove ollama/gemma4:26b\n\nThen point the project at it with /set-main-model <id>.\n\nFields: name, connection (=connection_id), id, num_ctx (=context),\n  supports_thinking (=thinking), requires_single_system_message,\n  prompt_profile (=profile: full|light|tiny), orchestrator_policy (=policy:\n  direct|delegate), temperature, max_tokens, seed, top_p, top_k, min_p,\n  frequency_penalty, presence_penalty, repetition_penalty, reasoning_effort,\n  supported_reasoning_efforts (=efforts: comma-separated levels of low,\n  medium, high, xhigh, max that the provider accepts; none clears),\n  supports_image_generation, image_route, supports_speech_synthesis, speech_route.\n\nAny other field is refused, so a typo cannot become an invisible setting.\nA parameter you do want sent to the provider is written extra.<name>=<value>,\nfor example extra.keep_alive=30m. Quote values with spaces.',
 )
 async def cmd_models(state: REPLState, _args: list[str]) -> None:
     # With a subcommand this is the catalog (opalatex/cli_catalog.py); bare, it
@@ -1276,13 +1276,26 @@ async def cmd_chat(state: REPLState, args: list[str]) -> str | None:
     return "continue"
 
 
-@_registry.register("/effort", usage="[default | low | medium | high | xhigh]",
+@_registry.register("/effort", usage="[default | low | medium | high | xhigh | max]",
                     description="Choose the reasoning effort of this chat",
-                    cli_only=True, details='Examples:\n  /effort            pick from a menu (the current one is marked)\n  /effort low        think less in this chat, whatever the model catalog says\n  /effort default    follow the model catalog again\n\nThe setting belongs to the current chat and applies to its orchestrator\nand its workers from the next turn on. It has an effect only on a model\nwhose catalog entry declares thinking support.')
+                    cli_only=True, details="\n".join((
+                        "Examples:",
+                        "  /effort            pick from a menu (the current one is marked)",
+                        "  /effort low        think less in this chat, whatever the model catalog says",
+                        "  /effort default    follow the model catalog again",
+                        "",
+                        "The setting belongs to the current chat and applies to its orchestrator",
+                        "and its workers from the next turn on. It has an effect only on a model",
+                        "whose catalog entry declares thinking support.",
+                        "",
+                        "Only the levels the chat's models accept are offered: a model whose catalog",
+                        "entry lists supported_reasoning_efforts takes no other level. A model that",
+                        "lists none is offered low, medium, high and xhigh.",
+                    )))
 async def cmd_effort(state: REPLState, args: list[str]) -> str | None:
     from .config import get_agent_model
     from .models_store import get_model, get_model_by_runtime_id, resolve_runtime_model_id
-    from .project import CHAT_REASONING_EFFORTS
+    from .reasoning_effort import offered_reasoning_efforts
 
     chat_id = state.project.current_chat_id
     requested = " ".join(args).strip().lower()
@@ -1290,17 +1303,40 @@ async def cmd_effort(state: REPLState, args: list[str]) -> str | None:
         T.info(_("cli_no_chats"))
         return "continue"
 
+    # The models and their catalog entries are resolved the way
+    # `build_chat_orchestrator`, `run_skill` and `get_agent_llm_kwargs` resolve them.
+    orchestrator = get_agent_model("memgpt", get_agent_model("chat_agent", state.project.active_model or ""))
+    worker = get_agent_model("worker", state.project.active_worker_model or state.project.active_model or "")
+
+    def _entry(model: str) -> dict | None:
+        return get_model(model) or get_model_by_runtime_id(resolve_runtime_model_id(model))
+
+    reasoning_entries = [
+        entry for entry in (_entry(m) for m in (orchestrator, worker) if m)
+        if entry and entry.get("supports_thinking")
+    ]
+    # The effort reaches every reasoning model of the chat at once, so a level is
+    # offered only when each of them accepts it.
+    offered = offered_reasoning_efforts(
+        entry.get("supported_reasoning_efforts") for entry in reasoning_entries
+    )
+    levels = ", ".join(offered) or "-"
+
     if not requested:
         current = state.store.get_chat_reasoning_effort(state.project.name, chat_id)
-        options = [("default", _("cli_effort_follow_catalog"))] + [(e, e) for e in CHAT_REASONING_EFFORTS]
+        options = [("default", _("cli_effort_follow_catalog"))] + [(e, e) for e in offered]
         choice = await T.achoose(_("cli_effort_pick"), options, current=current or "default")
         if choice is None:
             T.info(_("cli_effort_current", effort=current) if current else _("cli_effort_default"))
             return "continue"
         requested = choice
 
-    if requested != "default" and requested not in CHAT_REASONING_EFFORTS:
-        T.error(_escape(_("cli_usage_effort")))
+    if requested != "default" and requested not in offered:
+        from .project import CHAT_REASONING_EFFORTS
+        if requested in CHAT_REASONING_EFFORTS:
+            T.error(_escape(_("cli_effort_unsupported", effort=requested, levels=levels)))
+        else:
+            T.error(_escape(_("cli_usage_effort", levels=levels)))
         return "continue"
 
     stored = state.store.set_chat_reasoning_effort(
@@ -1311,16 +1347,8 @@ async def cmd_effort(state: REPLState, args: list[str]) -> str | None:
     T.success(_("cli_effort_set", effort=stored) if stored else _("cli_effort_cleared"))
     # Saved either way, but said plainly: on a model that does not reason there
     # is no effort to change, and a setting that silently does nothing reads as
-    # a broken one. The models and their catalog entries are resolved the way
-    # `build_chat_orchestrator`, `run_skill` and `get_agent_llm_kwargs` resolve them.
-    orchestrator = get_agent_model("memgpt", get_agent_model("chat_agent", state.project.active_model or ""))
-    worker = get_agent_model("worker", state.project.active_worker_model or state.project.active_model or "")
-
-    def _reasons(model: str) -> bool:
-        entry = get_model(model) or get_model_by_runtime_id(resolve_runtime_model_id(model))
-        return bool(entry and entry.get("supports_thinking"))
-
-    if stored and (orchestrator or worker) and not any(_reasons(m) for m in (orchestrator, worker) if m):
+    # a broken one.
+    if stored and (orchestrator or worker) and not reasoning_entries:
         T.warning(_("cli_effort_no_thinking"))
     return "continue"
 

@@ -101,7 +101,7 @@ def test_clearing_the_effort_returns_the_chat_to_the_catalog(store):
     assert store.list_chat_reasoning_efforts("myproj") == {}
 
 
-@pytest.mark.parametrize("bad", ["none", "max", "true", "fast"])
+@pytest.mark.parametrize("bad", ["none", "extreme", "true", "fast"])
 def test_an_unknown_level_is_refused_and_nothing_is_stored(store, bad):
     store.set_chat_reasoning_effort("myproj", "second", "medium")
     with pytest.raises(ValueError):
@@ -337,7 +337,7 @@ def test_the_endpoint_clears_the_effort_with_an_empty_value(store, api):
 @pytest.mark.parametrize(
     "payload, expected_status",
     [
-        ({"project_name": "myproj", "chat_id": "second", "reasoning_effort": "max"}, 400),
+        ({"project_name": "myproj", "chat_id": "second", "reasoning_effort": "extreme"}, 400),
         ({"project_name": "myproj", "chat_id": "second"}, 400),
         ({"project_name": "myproj", "reasoning_effort": "low"}, 400),
         ({"project_name": "myproj", "chat_id": "gone", "reasoning_effort": "low"}, 404),

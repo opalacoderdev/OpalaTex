@@ -15,6 +15,7 @@ import {
 } from '../../utils/promptProfiles';
 import { useModelCatalog } from '../../contexts/ModelCatalogProvider';
 import PromptFeaturesModal from './PromptFeaturesModal';
+import { CHAT_REASONING_EFFORTS } from '../../utils/chatReasoningEffort.js';
 
 const NEW_CONNECTION_VALUE = '__new_connection__';
 
@@ -68,6 +69,7 @@ export default function ModelForm({
   const [presencePenalty, setPresencePenalty] = useState('');
   const [repetitionPenalty, setRepetitionPenalty] = useState('');
   const [reasoningEffort, setReasoningEffort] = useState('');
+  const [supportedEfforts, setSupportedEfforts] = useState([]);
   const [extraModelParams, setExtraModelParams] = useState([]);
   const [supportsImageGeneration, setSupportsImageGeneration] = useState(false);
   const [imageRoute, setImageRoute] = useState('images_api');
@@ -95,6 +97,7 @@ export default function ModelForm({
       setPresencePenalty(editingModel.presence_penalty !== undefined && editingModel.presence_penalty !== null ? String(editingModel.presence_penalty) : '');
       setRepetitionPenalty(editingModel.repetition_penalty !== undefined && editingModel.repetition_penalty !== null ? String(editingModel.repetition_penalty) : '');
       setReasoningEffort(editingModel.reasoning_effort || '');
+      setSupportedEfforts(Array.isArray(editingModel.supported_reasoning_efforts) ? editingModel.supported_reasoning_efforts : []);
       setExtraModelParams(extraModelParamsToRows(editingModel.extra_model_params));
       setSupportsImageGeneration(!!editingModel.supports_image_generation);
       setImageRoute(editingModel.image_route || 'images_api');
@@ -117,6 +120,7 @@ export default function ModelForm({
       setPresencePenalty('');
       setRepetitionPenalty('');
       setReasoningEffort('');
+      setSupportedEfforts([]);
       setExtraModelParams([]);
       setSupportsImageGeneration(false);
       setImageRoute('images_api');
@@ -148,6 +152,7 @@ export default function ModelForm({
     setPresencePenalty('');
     setRepetitionPenalty('');
     setReasoningEffort('');
+    setSupportedEfforts([]);
     setExtraModelParams([]);
     setSupportsImageGeneration(false);
     setImageRoute('images_api');
@@ -354,6 +359,8 @@ export default function ModelForm({
       presence_penalty: trimmedPresencePenalty !== '' ? Number(trimmedPresencePenalty) : null,
       repetition_penalty: trimmedRepetitionPenalty !== '' ? Number(trimmedRepetitionPenalty) : null,
       reasoning_effort: reasoningEffort.trim() ? reasoningEffort.trim() : null,
+      // Ordered by depth, as the backend stores it (opalatex/reasoning_effort.py).
+      supported_reasoning_efforts: CHAT_REASONING_EFFORTS.filter(level => supportedEfforts.includes(level)),
       extra_model_params: parsedExtraParams.params,
       supports_image_generation: supportsImageGeneration,
       image_route: supportsImageGeneration ? imageRoute : '',
@@ -368,6 +375,14 @@ export default function ModelForm({
         ? t('modelForm.saveError')
         : result.error);
     }
+  };
+
+  const effortOptionLabels = {
+    low: t('common.optionLow', 'Low'),
+    medium: t('common.optionMedium', 'Medium'),
+    high: t('common.optionHigh', 'High'),
+    xhigh: t('common.optionXHigh', 'Extra high'),
+    max: t('common.optionMax', 'Max'),
   };
 
   return (
@@ -670,6 +685,7 @@ export default function ModelForm({
                   <option value="medium">{t('common.optionMedium', 'Medium')}</option>
                   <option value="high">{t('common.optionHigh', 'High')}</option>
                   <option value="xhigh">{t('common.optionXHigh', 'Extra high')}</option>
+                  <option value="max">{t('common.optionMax', 'Max')}</option>
                 </select>
               </div>
             </div>
@@ -741,6 +757,31 @@ export default function ModelForm({
             {t('modelForm.supportsThinkingHint')}
           </span>
         </div>
+
+        {supportsThinking && (
+          <div className="vscode-form-group">
+            <label style={{ fontSize: '12px' }}>
+              {t('modelForm.supportedReasoningEffortsLabel', 'Supported reasoning efforts')}
+            </label>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
+              {CHAT_REASONING_EFFORTS.map(level => (
+                <label key={level} style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '12px' }}>
+                  <input
+                    type="checkbox"
+                    checked={supportedEfforts.includes(level)}
+                    onChange={e => setSupportedEfforts(prev => (
+                      e.target.checked ? [...prev, level] : prev.filter(item => item !== level)
+                    ))}
+                  />
+                  {effortOptionLabels[level]}
+                </label>
+              ))}
+            </div>
+            <span style={{ fontSize: '11px', color: 'var(--vscode-descriptionForeground)' }}>
+              {t('modelForm.supportedReasoningEffortsHint', 'The levels the provider accepts for this model. Leave all unchecked when unknown: then any level is sent. When set, the chat offers only these levels and no other is sent.')}
+            </span>
+          </div>
+        )}
 
         <div className="vscode-form-group">
           <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>

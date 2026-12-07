@@ -5,6 +5,7 @@ import {
   catalogReasoning,
   chatReasoningEffort,
   normalizeChatReasoningEffort,
+  offeredReasoningEfforts,
   withChatReasoningEffort,
 } from '../chatReasoningEffort.js';
 
@@ -26,7 +27,8 @@ test('each chat reports its own effort and none means follow the catalog', () =>
 test('a value no level names is not an override', () => {
   assert.equal(normalizeChatReasoningEffort(' HIGH '), 'high');
   assert.equal(normalizeChatReasoningEffort('none'), '');
-  assert.equal(normalizeChatReasoningEffort('max'), '');
+  assert.equal(normalizeChatReasoningEffort('max'), 'max');
+  assert.equal(normalizeChatReasoningEffort('extreme'), '');
   assert.equal(normalizeChatReasoningEffort(null), '');
 });
 
@@ -46,7 +48,26 @@ test('the catalog decides whether a model has an effort to change', () => {
     { id: 'ollama/glm:cloud', supports_thinking: true, reasoning_effort: 'high' },
     { id: 'openai/plain', supports_thinking: false, reasoning_effort: null },
   ];
-  assert.deepEqual(catalogReasoning(models, 'ollama/glm:cloud'), { supportsThinking: true, effort: 'high' });
-  assert.deepEqual(catalogReasoning(models, 'openai/plain'), { supportsThinking: false, effort: '' });
-  assert.deepEqual(catalogReasoning(models, 'not/in-catalog'), { supportsThinking: false, effort: '' });
+  assert.deepEqual(catalogReasoning(models, 'ollama/glm:cloud'), { supportsThinking: true, effort: 'high', supportedEfforts: [] });
+  assert.deepEqual(catalogReasoning(models, 'openai/plain'), { supportsThinking: false, effort: '', supportedEfforts: [] });
+  assert.deepEqual(catalogReasoning(models, 'not/in-catalog'), { supportsThinking: false, effort: '', supportedEfforts: [] });
+});
+
+test('only the levels every reasoning model of the chat accepts are offered', () => {
+  const models = [
+    { id: 'openai/glm-5.4', supports_thinking: true, supported_reasoning_efforts: ['low', 'high', 'max'] },
+    { id: 'openai/gpt', supports_thinking: true, supported_reasoning_efforts: ['low', 'medium', 'high'] },
+    { id: 'ollama/free', supports_thinking: true },
+    { id: 'openai/plain', supports_thinking: false, supported_reasoning_efforts: ['high'] },
+  ];
+  const glm = catalogReasoning(models, 'openai/glm-5.4');
+  assert.deepEqual(glm.supportedEfforts, ['low', 'high', 'max']);
+  // Undeclared everywhere: the default levels, without max.
+  assert.deepEqual(offeredReasoningEfforts([catalogReasoning(models, 'ollama/free')]), ['low', 'medium', 'high', 'xhigh']);
+  // One declared list narrows the choice; an undeclared worker does not.
+  assert.deepEqual(offeredReasoningEfforts([glm, catalogReasoning(models, 'ollama/free')]), ['low', 'high', 'max']);
+  // Two declared lists: only the common levels.
+  assert.deepEqual(offeredReasoningEfforts([glm, catalogReasoning(models, 'openai/gpt')]), ['low', 'high']);
+  // A model that does not reason receives no effort, so its list does not count.
+  assert.deepEqual(offeredReasoningEfforts([catalogReasoning(models, 'openai/plain'), glm]), ['low', 'high', 'max']);
 });

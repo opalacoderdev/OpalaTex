@@ -7,7 +7,7 @@ import { readClipboard, readClipboardImage } from '../utils/clipboard.js';
 import { base64ImageToFile, clipboardHasText, extractClipboardFiles, pastedImageName } from '../utils/clipboardAttachments.js';
 import { isLocalModelId } from '../utils/models.js';
 import { readChatCompact, writeChatCompact } from '../utils/chatCompact.js';
-import { catalogReasoning, chatReasoningEffort, withChatReasoningEffort } from '../utils/chatReasoningEffort.js';
+import { catalogReasoning, chatReasoningEffort, offeredReasoningEfforts, withChatReasoningEffort } from '../utils/chatReasoningEffort.js';
 import { stripInlineReasoning } from '../utils/thinkTags.js';
 import { formatTokenCount } from '../utils/chatCompaction.js';
 import { useTextContextMenu } from '../hooks/useTextContextMenu.js';
@@ -1715,7 +1715,19 @@ export default function ChatPanel({
       medium: t('chatPanel.reasoningEffortMedium', 'Medium'),
       high: t('chatPanel.reasoningEffortHigh', 'High'),
       xhigh: t('chatPanel.reasoningEffortXHigh', 'Extra high'),
+      max: t('chatPanel.reasoningEffortMax', 'Max'),
     };
+    const levelOptions = {
+      low: { desc: t('chatPanel.reasoningEffortLowDesc', 'Quick answers, little thinking'), color: 'var(--vscode-fg-teal, #4ec9b0)' },
+      medium: { desc: t('chatPanel.reasoningEffortMediumDesc', 'Balanced'), color: '#e5a84b' },
+      high: { desc: t('chatPanel.reasoningEffortHighDesc', 'Thinks longer before answering'), color: '#c586c0' },
+      xhigh: { desc: t('chatPanel.reasoningEffortXHighDesc', 'Deepest level the provider offers'), color: '#d16969' },
+      max: { desc: t('chatPanel.reasoningEffortMaxDesc', 'Maximum reasoning the model allows'), color: '#d16969' },
+    };
+    // Only the levels the chat's reasoning models accept (each model's
+    // `supported_reasoning_efforts` in the catalog): another level would be
+    // refused by the provider, or by the backend before the request leaves.
+    const offered = offeredReasoningEfforts([catalog, workerCatalog]);
     const reasoningOptions = [
       {
         key: '',
@@ -1725,37 +1737,31 @@ export default function ChatPanel({
           : t('chatPanel.reasoningEffortDefaultDesc', 'Follows the model catalog'),
         color: 'var(--vscode-descriptionForeground, #999999)',
       },
-      {
-        key: 'low',
-        label: levelLabels.low,
-        desc: t('chatPanel.reasoningEffortLowDesc', 'Quick answers, little thinking'),
-        color: 'var(--vscode-fg-teal, #4ec9b0)',
-      },
-      {
-        key: 'medium',
-        label: levelLabels.medium,
-        desc: t('chatPanel.reasoningEffortMediumDesc', 'Balanced'),
-        color: '#e5a84b',
-      },
-      {
-        key: 'high',
-        label: levelLabels.high,
-        desc: t('chatPanel.reasoningEffortHighDesc', 'Thinks longer before answering'),
-        color: '#c586c0',
-      },
-      {
-        key: 'xhigh',
-        label: levelLabels.xhigh,
-        desc: t('chatPanel.reasoningEffortXHighDesc', 'Deepest level the provider offers'),
-        color: '#d16969',
-      },
+      ...offered.map(level => ({ key: level, label: levelLabels[level], ...levelOptions[level] })),
     ];
+    // A level saved before the chat's model changed (or before the catalog
+    // declared its levels) stays visible as what the chat holds, marked as
+    // refused, rather than being shown as something it is not.
+    if (chatEffort && !offered.includes(chatEffort)) {
+      reasoningOptions.push({
+        key: chatEffort,
+        label: levelLabels[chatEffort] || chatEffort,
+        desc: t('chatPanel.reasoningEffortNotAccepted', "Not accepted by this chat's model. Pick another level."),
+        color: 'var(--vscode-errorForeground, #f48771)',
+        unsupported: true,
+      });
+    }
     const currentOption = reasoningOptions.find(opt => opt.key === chatEffort) || reasoningOptions[0];
     // The override applies to the orchestrator and its workers, but only
     // reaches a model whose catalog entry declares thinking; with neither model
     // reasoning, a control that silently does nothing would read as a broken one.
     const unavailable = !activeProject || !activeChatId || !anyModelReasons;
-    const title = !activeProject || !activeChatId || anyModelReasons
+    const title = currentOption.unsupported && anyModelReasons
+      ? t('chatPanel.reasoningEffortNotAcceptedTooltip', "This chat's reasoning effort ({{level}}) is not accepted by its model, so the next message will fail. Accepted: {{levels}}.", {
+        level: currentOption.label,
+        levels: offered.map(level => levelLabels[level]).join(', '),
+      })
+      : !activeProject || !activeChatId || anyModelReasons
       ? t('chatPanel.reasoningEffortTooltip', "Reasoning effort of this chat's orchestrator and workers. Applies from the next message.")
       : t('chatPanel.reasoningEffortUnsupported', 'Neither the orchestrator nor the worker model declares thinking support, so there is no reasoning effort to set. Enable it in Edit Models if a model reasons.');
 

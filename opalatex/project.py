@@ -13,6 +13,7 @@ from .config import DEFAULT_DB_PATH, DEFAULT_MODEL, resolve_display_num_ctx, sna
 from .api_keys import get_env_var_for_model
 from .atomic_file import write_text_atomic
 from .user_memory import normalize_mode as normalize_user_memory_mode
+from .reasoning_effort import REASONING_EFFORT_LEVELS
 
 
 _LEGACY_CLOUD_MODEL_ALIASES = {"OpalaTexCloud", "OpalaTexCloudGemini35Flash"}
@@ -161,8 +162,10 @@ LEGACY_MAIN_CHAT_NAME = "Main Chat"
 #: The empty string is the absence of an override: the chat follows the catalog.
 #: The catalog's ``none`` is not offered here because it is not a level -- at
 #: request time it means "send no effort" (`config.sanitize_litellm_kwargs_for_model`),
-#: which is what clearing the override already does.
-CHAT_REASONING_EFFORTS = ("low", "medium", "high", "xhigh")
+#: which is what clearing the override already does. Every catalog level is
+#: storable; which of them a chat is *offered* depends on its models'
+#: `supported_reasoning_efforts` (`reasoning_effort.offered_reasoning_efforts`).
+CHAT_REASONING_EFFORTS = REASONING_EFFORT_LEVELS
 
 #: The effort a brand-new chat starts with. Deep reasoning is opt-in per chat:
 #: the selector raises it, and clearing it hands the chat back to the catalog.

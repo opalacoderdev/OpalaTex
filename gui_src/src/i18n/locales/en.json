@@ -621,7 +621,11 @@
     "globalDefaultModel": "Global default: {{model}}",
     "chatModelSaveFailed": "Could not save the chat model: {{message}}",
     "agentsCount": "Agents: {{count}}",
-    "agentsWorkingTooltip": "Agents working now: {{breakdown}}"
+    "agentsWorkingTooltip": "Agents working now: {{breakdown}}",
+    "reasoningEffortMax": "Max",
+    "reasoningEffortMaxDesc": "Maximum reasoning the model allows",
+    "reasoningEffortNotAccepted": "Not accepted by this chat's model. Pick another level.",
+    "reasoningEffortNotAcceptedTooltip": "This chat's reasoning effort ({{level}}) is not accepted by its model, so the next message will fail. Accepted: {{levels}}."
   },
   "chatSidebar": {
     "newChat": "New Chat",
@@ -1254,7 +1258,9 @@
       "chat_multimodalHint": "For models that return the image inside a chat reply, such as gemini-2.5-flash-image. Use it when the model is meant to refine an image conversationally."
     },
     "supportsSpeechSynthesisLabel": "Speech synthesis (text to speech)",
-    "supportsSpeechSynthesisHint": "This entry answers /v1/audio/speech and is used only for pronunciation, never for chat. Covers hosted providers and any OpenAI-compatible local server (Kokoro-FastAPI, openedai-speech, LocalAI, Piper) registered with its api_base."
+    "supportsSpeechSynthesisHint": "This entry answers /v1/audio/speech and is used only for pronunciation, never for chat. Covers hosted providers and any OpenAI-compatible local server (Kokoro-FastAPI, openedai-speech, LocalAI, Piper) registered with its api_base.",
+    "supportedReasoningEffortsLabel": "Supported reasoning efforts",
+    "supportedReasoningEffortsHint": "The levels the provider accepts for this model. Leave all unchecked when unknown: then any level is sent. When set, the chat offers only these levels and no other is sent."
   },
   "connectionForm": {
     "addTitle": "Add Connection",
@@ -1561,7 +1567,8 @@
     "optionXHigh": "Extra high",
     "optionAll": "All",
     "yes": "yes",
-    "no": "no"
+    "no": "no",
+    "optionMax": "Max"
   },
   "chat": {
     "searchChats": "Search Chats",

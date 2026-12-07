@@ -57,6 +57,7 @@ _MODEL_FIELDS: dict[str, str] = {
     "presence_penalty": "float",
     "repetition_penalty": "float",
     "reasoning_effort": "str",
+    "supported_reasoning_efforts": "reasoning_efforts",
     "supports_image_generation": "bool",
     "image_route": "str",
     "supports_speech_synthesis": "bool",
@@ -71,6 +72,7 @@ _MODEL_ALIASES = {
     "features": "prompt_features",
     "policy": "orchestrator_policy",
     "context": "num_ctx",
+    "efforts": "supported_reasoning_efforts",
 }
 
 _CONNECTION_FIELDS: dict[str, str] = {
@@ -178,6 +180,16 @@ def _coerce(key: str, raw: str, kind: str) -> Any:
                 f"not '{', '.join(unknown)}'."
             )
         return [fid for fid in FEATURE_IDS if fid in wanted]
+    if kind == "reasoning_efforts":
+        # Comma-separated levels the provider accepts; "none" (or an empty
+        # value) clears the list, so every level is let through again.
+        from .reasoning_effort import normalize_supported_reasoning_efforts
+        if low in ("", "none"):
+            return []
+        try:
+            return normalize_supported_reasoning_efforts(low, strict=True)
+        except ValueError as exc:
+            raise ArgumentError(f"'{key}': {exc}") from None
     if kind == "orchestrator_policy":
         if low not in ("direct", "delegate"):
             raise ArgumentError(f"'{key}' takes direct or delegate, not '{raw}'.")
