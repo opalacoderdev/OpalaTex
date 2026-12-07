@@ -1491,7 +1491,7 @@ async def cmd_hooks(state: REPLState, _args: list[str]) -> str | None:
                     cli_only=True)
 async def cmd_continue(state: REPLState, _args: list[str]) -> str | None:
     """Hand the REPL a sentinel: only the loop can start an agent turn."""
-    from .agent_stdin import unfinished_turn_content
+    from .turn_markers import unfinished_turn_content
 
     if not unfinished_turn_content(getattr(state.project, "history", []) or []):
         T.info(_("cli_resume_nothing"))

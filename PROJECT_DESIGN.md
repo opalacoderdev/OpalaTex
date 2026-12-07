@@ -1110,6 +1110,36 @@ Verified in a pseudo-terminal (winpty) against the local `lfm2.5-thinking` model
 output of `!Write-Output 'magic-word: pitanga'` was shown with its exit code, and the next
 message's answer named the word. Covered by `tests/test_cli_shell.py`.
 
+#### 2.20.8 The Prompt Opens Before the Agent Loads (`cli.AgentStackLoader`, `opalatex/turn_markers.py`)
+
+Importing the agent stack took ~5 s on a warm disk and 30 s or more on a cold one before the
+REPL showed anything; `import litellm` is ~4.2 s of the ~4.9 s of `agent_stdin` (some 2,600
+modules: litellm's own lazy loading does not help, `litellm.main`, `router`, `openai` and the
+pydantic models load at import). The model cost map is not the cause (0.18 s). The interactive
+REPL now prints the header and opens the prompt first, and a worker thread imports
+`agent_stdin`, `tools`, `token_usage` and `memgpt_runtime` behind it; the status line shows
+`loading the agent` with a spinner until it is done. Measured in a pseudo-terminal: the prompt
+is up in under 2.5 s, and by the time a question was typed the stack had loaded.
+
+- **The main thread imports nothing new while the loader runs.** Two threads importing the same
+  modules can deadlock on the import locks, and CPython's deadlock detection resolves that by
+  handing one thread a half-initialised module. So whatever the open prompt needs is imported
+  in `InteractiveRepl.__init__`, before the loader starts, and what would import the stack
+  waits for it: the context figure (`token_usage` imports `agenticblocks`), Shift+Tab
+  (`set_project_mode` goes through the tools; it says the mode can change once the agent has
+  loaded). `tests/test_cli_loading.py` checks it in a fresh interpreter: typing, completing,
+  the status line and Shift+Tab leave `sys.modules` unchanged and litellm unloaded.
+- **Every line waits for the load**, then `attach` points the tools at the project
+  (`set_project_context`), installs the renderer and the prompt's transports -- once. Commands,
+  `!` commands and skills wait too, since any of them may import part of the stack. `/exit`
+  does not. A load that fails is reported and ends the session, as the import failing at
+  startup did.
+- **An unfinished turn is found without the stack**: the turn markers and
+  `unfinished_turn_content` moved to `turn_markers.py`, which `agent_stdin` re-exports. When the
+  chat has one, the REPL waits for the load before offering to continue it.
+- Piped input (`_plain_loop`) and `opalatex -p` load the stack before they start, as before:
+  nobody is typing behind them.
+
 #### 2.20.1 Distribution
 
 The base install is the command-line interface: `pip install opalatex` or

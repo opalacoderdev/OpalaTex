@@ -638,20 +638,13 @@ async def _dispatch_line(state: REPLState, line: str, args, start_turn) -> str |
 
 
 async def repl_loop(project: ProjectData, store: ProjectStore, args) -> None:
-    from .tools import set_project_context
     from .skills import active_skills
     from . import cli_render
 
-    set_project_context(project, store)
-    renderer = cli_render.install()
     # The interactive prompt needs a terminal on both ends; piped input keeps
     # the plain line reader, which is also what a script driving --cli expects.
     interactive = sys.stdin.isatty() and sys.stdout.isatty()
-    if not interactive:
-        from .skill_invocation import invocable_skills
-        _setup_readline([f"/{skill['name']}" for skill in invocable_skills(project.project_path)])
-
-    state = REPLState(project, store, renderer=renderer)
+    state = REPLState(project, store, renderer=cli_render.TerminalEventRenderer())
 
     print_header(state, interactive=interactive, skills=[s["name"] for s in active_skills(project.project_path)])
 
@@ -661,17 +654,87 @@ async def repl_loop(project: ProjectData, store: ProjectStore, args) -> None:
     if not _has_model(state.project):
         T.warning(_("cli_no_model_configured"))
 
-    await _offer_resume_at_startup(state, args)
+    if interactive:
+        # The prompt opens at once; the agent stack loads behind it (2.20.8).
+        repl = InteractiveRepl(state, args)
+        repl.loader = AgentStackLoader().start()
+        try:
+            await repl.run()
+        finally:
+            if repl.attached:
+                cli_render.uninstall()
+        return
 
+    from .skill_invocation import invocable_skills
+    _setup_readline([f"/{skill['name']}" for skill in invocable_skills(project.project_path)])
+    attach_agent_stack(state)
+    await _offer_resume_at_startup(state, args)
     try:
-        if interactive:
-            await InteractiveRepl(state, args).run()
-        else:
-            await _plain_loop(state, args)
+        await _plain_loop(state, args)
     finally:
-        if not interactive:
-            _save_readline_history()
+        _save_readline_history()
         cli_render.uninstall()
+
+
+def attach_agent_stack(state: REPLState) -> None:
+    """Point the agent's tools at this project and route its events to the terminal."""
+    from . import cli_render
+    from .tools import set_project_context
+
+    set_project_context(state.project, state.store)
+    cli_render.install(state.renderer)
+
+
+class AgentStackLoader:
+    """Imports the agent stack in a worker thread while the prompt is open (PROJECT_DESIGN 2.20.8).
+
+    Importing it costs seconds -- LiteLLM alone loads some 2,600 modules -- and
+    the REPL used to pay that before showing anything. It is now paid while
+    the user reads the header and types. Two threads importing the same modules
+    at once can deadlock on the import locks, or hand one of them a module that
+    is still half-initialised; so until `ready`, the main thread imports
+    nothing new: whatever the open prompt needs is imported before `start`
+    (`InteractiveRepl.__init__`), and the code the prompt runs while loading
+    either needs nothing more or waits for `ready` (`tests/test_cli_loading.py`
+    checks it). Every line the user sends waits for the load to finish.
+    """
+
+    #: What a first turn needs, in the order a turn imports it.
+    MODULES = (
+        "opalatex.agent_stdin",
+        "opalatex.tools",
+        "opalatex.token_usage",
+        "opalatex.memgpt_runtime",
+    )
+
+    def __init__(self) -> None:
+        import concurrent.futures
+        import threading
+
+        self._future: concurrent.futures.Future = concurrent.futures.Future()
+        self._thread = threading.Thread(target=self._load, name="opalatex-agent-loader", daemon=True)
+
+    def start(self) -> "AgentStackLoader":
+        self._thread.start()
+        return self
+
+    def _load(self) -> None:
+        import importlib
+
+        try:
+            for name in self.MODULES:
+                importlib.import_module(name)
+        except BaseException as exc:  # reported to whoever waits
+            self._future.set_exception(exc)
+        else:
+            self._future.set_result(None)
+
+    @property
+    def ready(self) -> bool:
+        return self._future.done() and self._future.exception() is None
+
+    async def wait(self) -> None:
+        await asyncio.wrap_future(self._future)
 
 
 #: Skills named in the header before the rest is counted.
@@ -788,6 +851,13 @@ class InteractiveRepl:
         self._model_cache: tuple[float, str] = (0.0, "")
         self._spend_cache: tuple[float, str, str] = (0.0, "", "")
         self._ticker: asyncio.Task | None = None
+        #: Loads the agent stack behind the open prompt; None when it is loaded already.
+        self.loader: AgentStackLoader | None = None
+        #: Whether `attach_agent_stack` and this prompt's transports are installed.
+        self.attached = False
+        # Everything the open prompt runs while the stack loads is imported
+        # here, before the loader starts (see `AgentStackLoader`).
+        from . import cli_shell, skill_invocation  # noqa: F401
 
         history_path = os.path.join(get_opalatex_home(), PROMPT_HISTORY_FILENAME)
         cli_input.import_readline_history(_history_path(), history_path)
@@ -809,7 +879,15 @@ class InteractiveRepl:
         if cancel is not None:
             cancel()
 
+    def loading(self) -> bool:
+        """Whether the agent stack is still loading behind the prompt."""
+        return self.loader is not None and not self.loader.ready
+
     def cycle_mode(self) -> None:
+        if self.loading():
+            # Storing the mode goes through the agent's tools.
+            self._flash_message(_("cli_agent_loading_mode"))
+            return
         from .cli_commands import set_project_mode
         from .cli_input import next_mode
 
@@ -839,6 +917,8 @@ class InteractiveRepl:
         return model
 
     def _context_label(self) -> str:
+        if self.loading():
+            return ""
         from .token_usage import get_context_usage
 
         try:
@@ -925,6 +1005,10 @@ class InteractiveRepl:
         elif self.busy() and self.queued:
             right.append(("class:toolbar.warn", _("cli_toolbar_queued", count=len(self.queued))))
             notice = True
+        elif self.loading():
+            from .cli_input import spinner_frame
+
+            right.append(("class:spinner.text", f"{spinner_frame()} {_('cli_agent_loading')}"))
         elif not self.busy():
             name = project.project_name or project.name
             model = self._active_model() or _("cli_model_not_set")
@@ -995,9 +1079,20 @@ class InteractiveRepl:
 
     # ── the loop ────────────────────────────────────────────────────────────
 
-    async def run(self) -> None:
+    async def attach(self) -> None:
+        """Wait for the agent stack, then connect it to this prompt. Once."""
+        if self.attached:
+            return
+        if self.loader is not None and not self.loader.ready:
+            T.console.print(f"  [dim]{_escape(_('cli_agent_loading'))}…[/dim]")
+            try:
+                await self.loader.wait()
+            except Exception as exc:
+                T.error(_("cli_agent_load_failed", err=exc))
+                raise T.AppExit() from exc
         from . import agent_stdin, cli_render
 
+        attach_agent_stack(self.state)
         agent_stdin.set_input_transport(self._input_transport)
         if self.state.renderer is not None:
             self.state.renderer.on_inbox_event = self._on_inbox_event
@@ -1005,9 +1100,30 @@ class InteractiveRepl:
             lambda message: self.prompt.ask_from_thread(message),
             lambda message: self.prompt.ask_from_thread(message, password=True),
         )
+        self.attached = True
+
+    def detach(self) -> None:
+        """Undo what `attach` installed for this prompt (the terminal renderer stays)."""
+        if self.attached:
+            from . import agent_stdin, cli_render
+
+            cli_render.set_answer_readers(None, None)
+            agent_stdin.set_input_transport(cli_render.terminal_input_transport)
+        if self.state.renderer is not None:
+            self.state.renderer.on_inbox_event = None
+
+    async def run(self) -> None:
+        from .turn_markers import unfinished_turn_content
+
         previous_choose_hook = T._async_choose_hook
         T._async_choose_hook = self._choose
+        if self.loading():
+            self._ticker = asyncio.ensure_future(self._tick())
         try:
+            if unfinished_turn_content(getattr(self.state.project, "history", []) or []):
+                # Continuing the turn needs the agent at once.
+                await self.attach()
+                await _offer_resume_at_startup(self.state, self.args)
             while True:
                 try:
                     line = await self.prompt.read_line()
@@ -1027,6 +1143,9 @@ class InteractiveRepl:
                 if not line.startswith("!") or self.busy():
                     self.echo(line)
                 try:
+                    if not self.attached:
+                        T._check_cancel(line)  # /exit needs no agent
+                        await self.attach()
                     if await self.handle_line(line) == "break":
                         return
                 except T.UserCancelled:
@@ -1042,10 +1161,7 @@ class InteractiveRepl:
         finally:
             await self._stop_turn()
             T._async_choose_hook = previous_choose_hook
-            cli_render.set_answer_readers(None, None)
-            agent_stdin.set_input_transport(cli_render.terminal_input_transport)
-            if self.state.renderer is not None:
-                self.state.renderer.on_inbox_event = None
+            self.detach()
 
     async def _choose(self, title: str, options: list, current: str | None) -> str | None:
         """Menus borrow the keyboard the way the agent's questions do."""
@@ -1077,8 +1193,8 @@ class InteractiveRepl:
             self._ticker = asyncio.ensure_future(self._tick())
 
     async def _tick(self) -> None:
-        """Redraw the prompt while a turn runs, so the spinner turns and the clock moves."""
-        while self.busy():
+        """Redraw the prompt while a turn runs or the agent loads, so the spinners turn."""
+        while self.busy() or self.loading():
             self.prompt.refresh()
             await asyncio.sleep(0.12)
         self.prompt.refresh()
@@ -1188,7 +1304,7 @@ async def _offer_resume_at_startup(state: REPLState, args) -> None:
     unfinished turn is now recorded in the chat itself, with the same markers the
     desktop app's "Continue" button matches (``agent_stdin.TURN_MARKERS``).
     """
-    from .agent_stdin import unfinished_turn_content
+    from .turn_markers import unfinished_turn_content
 
     if not unfinished_turn_content(getattr(state.project, "history", []) or []):
         return
