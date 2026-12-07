@@ -126,8 +126,13 @@ EXIT_LINE = "/exit\r"
 
 
 def test_the_first_line_waits_for_the_load_then_attaches(repl, monkeypatch):
+    from opalatex import agent_stdin
+
     attached = []
     monkeypatch.setattr(cli, "attach_agent_stack", lambda state: attached.append(state))
+    # `detach` hands the keyboard back to the terminal transport; `repl_loop`
+    # then uninstalls it. Without that step here, later tests would inherit it.
+    monkeypatch.setattr(agent_stdin, "_input_transport", agent_stdin._input_transport)
     loader = cli.AgentStackLoader()
     loader.MODULES = ("json",)
     repl.loader = loader.start()
