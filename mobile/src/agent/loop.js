@@ -6,46 +6,117 @@
  * failing call is repeated. A call to an unknown tool, or with arguments that
  * do not parse, is answered with that error as the tool result — never
  * rewritten into some other call.
+ *
+ * Three failures the desktop learned to correct are corrected here the same
+ * way (opalatex/agent_stdin.py), each at most twice before the turn fails with
+ * a diagnostic. The correction is a `system` message — runtime feedback, never
+ * words put in the user's mouth:
+ *
+ * - an empty answer, no text and no call: the silent turn is dropped and the
+ *   model asked for an answer;
+ * - a tool call written as text (textCalls.js): nothing executes it, and it is
+ *   not delivered as the answer — it would look like work nobody did;
+ * - Ollama refusing the model's own tool call as invalid JSON: the model is
+ *   asked to re-issue it with valid JSON.
  */
 
 import { AgentLimitError } from './errors.js';
+import { hasTextToolCall } from './textCalls.js';
 import { ToolInputError } from './tools.js';
 
 export const MAX_STEPS = 16;
 export const MAX_REPEATED_FAILURES = 3;
+export const MAX_CORRECTIONS = 2;
+
+export const EMPTY_RESPONSE_NUDGE =
+  'Your last run ended without a user-facing response. Reply now with a non-empty '
+  + 'final response: report what was actually done and verified, and state plainly '
+  + 'anything that is still unfinished. Use a tool only if more work is required.';
+
+export const TEXT_TOOL_CALL_NUDGE =
+  'Your last message contained a tool call written as text (JSON, or '
+  + '<tool_call>/<function=...> markup). Text is never a tool call and nothing '
+  + "executes it. If you still need that action, issue it now through the provider's "
+  + 'native tool-calling protocol. If the work is already done, reply with the final '
+  + 'user-facing answer as plain text.';
+
+export const OLLAMA_TOOL_CALL_JSON_ALERT =
+  'SYSTEM ALERT: Ollama rejected the previous native tool call because its arguments '
+  + 'were not valid JSON. Retry the same action through the native tool-calling API '
+  + 'with valid, compact JSON arguments: inside a JSON string, write a line break as '
+  + '\\n and a backslash as \\\\, never as a raw character.';
 
 /**
- * @param {object} options
- * @param {(request: object) => Promise<{content: string, reasoning: string, toolCalls: Array}>} options.complete
- * @param {Array} options.messages  system + history + the new user message
- * @param {Array} options.tools
- * @param {(change: object, call: object) => Promise<boolean>} options.approve
- * @param {(event: object) => void} [options.onEvent]
- * @param {AbortSignal} [options.signal]
+ * Ollama parses tool-call arguments on the server, so a model that writes a raw
+ * newline or backslash in a JSON string gets an error instead of a call. The
+ * wordings differ between Ollama versions (agenticblocks/utils/tool_calls.py).
  */
+export function isOllamaToolCallJsonError(error) {
+  const message = String(error?.message || error || '').toLowerCase();
+  return message.includes('error parsing tool call')
+    || message.includes('tool-call json was invalid')
+    || message.includes('returned invalid tool call arguments');
+}
+
 export async function runAgentTurn({ complete, messages, tools, approve, onEvent = () => {}, signal, maxSteps = MAX_STEPS }) {
   const history = [...messages];
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
   const schemas = tools.map(({ name, description, parameters }) => ({ name, description, parameters }));
   const failures = new Map();
+  const corrections = { empty: 0, text: 0, ollama: 0 };
   let reasoning = '';
   const progress = [];
 
   for (let step = 1; step <= maxSteps; step += 1) {
     signal?.throwIfAborted?.();
     onEvent({ type: 'step', step });
-    const response = await complete({
-      messages: history,
-      tools: schemas,
-      signal,
-      onText: (delta) => onEvent({ type: 'text', delta }),
-      onReasoning: (delta) => onEvent({ type: 'reasoning', delta }),
-    });
+    let response;
+    try {
+      response = await complete({
+        messages: history,
+        tools: schemas,
+        signal,
+        onText: (delta) => onEvent({ type: 'text', delta }),
+        onReasoning: (delta) => onEvent({ type: 'reasoning', delta }),
+      });
+    } catch (error) {
+      if (!isOllamaToolCallJsonError(error)) throw error;
+      if (corrections.ollama >= MAX_CORRECTIONS) {
+        throw new AgentLimitError(`Ollama kept rejecting the model's tool calls as invalid JSON; the turn was stopped. Last error: ${error.message}`);
+      }
+      corrections.ollama += 1;
+      onEvent({ type: 'retract' });
+      progress.push('tool call rejected by Ollama as invalid JSON; asked again');
+      history.push({ role: 'system', content: OLLAMA_TOOL_CALL_JSON_ALERT });
+      continue;
+    }
     if (response.reasoning) reasoning += (reasoning ? '\n' : '') + response.reasoning;
 
     if (!response.toolCalls?.length) {
-      history.push({ role: 'assistant', content: response.content });
-      return { content: response.content, reasoning, progress, messages: history };
+      const content = String(response.content ?? '');
+      if (!content.trim()) {
+        if (corrections.empty >= MAX_CORRECTIONS) {
+          throw new AgentLimitError(`The model answered with nothing, ${corrections.empty + 1} times; the turn was stopped.`);
+        }
+        corrections.empty += 1;
+        progress.push('empty response; asked for an answer');
+        history.push({ role: 'system', content: EMPTY_RESPONSE_NUDGE });
+        continue;
+      }
+      if (hasTextToolCall(content, schemas)) {
+        if (corrections.text >= MAX_CORRECTIONS) {
+          throw new AgentLimitError('The model kept writing tool calls as text instead of making them; nothing was executed, and the turn was stopped.');
+        }
+        corrections.text += 1;
+        // What was streamed is not the answer: the screen drops it.
+        onEvent({ type: 'retract' });
+        progress.push('tool call written as text; asked to make it');
+        history.push({ role: 'assistant', content });
+        history.push({ role: 'system', content: TEXT_TOOL_CALL_NUDGE });
+        continue;
+      }
+      history.push({ role: 'assistant', content });
+      return { content, reasoning, progress, messages: history };
     }
 
     history.push({ role: 'assistant', content: response.content || '', tool_calls: response.toolCalls });

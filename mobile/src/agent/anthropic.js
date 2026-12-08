@@ -50,7 +50,7 @@ function safeJson(text) {
 }
 
 export async function streamAnthropicChat({
-  transport, baseUrl, apiKey, model, messages, tools = [], params = {}, signal, onText, onReasoning,
+  transport, baseUrl, apiKey, model, messages, tools = [], params = {}, signal, onText, onReasoning, extraHeaders = {},
 }) {
   const { system, messages: wire } = toAnthropicMessages(messages);
   const { max_tokens: maxTokens, ...rest } = params;
@@ -75,6 +75,7 @@ export async function streamAnthropicChat({
       // Required by the API for requests from a browser origin; the in-app
       // web view during development is one.
       'anthropic-dangerous-direct-browser-access': 'true',
+      ...extraHeaders,
     },
     body: JSON.stringify(body),
     signal,

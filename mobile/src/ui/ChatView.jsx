@@ -109,6 +109,8 @@ export default function ChatView({
       const complete = createCompletion({
         resolved, apiKey, transport: services.transport,
         params: portableParams(conversation?.settings?.model_params),
+        // The chat this turn belongs to: a new chat exists before the model is called.
+        conversation: () => ({ scope: project.root, chatId: target?.id }),
       });
       const result = await runChatTurn({
         session,
@@ -134,7 +136,7 @@ export default function ChatView({
           else if (event.type === 'step' && event.step > 1) {
             // Each step reasons on its own; keep them apart as the stored thought does.
             setLive((current) => current && ({ ...current, reasoning: current.reasoning && !current.reasoning.endsWith('\n') ? `${current.reasoning}\n` : current.reasoning }));
-          } else if (event.type === 'narration') setLive((current) => current && ({ ...current, text: '' }));
+          } else if (event.type === 'narration' || event.type === 'retract') setLive((current) => current && ({ ...current, text: '' }));
           else if (event.type === 'tool_call') setLive((current) => current && ({ ...current, tool: event.call.name }));
           else if (event.type === 'tool_result') setLive((current) => current && ({ ...current, tool: '' }));
           else if (event.type === 'user_saved') questionSaved = true;

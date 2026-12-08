@@ -21,6 +21,7 @@ export const PROVIDER_PRESETS = {
   groq: { protocol: 'openai', baseUrl: 'https://api.groq.com/openai/v1', needsKey: true },
   mistral: { protocol: 'openai', baseUrl: 'https://api.mistral.ai/v1', needsKey: true },
   xai: { protocol: 'openai', baseUrl: 'https://api.x.ai/v1', needsKey: true },
+  opencode: { protocol: 'openai', baseUrl: 'https://opencode.ai/zen/go/v1', needsKey: true },
   custom: { protocol: 'openai', baseUrl: '', needsKey: false },
 };
 
@@ -30,6 +31,8 @@ const PREFIX_ALIASES = {
   google: 'gemini',
   vertex_ai: 'gemini',
   mistralai: 'mistral',
+  opencode_go: 'opencode',
+  'opencode-go': 'opencode',
 };
 
 /** Split `provider/model` the way litellm does: at the first slash. */
@@ -105,17 +108,66 @@ export async function listProviderModels({ connection, apiKey, transport }) {
   return [...new Set(ids)].sort((a, b) => a.localeCompare(b));
 }
 
-/** A completion function bound to one resolved model. */
-export function createCompletion({ resolved, apiKey, transport, params = {} }) {
+export const OPENCODE_SESSION_HEADER = 'x-opencode-session';
+
+/**
+ * Whether requests go to an OpenCode gateway (Go or Zen): the connection is
+ * OpenCode's, or its address is `opencode.ai` or a subdomain — matched on the
+ * host, so the header never reaches an unrelated provider. The desktop's
+ * `config.is_opencode_endpoint`.
+ */
+export function isOpenCodeEndpoint(resolved) {
+  if (resolved?.provider === 'opencode') return true;
+  try {
+    const host = new URL(String(resolved?.baseUrl || '')).hostname.toLowerCase();
+    return host === 'opencode.ai' || host.endsWith('.opencode.ai');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * OpenCode Go refuses a completion without `x-opencode-session` ("cannot be
+ * routed efficiently"): it pins one conversation's turns to one backend for
+ * prompt caching. The id is stable for a chat — derived, as the desktop's
+ * `config.resolve_conversation_session_id`, from a hash, so it names neither
+ * the project nor the chat — and fresh for a call outside any chat.
+ */
+export async function conversationSessionId(scope, chatId) {
+  const chat = String(chatId || '').trim();
+  if (!chat) return `ses_opalatex_${globalThis.crypto.randomUUID().replace(/-/g, '')}`;
+  const raw = scope ? `${scope}\u0000${chat}` : chat;
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw));
+  const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `ses_opalatex_${hex.slice(0, 32)}`;
+}
+
+/**
+ * A completion function bound to one resolved model.
+ *
+ * `conversation()` names the chat a request belongs to, `{scope, chatId}`. It
+ * is asked at each request, because a turn in a new chat calls the model only
+ * after the chat exists.
+ */
+export function createCompletion({ resolved, apiKey, transport, params = {}, conversation = () => ({}) }) {
   const stream = resolved.protocol === 'anthropic' ? streamAnthropicChat : streamOpenAiChat;
-  return (request) => stream({
-    transport,
-    baseUrl: resolved.baseUrl,
-    apiKey,
-    model: resolved.model,
-    params,
-    ...request,
-  });
+  const opencode = isOpenCodeEndpoint(resolved);
+  return async (request) => {
+    const extraHeaders = {};
+    if (opencode) {
+      const { scope, chatId } = conversation() || {};
+      extraHeaders[OPENCODE_SESSION_HEADER] = await conversationSessionId(scope, chatId);
+    }
+    return stream({
+      transport,
+      baseUrl: resolved.baseUrl,
+      apiKey,
+      model: resolved.model,
+      params,
+      extraHeaders,
+      ...request,
+    });
+  };
 }
 
 /**

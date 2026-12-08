@@ -1,6 +1,6 @@
 # OpalaTex Mobile (Android) — decisions and current state
 
-Status: implemented in [`mobile/`](../../mobile/); 0.3.0 adds OpalaTex's own web search and a faster sync with progress, 0.2.0 web search through an API and one tool set for every model (0.1.0 was the first version).
+Status: implemented in [`mobile/`](../../mobile/); 0.3.1 carries over the desktop's provider fixes (OpenCode Go among them), 0.3.0 adds OpalaTex's own web search and a faster sync with progress, 0.2.0 web search through an API and one tool set for every model (0.1.0 was the first version).
 Verified by unit tests, a browser end-to-end check and a debug/release Gradle
 build. **Not yet verified on a device against a real Google account** — see
 *Open items*.
@@ -87,6 +87,30 @@ phone does not have: away from the computer the useful set is small and the
 same for every model — conversation, the project's files (with approved
 edits), and the web. One fixed set keeps the prompt and the tools in step
 without a per-model screen on a phone.
+
+## Provider fixes carried over from the desktop
+
+The desktop met these failures first, with real providers; the phone applies
+the same answers (`agent/loop.js`, `agent/textCalls.js`, `agent/providers.js`,
+`agent/errors.js`):
+
+| Failure | What the phone does |
+| --- | --- |
+| OpenCode Go refuses a request without `x-opencode-session` ("cannot be routed efficiently") | Every request to an OpenCode gateway — the OpenCode connection, or any address on `opencode.ai` — carries `ses_opalatex_` + the first 32 hex digits of SHA-256(project folder id, NUL, chat id): one id per chat, stable across turns and restarts, naming neither. Never sent to another host. `config.is_opencode_endpoint` / `resolve_conversation_session_id`. |
+| The model answers with nothing | The silent turn is dropped and a `system` message asks for an answer, twice at most; then the turn fails with that reason instead of storing an empty answer. |
+| The model writes a tool call as text (JSON with `name` + `arguments`, `<tool_call>`/`<function=…>` markup, or the bare arguments of a tool) outside a code block | Nothing executes it, the streamed text is withdrawn from the screen, and a `system` message tells the model to make the call natively, twice at most; then the turn fails saying nothing was executed. |
+| Ollama refuses the model's tool call as invalid JSON (`error parsing tool call`, and the other wordings) | The desktop's alert asks for the call again with valid JSON, twice at most. |
+| "System message must be at the beginning" | Explained: the model's template takes one system message, and the app needed a second to correct it. The desktop has a per-model flag that merges them; the phone has no per-model settings yet. |
+| "prompt is too long: N tokens > M maximum" | Explained as the server's own budget, below the model's advertised window. |
+
+Not carried over yet: the desktop sends Ollama models through Ollama's native
+`/api/chat` (`ollama_chat/`), where tool calls and reasoning are separate
+fields; the phone still uses the OpenAI-compatible `/v1` endpoint, where the
+desktop saw models print tool calls as text (now corrected as above). Also
+per-model capabilities (thinking, reasoning effort, the single-system-message
+flag, generation parameters from the model catalog): the phone has no model
+catalog and reads only `temperature`, `top_p` and `max_tokens` from the
+project's `model_params`.
 
 ## Why model traffic goes through native HTTP
 

@@ -15,7 +15,7 @@ import { ProviderError } from './errors.js';
  * @param {(req: object) => Promise<{status: number, body: AsyncIterable<string>, text: () => Promise<string>}>} options.transport
  */
 export async function streamOpenAiChat({
-  transport, baseUrl, apiKey, model, messages, tools = [], params = {}, signal, onText, onReasoning,
+  transport, baseUrl, apiKey, model, messages, tools = [], params = {}, signal, onText, onReasoning, extraHeaders = {},
 }) {
   const body = {
     model,
@@ -29,7 +29,7 @@ export async function streamOpenAiChat({
       function: { name: tool.name, description: tool.description, parameters: tool.parameters },
     }));
   }
-  const headers = { 'Content-Type': 'application/json', Accept: 'text/event-stream' };
+  const headers = { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...extraHeaders };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
   const response = await transport({
