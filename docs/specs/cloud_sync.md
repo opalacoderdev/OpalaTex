@@ -120,6 +120,23 @@ What holds it shut now is `artifacts` in `[tool.hatch.build.targets.wheel]`
 (hatchling's exception list for generated files). A checkout with no
 credentials still builds — it just says so.
 
+### The snap that shipped without a client
+
+Verified on the snap 0.2.55 installed in WSL (`/snap/opalatex/current/.../opalatex/cloud/providers/`
+has no `bundled_google_client.json`): downloading a project from the cloud
+answered "This installation of OpalaTex was packaged without its Google OAuth
+client". The snap is packed by `generate_snap.sh` from a git clone, which never
+has the git-ignored file, and unlike `build_exe.sh`/`build_exe.ps1` and the deb
+workflow nothing in the snap path injected it — `snapcraft.yaml` only printed a
+warning. (snapcraft's local source copies git-ignored files, so the file only
+has to exist in the tree being packed.)
+
+`generate_snap.sh` now injects the client from `OPALATEX_GDRIVE_CLIENT_ID` /
+`_SECRET` through `scripts/embed_google_client.py`, uses an already injected
+file as is, and otherwise **refuses to pack**; `--without-google-client` builds
+one without it on purpose. `tests/test_snap_google_client.py` runs the script
+against stand-ins for snapcraft and LXD.
+
 ### Resolution order
 
 `google_drive.describe_client_config()` picks the first source that carries a

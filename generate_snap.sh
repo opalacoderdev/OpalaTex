@@ -1,8 +1,17 @@
 #!/usr/bin/env bash
 # Build the OpalaTex snap with snapcraft's managed LXD instance.
 #
-# Usage: ./generate_snap.sh [--clean] [extra snapcraft pack arguments...]
-#   --clean   run `snapcraft clean` first, discarding the cached build instance
+# Usage: ./generate_snap.sh [--clean] [--without-google-client] [extra snapcraft pack arguments...]
+#   --clean                   run `snapcraft clean` first, discarding the cached build instance
+#   --without-google-client   build even though no Google OAuth client is available
+#                             (Cloud sync in that snap cannot open the Google sign-in)
+#
+# The Google OAuth client (opalatex/cloud/providers/bundled_google_client.json)
+# is git-ignored, so a fresh clone does not have it. With
+# OPALATEX_GDRIVE_CLIENT_ID / OPALATEX_GDRIVE_CLIENT_SECRET set, this script
+# writes it through scripts/embed_google_client.py, as build_exe.sh does; an
+# already injected file is used as is. Without either, the build stops: a snap
+# packed from a clean clone shipped with Cloud sync unable to connect.
 #
 # Why the firewall step exists: when Docker runs on the host it sets the IPv4
 # FORWARD chain policy to DROP, which also drops traffic forwarded from LXD's
@@ -18,12 +27,14 @@ set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
 CLEAN=0
+REQUIRE_GOOGLE_CLIENT=1
 PACK_ARGS=()
 for arg in "$@"; do
     case "$arg" in
         --clean) CLEAN=1 ;;
+        --without-google-client) REQUIRE_GOOGLE_CLIENT=0 ;;
         -h|--help)
-            sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
         *) PACK_ARGS+=("$arg") ;;
@@ -57,6 +68,27 @@ BRIDGE="$(lxc profile device get default eth0 network 2>/dev/null || true)"
 [ -n "$BRIDGE" ] || BRIDGE="lxdbr0"
 lxc network show "$BRIDGE" >/dev/null 2>&1 || fail "LXD network '$BRIDGE' does not exist. Run: sudo lxd init --auto"
 echo "LXD bridge: $BRIDGE"
+
+# The client is injected on the host, before packing: snapcraft copies the
+# source tree (`source: .`) into the build instance, git-ignored files included,
+# and the build's own check then refuses a package that dropped it. The
+# environment variables themselves never reach the LXD instance.
+GOOGLE_CLIENT_FILE="opalatex/cloud/providers/bundled_google_client.json"
+if [ -n "${OPALATEX_GDRIVE_CLIENT_ID:-}" ]; then
+    command -v python3 >/dev/null || fail "python3 is needed to inject the Google OAuth client."
+    python3 scripts/embed_google_client.py --from-env || fail "Could not inject the Google OAuth client."
+fi
+if [ -f "$GOOGLE_CLIENT_FILE" ]; then
+    echo "Google OAuth client: $GOOGLE_CLIENT_FILE"
+elif [ "$REQUIRE_GOOGLE_CLIENT" -eq 1 ]; then
+    fail "No Google OAuth client to package ($GOOGLE_CLIENT_FILE is missing; it is git-ignored, so a fresh clone never has it).
+Without it, Cloud sync in the snap cannot open the Google sign-in. Provide one with either:
+  OPALATEX_GDRIVE_CLIENT_ID=... OPALATEX_GDRIVE_CLIENT_SECRET=... ./generate_snap.sh
+  python3 scripts/embed_google_client.py --from-file client_secret_<id>.json
+or pass --without-google-client to build a snap without it on purpose."
+else
+    echo "WARNING: building without a Google OAuth client (--without-google-client); Cloud sync in this snap will not connect."
+fi
 
 VERSION="$(sed -n 's/^version:[[:space:]]*"\{0,1\}\([^"]*\)"\{0,1\}[[:space:]]*$/\1/p' snapcraft.yaml | head -1)"
 echo "Snap version: ${VERSION:-unknown}"
