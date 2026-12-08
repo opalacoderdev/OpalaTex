@@ -1098,8 +1098,8 @@
     "setDefaultFailed": "Não foi possível marcar o modelo padrão: {{message}}"
   },
   "promptFeatures": {
-    "title": "Adicionar funcionalidades",
-    "intro": "Escolha o que o agente pode fazer com este modelo. Sem nada selecionado ele só conversa. Cada funcionalidade acrescenta suas ferramentas a toda requisição, o que um modelo pequeno ou rodando na CPU paga em tempo.",
+    "title": "Funcionalidades",
+    "intro": "Escolha o que o agente pode fazer com este modelo. Sem nada selecionado ele só conversa. Cada funcionalidade acrescenta suas ferramentas e a orientação sobre elas a toda requisição, o que um modelo pequeno ou rodando na CPU paga em tempo. Um modelo novo começa com busca na web, comandos, LaTeX e perguntas a você.",
     "unavailable": "Não foi possível carregar a lista de funcionalidades do OpalaTex.",
     "tokens": "~{{value}} tokens",
     "tokensDynamic": "~{{value}} tokens + as ferramentas de cada conector",
@@ -1128,9 +1128,13 @@
         "label": "Rodar comandos",
         "description": "Rodar comandos de shell e scripts Python, em segundo plano ou de forma interativa."
       },
+      "latex": {
+        "label": "LaTeX",
+        "description": "Compilar LaTeX com o motor da IDE e exportar um documento LaTeX para Word."
+      },
       "documents": {
-        "label": "Documentos e LaTeX",
-        "description": "Compilar LaTeX e criar arquivos Word e PowerPoint."
+        "label": "Documentos Office",
+        "description": "Criar arquivos Word e PowerPoint."
       },
       "images": {
         "label": "Imagens",
@@ -1164,7 +1168,8 @@
         "label": "Perguntar a você",
         "description": "Abrir um diálogo de pergunta com opções quando um pedido é ambíguo."
       }
-    }
+    },
+    "defaults": "Padrão"
   },
   "modelForm": {
     "addTitle": "Adicionar Modelo",
@@ -1177,20 +1182,15 @@
     "modelNamePlaceholder": "Nome do modelo como o provedor expõe",
     "promptProfileLabel": "Perfil de prompt",
     "promptProfile": {
-      "full": "Completo",
-      "fullHint": "O system prompt completo, com todas as instruções de segurança e exemplos. Recomendado para modelos grandes/capazes.",
-      "light": "Enxuto",
-      "lightHint": "Um system prompt condensado (regras essenciais + lista de ferramentas/skills apenas). Use para modelos onde um prompt mais curto economiza tokens/latência sem prejudicar a confiabilidade.",
-      "tiny": "Mínimo",
-      "tinyHint": "Poucas linhas de instruções e só 11 ferramentas (ler e buscar arquivos, buscar na web, guardar e recuperar memórias de conversas, escrever e editar arquivos, rodar um comando, perguntar a você). Para modelos pequenos ou locais rodando na CPU, onde o conjunto completo de ferramentas faz cada requisição levar minutos. Sem helpers, equipes, monitores, conectores nem controle da IDE.",
-      "alacarte": "À la carte",
-      "alacarteHint": "Um prompt de chat limpo, como o de um cliente de chat simples: a data e uma linha, sem ferramentas. Adicione só as funcionalidades que este modelo deve ter em Adicionar funcionalidades: cada uma traz suas ferramentas e o texto de prompt que as descreve, e nada mais."
+      "detailed": "Detalhado",
+      "detailedHint": "Cada funcionalidade escolhida vem com sua orientação completa: quando usar cada ferramenta, os erros a evitar, exemplos. Com todas as funcionalidades é o prompt que os modelos grandes sempre receberam. Recomendado para modelos grandes/capazes.",
+      "concise": "Conciso",
+      "conciseHint": "Cada funcionalidade escolhida vem com uma linha de orientação; as ferramentas se descrevem sozinhas. Para modelos pequenos ou locais, em que cada token do prompt custa tempo."
     },
-    "promptProfileMinContext": "Janela de contexto mínima para este perfil: {{value}} tokens.",
-    "addFeatures": "Adicionar funcionalidades…",
-    "addFeaturesDisabled": "Disponível com o perfil À la carte",
+    "promptProfileMinContext": "Janela de contexto mínima para este perfil e estas funcionalidades: {{value}} tokens.",
+    "addFeatures": "Funcionalidades…",
     "featuresNone": "Nenhuma funcionalidade: só chat, sem ferramentas",
-    "contextBelowProfileMinimum": "A janela de contexto deste modelo ({{window}} tokens) está abaixo do mínimo do perfil {{profile}} ({{minimum}} tokens). As instruções e ferramentas do agente não cabem: o Ollama corta o início da requisição, e outros provedores a recusam. Aumente a janela de contexto ou escolha um perfil menor.",
+    "contextBelowProfileMinimum": "A janela de contexto deste modelo ({{window}} tokens) está abaixo do mínimo do perfil {{profile}} com suas funcionalidades ({{minimum}} tokens). As instruções e ferramentas do agente não cabem: o Ollama corta o início da requisição, e outros provedores a recusam. Aumente a janela de contexto, escolha menos funcionalidades ou o perfil Conciso.",
     "contextBelowProfileMinimumShort": "Janela de contexto abaixo do mínimo do perfil ({{minimum}} tokens)",
     "orchestratorPolicyLabel": "Trabalho auxiliar (helpers)",
     "orchestratorPolicy": {
@@ -2420,5 +2420,68 @@
     "sourceAgent": "Gravada pelo agente",
     "sourceProject": "Do projeto {{project}}",
     "projectsHint": "Cada projeto escolhe nas configurações se usa esta memória; projetos novos começam com ela desligada."
+  },
+  "startupTips": {
+    "title": "Você sabia?",
+    "counter": "Dica {{current}} de {{total}}",
+    "showAtStartup": "Mostrar dicas ao iniciar",
+    "previous": "Dica anterior",
+    "next": "Próxima dica",
+    "settingsTitle": "Dicas",
+    "showNow": "Ver dicas agora",
+    "tips": {
+      "promptProfile": {
+        "title": "Escolha o que o agente pode fazer com cada modelo",
+        "body": "Em Editar Modelos…, cada modelo tem um Perfil de prompt e um botão Funcionalidades…. As funcionalidades dizem o que o agente pode fazer: buscar na web, rodar comandos, compilar LaTeX, ler e escrever arquivos, usar skills, controlar a IDE e mais. Um modelo novo começa com web, comandos, LaTeX e perguntas a você.\nO perfil Detalhado manda a orientação completa de cada funcionalidade; o Conciso, uma linha. Menos funcionalidades e o perfil Conciso deixam cada requisição menor e mais rápida, o que faz diferença em modelos locais."
+      },
+      "excerptActions": {
+        "title": "Clique com o botão direito num trecho",
+        "body": "Selecione um trecho no PDF, na pré-visualização Markdown ou numa resposta do chat e clique com o botão direito: dá para perguntar ao agente sobre ele, pesquisar, traduzir ou ouvir a pronúncia. O idioma da tradução fica em Configurações > Geral."
+      },
+      "editExcerptFromPdf": {
+        "title": "Edite o LaTeX a partir do PDF",
+        "body": "No PDF compilado de um documento LaTeX, selecione um trecho e escolha Alterar trecho… no menu do botão direito. O OpalaTex encontra o código-fonte correspondente, propõe a alteração e mostra a diferença para você confirmar antes de gravar."
+      },
+      "presentPdf": {
+        "title": "Apresente slides direto do PDF",
+        "body": "O botão Apresentar (tela cheia) na barra do visualizador de PDF mostra uma página por vez em tela cheia, a partir da página que está à vista. Setas, Page Down/Page Up e Espaço avançam e voltam, então um passador de slides funciona. Serve para slides Beamer."
+      },
+      "pdfAnnotations": {
+        "title": "Anote PDFs avulsos",
+        "body": "Num PDF aberto por conta própria (não o PDF compilado de um .tex), selecione um trecho e use o botão direito para destacar, sublinhar, riscar ou anotar. As marcas são gravadas no próprio PDF, então aparecem no Zotero, no Acrobat ou num leitor de tablet, e as de lá aparecem aqui."
+      },
+      "layoutPanels": {
+        "title": "Monte o layout do seu jeito",
+        "body": "No layout IDE, qualquer painel pode ser ocultado, inclusive o editor. O terminal pode ir para a direita, no lugar do chat: use Mover o painel para a direita, no lugar do chat, na barra do terminal."
+      },
+      "interfaceSize": {
+        "title": "Aumente ou diminua toda a interface",
+        "body": "Ctrl+Shift+Mais e Ctrl+Shift+Menos ampliam ou reduzem a interface inteira (texto, ícones e botões juntos) em qualquer lugar do app; Ctrl+Shift+0 volta ao tamanho normal. Os tamanhos também estão em Configurações > Geral."
+      },
+      "slashCommands": {
+        "title": "Comandos com barra no chat",
+        "body": "Digite / no chat para os comandos: /compact resume a conversa e libera a janela de contexto, /undo desfaz a última alteração do agente, /checkpoints lista os pontos de restauração e /help mostra todos. Uma skill instalada também é chamada pelo nome, como /nome-da-skill."
+      },
+      "instructions": {
+        "title": "Instruções que o agente sempre lê",
+        "body": "Um arquivo AGENTS.md na raiz do projeto é lido em toda mensagem daquele projeto. Para instruções suas que valem em todos os projetos (idioma, estilo, sistema operacional), use Configurações > Memória."
+      },
+      "monitors": {
+        "title": "Peça para o agente vigiar algo",
+        "body": "Com a funcionalidade Monitores ativada no modelo, peça no chat algo como \"me avise quando o build terminar\" ou \"verifique este site a cada hora\". O monitor roda em segundo plano, avisa você com uma notificação ou retoma o chat. Os monitores ativos ficam no botão Monitores da barra lateral."
+      },
+      "reasoningEffort": {
+        "title": "Esforço de raciocínio por chat",
+        "body": "Para modelos com raciocínio (thinking), o seletor de esforço (o ícone de cérebro ao lado do seletor de modo, no chat) muda quanto o orquestrador e os workers pensam, só neste chat, a partir da próxima mensagem. Use pouco esforço para respostas rápidas e mais esforço para problemas difíceis."
+      },
+      "dictation": {
+        "title": "Dite suas mensagens",
+        "body": "Em Configurações > Geral, na seção Ditado, ative o botão de microfone e baixe um modelo de transcrição. A transcrição roda neste computador, sem enviar o áudio para fora."
+      },
+      "tutorial": {
+        "title": "O tutorial é um chat",
+        "body": "O botão Tutorial (o capelo) na barra lateral abre uma conversa que já conhece o OpalaTex, com um menu de perguntas prontas. As respostas do menu funcionam mesmo antes de você configurar um modelo."
+      }
+    }
   }
 }

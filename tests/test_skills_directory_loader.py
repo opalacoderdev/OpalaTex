@@ -63,8 +63,8 @@ def test_parse_skill_md_light_profile_uses_variant_body(tmp_path):
     with open(os.path.join(d, "SKILL.light.md"), "w", encoding="utf-8") as f:
         f.write("Condensed instructions.")
 
-    full = parse_skill_md(d, profile="full")
-    light = parse_skill_md(d, profile="light")
+    full = parse_skill_md(d, profile="detailed")
+    light = parse_skill_md(d, profile="concise")
 
     assert full["body"] == "Full instructions."
     assert light["body"] == "Condensed instructions."
@@ -81,7 +81,7 @@ def test_parse_skill_md_light_profile_falls_back_without_variant_file(tmp_path):
         ---
     """, "Only body available.")
 
-    light = parse_skill_md(d, profile="light")
+    light = parse_skill_md(d, profile="concise")
 
     assert light["body"] == "Only body available."
 

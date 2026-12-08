@@ -1237,13 +1237,11 @@ def resolve_display_num_ctx(
 
 
 def model_prompt_profile(model: str | None) -> str:
-    """Return the prompt profile ("full", "light", "tiny" or "alacarte") configured for *model*.
+    """Return the prompt profile ("detailed" or "concise") configured for *model*.
 
     Same shape as `model_supports_thinking`/`model_requires_single_system_message`:
     a per-model catalog capability (`opalatex/models_store.py`), not a hardcoded
-    model/provider rule. "full" is the default and matches the prompt behavior
-    this project has always shipped; "light", "tiny" and "alacarte" are opt-in per model, see
-    `opalatex/prompt_profiles.py`.
+    model/provider rule. "detailed" is the default; see `opalatex/prompt_profiles.py`.
     """
     try:
         from opalatex.models_store import get_model_by_runtime_id
@@ -1251,22 +1249,28 @@ def model_prompt_profile(model: str | None) -> str:
         from opalatex.prompt_profiles import normalize_profile
         return normalize_profile(store_model.get("prompt_profile", "") if store_model else "")
     except Exception:
-        return "full"
+        from opalatex.prompt_profiles import DEFAULT_PROFILE
+        return DEFAULT_PROFILE
 
 
 def model_prompt_features(model: str | None) -> list[str]:
-    """Return the feature groups selected for *model*'s alacarte prompt profile.
+    """Return the feature groups selected for *model*'s main agent.
 
-    Read only when `model_prompt_profile` is "alacarte"; an empty list is the
-    bare chat prompt with no tools (`opalatex/prompt_profiles.py: PROMPT_FEATURES`).
+    An empty list is the bare chat prompt with no tools
+    (`opalatex/prompt_profiles.py: PROMPT_FEATURES`). A model missing from the
+    catalog has no selection of its own and keeps every feature, as it held
+    every tool before features existed; the default selection
+    (`DEFAULT_FEATURES`) is what a model registered in the catalog starts with.
     """
+    from opalatex.prompt_profiles import FEATURE_IDS, normalize_features
     try:
         from opalatex.models_store import get_model_by_runtime_id
-        from opalatex.prompt_profiles import normalize_features
         store_model = get_model_by_runtime_id(str(model or ""))
-        return normalize_features(store_model.get("prompt_features") if store_model else [])
     except Exception:
-        return []
+        store_model = None
+    if not store_model:
+        return list(FEATURE_IDS)
+    return normalize_features(store_model.get("prompt_features"))
 
 
 def model_orchestrator_policy(model: str | None) -> str:

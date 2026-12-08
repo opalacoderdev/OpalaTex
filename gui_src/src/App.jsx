@@ -120,6 +120,8 @@ import AssetStoreModal from './components/modals/AssetStoreModal';
 import CloudSyncModal from './components/modals/CloudSyncModal';
 import CloudDownloadModal from './components/modals/CloudDownloadModal';
 import OnboardingModal from './components/modals/OnboardingModal';
+import StartupTipsModal from './components/modals/StartupTipsModal';
+import { SHOW_TIPS_PREF, startupTipsEnabled } from './utils/startupTips';
 import DirPickerModal from './components/modals/DirPickerModal';
 import StudyPdfPickerModal from './components/modals/StudyPdfPickerModal';
 import { projectPdfFiles, shouldOfferStudyPicker, studyNeedsPdfPicker } from './utils/studyLayout.js';
@@ -866,6 +868,12 @@ export default function App() {
   const [webSearchConfig, setWebSearchConfig] = useState({ enabled: true, provider: 'duckduckgo', mcp_url: '', mcp_tool: 'web_search' });
   const [showInstallPrompt, setShowInstallPrompt] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  // "Did you know?" (StartupTipsModal): opens once the app has started, unless
+  // the user unchecked "Show tips at startup"; Settings reopens it on demand.
+  const [showStartupTips, setShowStartupTips] = useState(false);
+  const openStartupTipsIfEnabled = useCallback(() => {
+    if (startupTipsEnabled(getPreference(SHOW_TIPS_PREF, 'true'))) setShowStartupTips(true);
+  }, []);
 
   // ── Global Models ─────────────────────────────────────────────────────────
   // The catalog lives in ModelCatalogProvider so every surface (chat toolbar,
@@ -1293,17 +1301,20 @@ export default function App() {
           setShowOnboarding(true);
         } else {
           fetchProjects();
+          openStartupTipsIfEnabled();
         }
       })
       .catch(() => {
         // Fallback if endpoint fails
         fetchProjects();
+        openStartupTipsIfEnabled();
       });
   }, []);
 
   const handleOnboardingComplete = () => {
     setShowOnboarding(false);
     fetchProjects();
+    openStartupTipsIfEnabled();
   };
 
   // The models the active chat runs on: its own choice, else the project's
@@ -6719,10 +6730,12 @@ export default function App() {
           onCancelDownload={handleCancelCloudDownload}
           onDismissDownload={handleDismissCloudDownload}
           onOpenDownloadedProject={handleOpenDownloadedProject}
+          onShowStartupTips={() => { setIsSettingsOpen(false); setShowStartupTips(true); }}
         />
       )}
 
       {showOnboarding && <OnboardingModal onComplete={handleOnboardingComplete} />}
+      {showStartupTips && !showOnboarding && <StartupTipsModal onClose={() => setShowStartupTips(false)} />}
 
       {/* Before the confirm dialogs, so a command's confirmation sits on top of its window. */}
       <SlashCommandOutputModal

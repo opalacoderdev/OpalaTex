@@ -167,8 +167,8 @@ def _coerce(key: str, raw: str, kind: str) -> Any:
             raise ArgumentError(f"'{key}' takes {', '.join(PROFILE_NAMES)}, not '{raw}'.")
         return low
     if kind == "prompt_features":
-        # Comma-separated group ids of the alacarte profile; "none" (or an
-        # empty value) is the bare chat with no tools.
+        # Comma-separated feature ids (prompt_profiles.PROMPT_FEATURES); "none"
+        # (or an empty value) is the bare chat with no tools.
         from .prompt_profiles import FEATURE_IDS
         if low in ("", "none"):
             return []
@@ -914,7 +914,8 @@ async def cmd_remove_provider(state: REPLState, args: list[str]) -> str | None:
     details="Examples:\n"
             "  /set-model-field ollama/gemma4:26b temperature 0.3\n"
             "  /set-model-field ollama/gemma4:26b num_ctx 65536\n"
-            "  /set-model-field ollama/gemma4:26b prompt_profile light\n"
+            "  /set-model-field ollama/gemma4:26b prompt_profile concise\n"
+            "  /set-model-field ollama/gemma4:26b prompt_features web,read,write,latex\n"
             "  /set-model-field ollama/gemma4:26b extra.keep_alive 30m\n\n"
             "Fields: those listed by /help /models. The change applies to every\n"
             "project using the model. A project-only override (num_ctx, stop, ...)\n"

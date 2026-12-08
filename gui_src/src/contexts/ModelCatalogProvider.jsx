@@ -17,11 +17,8 @@ const PROVIDERS_ENDPOINT = '/api/settings/providers';
 
 export function ModelCatalogProvider({ children }) {
   const [models, setModels] = useState([]);
-  // Smallest context window each prompt profile works in, as the backend
-  // defines it (opalatex/prompt_profiles.py: MIN_CONTEXT_TOKENS).
-  const [profileMinContext, setProfileMinContext] = useState({});
-  // The alacarte profile's feature groups and what each adds to a request
-  // (opalatex/prompt_profiles.py: PROMPT_FEATURES).
+  // The prompt's feature groups, what each adds to a request under each
+  // profile, and the defaults of a new model (opalatex/prompt_profiles.py).
   const [promptFeatureCatalog, setPromptFeatureCatalog] = useState(null);
   const [connections, setConnections] = useState([]);
 
@@ -31,9 +28,6 @@ export function ModelCatalogProvider({ children }) {
       const data = await res.json();
       const catalog = Array.isArray(data.models) ? data.models : [];
       setModels(catalog);
-      if (data.prompt_profile_min_context && typeof data.prompt_profile_min_context === 'object') {
-        setProfileMinContext(data.prompt_profile_min_context);
-      }
       if (data.prompt_features && Array.isArray(data.prompt_features.groups)) {
         setPromptFeatureCatalog(data.prompt_features);
       }
@@ -228,11 +222,11 @@ export function ModelCatalogProvider({ children }) {
 
   const value = useMemo(
     () => ({
-      models, profileMinContext, promptFeatureCatalog, refresh, saveModel, deleteModel, setDefaultModel, loadLocalOllamaModels,
+      models, promptFeatureCatalog, refresh, saveModel, deleteModel, setDefaultModel, loadLocalOllamaModels,
       connections, refreshConnections, saveConnection, deleteConnection,
       startOpenRouterOAuth, completeOpenRouterOAuth, cancelOpenRouterOAuth,
     }),
-    [models, profileMinContext, promptFeatureCatalog, refresh, saveModel, deleteModel, setDefaultModel, loadLocalOllamaModels,
+    [models, promptFeatureCatalog, refresh, saveModel, deleteModel, setDefaultModel, loadLocalOllamaModels,
       connections, refreshConnections, saveConnection, deleteConnection,
       startOpenRouterOAuth, completeOpenRouterOAuth, cancelOpenRouterOAuth]
   );

@@ -3,16 +3,18 @@ import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
+  defaultPromptFeatures,
   estimatedFeatureTokens,
+  featureGroupTokens,
   normalizePromptFeatures,
   profileMinimumContext,
 } from '../../utils/promptProfiles';
 
 /**
- * "Add features": picks the feature groups the alacarte prompt profile adds
- * to its bare chat prompt (opalatex/prompt_profiles.py: PROMPT_FEATURES).
- * Each group lists its tools and what it adds to every request, and the footer
- * the total and the minimum context window of the selection.
+ * "Features": picks the feature groups the main agent holds; with none it is a
+ * plain chat (opalatex/prompt_profiles.py: PROMPT_FEATURES). Each group lists
+ * its tools and what it adds to every request under the model's *profile*, and
+ * the footer the total and the minimum context window of the selection.
  *
  * Rendered in a portal on top of the model dialog it is opened from. The
  * portal targets `.vscode-app`, not `document.body`: the interface scale
@@ -25,7 +27,7 @@ import {
 export default function PromptFeaturesModal({
   selected,
   featureCatalog,
-  minByProfile,
+  profile,
   onApply,
   onClose,
 }) {
@@ -44,10 +46,8 @@ export default function PromptFeaturesModal({
     featureCatalog,
   ));
 
-  const total = estimatedFeatureTokens(draft, featureCatalog);
-  const minimum = profileMinimumContext({
-    profile: 'alacarte', features: draft, minByProfile, featureCatalog,
-  });
+  const total = estimatedFeatureTokens(draft, featureCatalog, profile);
+  const minimum = profileMinimumContext({ profile, features: draft, featureCatalog });
 
   return createPortal(
     <div
@@ -90,6 +90,7 @@ export default function PromptFeaturesModal({
           )}
           {groups.map(group => {
             const checked = draft.includes(group.id);
+            const tokens = featureGroupTokens(group, profile);
             return (
               <label
                 key={group.id}
@@ -110,8 +111,8 @@ export default function PromptFeaturesModal({
                     <span style={{ fontWeight: 600 }}>{t(`promptFeatures.groups.${group.id}.label`, group.id)}</span>
                     <span style={{ fontSize: '11px', color: 'var(--vscode-descriptionForeground)', whiteSpace: 'nowrap' }}>
                       {group.dynamic_tools
-                        ? t('promptFeatures.tokensDynamic', { value: group.tokens.toLocaleString() })
-                        : t('promptFeatures.tokens', { value: group.tokens.toLocaleString() })}
+                        ? t('promptFeatures.tokensDynamic', { value: tokens.toLocaleString() })
+                        : t('promptFeatures.tokens', { value: tokens.toLocaleString() })}
                     </span>
                   </div>
                   <span style={{ fontSize: '12px', color: 'var(--vscode-descriptionForeground)' }}>
@@ -138,6 +139,13 @@ export default function PromptFeaturesModal({
                 minimum: (minimum || 0).toLocaleString(),
               })}
           </span>
+          <button
+            type="button"
+            className="vscode-button-secondary"
+            onClick={() => setDraft(normalizePromptFeatures(defaultPromptFeatures(featureCatalog), featureCatalog))}
+          >
+            {t('promptFeatures.defaults')}
+          </button>
           <button type="button" className="vscode-button-secondary" onClick={() => setDraft([])} disabled={draft.length === 0}>
             {t('promptFeatures.clear')}
           </button>

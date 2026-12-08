@@ -747,14 +747,14 @@ def build_run_skill_tool(
         # Resolved before the ollama_chat/ remap below, so the models_store lookup
         # (keyed on the stored "ollama/<name>" id) still matches.
         from .config import model_prompt_profile
-        from .prompt_profiles import get_profile, DEFAULT_PROFILE
+        from .prompt_profiles import get_profile, skill_body_variant
         worker_profile = model_prompt_profile(model)
         worker_profile_spec = get_profile(worker_profile)
 
         # Re-resolve the skill (and parent, if any) body for the profile now that
         # the worker's model is known. Frontmatter (model/extends) was already
         # read above from the canonical SKILL.md and is profile-independent.
-        if worker_profile != DEFAULT_PROFILE:
+        if skill_body_variant(worker_profile):
             profiled = parse_skill_md(skill_dir, profile=worker_profile)
             if profiled and profiled.get("body"):
                 body_for_profile = profiled["body"]
@@ -1064,12 +1064,12 @@ def _skill_script_paths(skill_dirs: list[str]) -> list[str]:
     return paths
 
 
-def build_load_skill_tool(project_path: str, profile: str = "full"):
+def build_load_skill_tool(project_path: str, profile: str | None = None):
     """Return a ``load_skill`` tool: the instructions of a skill the main agent
     carries out itself (PROJECT_DESIGN 2.23).
 
     The body is rendered for the main agent's prompt *profile* (a skill may ship
-    a condensed ``SKILL.<profile>.md``), with its parent's body first when it
+    a condensed ``SKILL.light.md`` for ``concise``), with its parent's body first when it
     ``extends`` one, followed by the skill directory and its scripts. Loading
     only reads, so it is offered in every mode.
     """
@@ -1213,7 +1213,7 @@ def user_memory_block(project, store=None, *, compact: bool = False) -> str:
 
     Rendered only for a project whose ``user_memory_mode`` is ``read`` or
     ``write``. Each entry keeps its ``[#id]``, the handle `forget_user_memory`
-    takes. *compact* is the tiny/alacarte form: the header and the entries.
+    takes. *compact* is the concise profile's form: the header and the entries.
     """
     from .user_memory import UserMemoryStore, normalize_mode, render_entries
 
@@ -1233,7 +1233,7 @@ def user_memory_block(project, store=None, *, compact: bool = False) -> str:
 
 
 def main_agent_prompt_profile(project) -> str:
-    """The prompt profile (full/light) of the model the project's main agent runs on.
+    """The prompt profile (detailed/concise) of the model the project's main agent runs on.
 
     The same resolution `build_chat_orchestrator` uses, so a skill the user runs
     with `/name` is rendered for the body variant `load_skill` would return.
@@ -1247,7 +1247,7 @@ def main_agent_prompt_profile(project) -> str:
 def render_skill_instructions(
     skill_name: str,
     project_path: str,
-    profile: str = "full",
+    profile: str | None = None,
     active: list[dict] | None = None,
 ) -> tuple[str, str]:
     """The instructions of an active ``instructions`` skill, as (text, error).
@@ -1577,32 +1577,16 @@ def _needs_native_tool_call_reminder(model: str) -> bool:
     return model.startswith("openai/") and "/" in model[len("openai/"):]
 
 
-def _orchestrator_body_variant(skill_dir: str, profile: str) -> str:
-    """Pick which `SKILL.<variant>.md` body the main agent should load.
+def _chat_orchestrator_body(project_path: str) -> str:
+    """Return the chat-orchestrator SKILL.md body, or a fallback.
 
-    Only the prompt *profile* (full/light) selects the body. The helper policy
-    used to select a body too, when "delegate" withheld the write tools and the
-    whole prompt had to say so; both policies now hold the same tools, and what
-    differs between them is rendered as one block of the prompt
-    (`_HELPER_POLICY_BLOCKS`). A missing variant file falls back to `SKILL.md`.
-    """
-    if profile and profile != "full" and os.path.isfile(os.path.join(skill_dir, f"SKILL.{profile}.md")):
-        return profile
-    return "full"
-
-
-def _chat_orchestrator_body(project_path: str, profile: str = "full") -> str:
-    """Return the chat-orchestrator SKILL.md body for *profile*, or a fallback.
-
-    *profile* selects an optional `SKILL.<profile>.md` file next to the
-    canonical `SKILL.md` (see `_orchestrator_body_variant` and
-    `opalatex/prompt_profiles.py`). The fallback text below also doubles as the
-    light profile's safety net when no `SKILL.light.md` is bundled yet.
+    The body carries the detailed profile's guidance, its sections marked with
+    the features they need (`prompt_profiles.render_detailed_body`). The
+    fallback is for an installation that lost the bundled skill.
     """
     skill_dir = find_skill_dir(CHAT_ORCHESTRATOR_SKILL, project_path)
     if skill_dir:
-        variant = _orchestrator_body_variant(skill_dir, profile)
-        meta = parse_skill_md(skill_dir, profile=variant)
+        meta = parse_skill_md(skill_dir)
         if meta and meta["body"]:
             return meta["body"]
     return (
@@ -1628,6 +1612,31 @@ def _chat_orchestrator_body(project_path: str, profile: str = "full") -> str:
     )
 
 
+#: Feature groups whose tools act on the project's files, so the concise prompt
+#: says which project they act on.
+_PROJECT_FEATURES = frozenset({"read", "write", "commands", "latex", "documents", "images", "ide"})
+
+
+def _holds_tools(features, mode: str) -> bool:
+    """Whether the main agent holds any tool in *mode* with *features* selected.
+
+    Plan mode always holds `create_plan`. A connectors-only selection holds
+    tools only while some connector is enabled.
+    """
+    if str(mode).strip().lower() == "plan":
+        return True
+    from .prompt_profiles import get_feature
+    for fid in features:
+        feature = get_feature(fid)
+        if feature.tools:
+            return True
+        if fid == "connectors":
+            from .connectors.agent_tools import connectors_prompt_block
+            if connectors_prompt_block():
+                return True
+    return False
+
+
 def chat_orchestrator_system_prompt(project, store=None) -> str:
     """Render the chat-orchestrator system prompt for a project.
 
@@ -1637,41 +1646,47 @@ def chat_orchestrator_system_prompt(project, store=None) -> str:
     builder, it never calls ``set_project_context``, which rescopes the global
     file/terminal tools and must not be triggered by a read-only request while
     another project's turn is running.
+
+    What it says follows the model's features and profile
+    (`opalatex/prompt_profiles.py`): each selected feature brings the text that
+    describes its tools -- the body's sections, the skill catalog and helper
+    policy, the teams, monitors and connectors blocks, the IDE map -- in full
+    under ``detailed`` and in a line under ``concise``. With no feature the
+    request is a plain chat. The user's instructions files, the tutorial guide
+    and the reply surface are kept in every case.
     """
     project_path = getattr(project, "project_path", "") or os.getcwd()
     project_model = _session_main_model(project)
     project_worker = _session_worker_model(project) or project_model
 
-    # Resolved early because the prompt profile (full/light) depends on the
-    # orchestrator's model and, in turn, decides which skill-body variant and
-    # mode-instructions rendering to use below.
     model = get_agent_model("memgpt", get_agent_model("chat_agent", project_model))
-    from .config import model_prompt_profile, model_orchestrator_policy
-    from .prompt_profiles import get_profile
-    orchestrator_profile = model_prompt_profile(model)
+    from .config import model_prompt_profile, model_prompt_features, model_orchestrator_policy
+    from .prompt_profiles import DETAILED_PROFILE, get_profile
+    profile = model_prompt_profile(model)
+    features = model_prompt_features(model)
+    selected = set(features)
+    detailed = profile == DETAILED_PROFILE
     orchestrator_policy = model_orchestrator_policy(model)
-    profile_spec = get_profile(orchestrator_profile)
 
-    skills = active_skills(project_path)
+    project_name = getattr(project, "project_name", "") or getattr(project, "name", "(unknown)")
+    project_desc = getattr(project, "description", "") or ""
+    project_mode = getattr(project, "mode", "auto") or "auto"
+    holds_tools = _holds_tools(features, project_mode)
+    mode_instructions = get_profile(profile)["mode_instructions"](project_mode, features)
+
     # Each front-end is told about its own affordances only: the desktop chat
     # refuses the terminal commands, and the terminal has no editor for
     # `get_editor_state` (opalatex/prompt_surface.py).
     from .prompt_surface import body_for_surface
-    body = body_for_surface(_chat_orchestrator_body(project_path, orchestrator_profile))
+    from .prompt_profiles import concise_body, render_detailed_body
+    if detailed:
+        body = render_detailed_body(
+            _chat_orchestrator_body(project_path), features, holds_tools=holds_tools
+        )
+    else:
+        body = concise_body(features, holds_tools=holds_tools)
+    body = body_for_surface(body)
 
-    # The catalog lists what run_skill and load_skill actually accept: never the
-    # main agent's own entry, which is not a target -- listing it once rendered
-    # a bare "- chat-orchestrator:" that a model filled in by guessing.
-    catalog = _skill_catalog(
-        [s for s in skills if s.get("name") != CHAT_ORCHESTRATOR_SKILL],
-        project_model,
-        getattr(project, "worker_model", "") or "",
-        project,
-    )
-    project_name = getattr(project, "project_name", "") or getattr(project, "name", "(unknown)")
-    project_desc = getattr(project, "description", "") or ""
-    project_mode = getattr(project, "mode", "auto") or "auto"
-    
     # Load the appropriate core memory based on sharing mode
     use_shared = getattr(project, "use_shared_memory", False)
     if use_shared:
@@ -1684,29 +1699,50 @@ def chat_orchestrator_system_prompt(project, store=None) -> str:
         else:
             core_memory = ""
 
-    mode_instructions = profile_spec["mode_instructions"](project_mode)
+    today = datetime.now()
+    if detailed and "web" in selected:
+        date_block = _current_date_instruction(today)
+    else:
+        date_block = f"Today is {today.strftime('%B')} {today.day}, {today.year}."
 
-    project_block = (
-        f"## Current Project\n"
-        f"- **Name**: {project_name}\n"
-        f"- **Path**: {project_path}\n"
-        f"- **Model**: {project_model}\n"
-        f"- **Helper Model** (helpers that do not name their own): {project_worker}\n"
-        f"- **Mode**: {project_mode}\n"
-        f"{mode_instructions}"
-    )
-    if project_desc:
-        project_block += f"- **Description**: {project_desc}\n"
-    if core_memory:
-        project_block += (
-            f"\n### Core Memory (persisted facts from previous conversations)\n"
-            f"**IMPORTANT**: The entries below represent YOUR persistent memory — things you learned "
-            f"from prior conversations with the user across different chat sessions. "
-            f"Treat these as facts you already know. When the user asks if you remember something "
-            f"or if you have talked before, refer to this section.\n\n"
-            f"{core_memory}\n"
+    if detailed:
+        project_block = (
+            f"## Current Project\n"
+            f"- **Name**: {project_name}\n"
+            f"- **Path**: {project_path}\n"
+            f"- **Model**: {project_model}\n"
         )
-    project_block += user_memory_block(project, store)
+        if selected & {"skills", "agents"}:
+            project_block += f"- **Helper Model** (helpers that do not name their own): {project_worker}\n"
+        if holds_tools:
+            project_block += f"- **Mode**: {project_mode}\n{mode_instructions}"
+        if project_desc:
+            project_block += f"- **Description**: {project_desc}\n"
+        if "memory" in selected:
+            if core_memory:
+                project_block += (
+                    f"\n### Core Memory (persisted facts from previous conversations)\n"
+                    f"**IMPORTANT**: The entries below represent YOUR persistent memory — things you learned "
+                    f"from prior conversations with the user across different chat sessions. "
+                    f"Treat these as facts you already know. When the user asks if you remember something "
+                    f"or if you have talked before, refer to this section.\n\n"
+                    f"{core_memory}\n"
+                )
+            project_block += user_memory_block(project, store)
+    else:
+        project_block = ""
+        if selected & _PROJECT_FEATURES:
+            project_block += (
+                f"## Current Project\n"
+                f"- **Name**: {project_name}\n"
+                f"- **Path**: {project_path}\n"
+            )
+        if holds_tools:
+            project_block += mode_instructions
+        if "memory" in selected:
+            if core_memory:
+                project_block += f"\n### Core Memory (facts from previous conversations)\n{core_memory}\n"
+            project_block += user_memory_block(project, store, compact=True)
 
     # The tutorial chat carries the OpalaTex usage guide in the system prompt rather
     # than in core memory or a seeded internal_history: per-chat core memory is only
@@ -1729,189 +1765,24 @@ def chat_orchestrator_system_prompt(project, store=None) -> str:
     # user, since nothing downstream can turn it back into an action.
     native_tool_block = (
         _NATIVE_TOOL_CALL_REMINDER + "\n"
-        if _needs_native_tool_call_reminder(model) else ""
+        if holds_tools and _needs_native_tool_call_reminder(model) else ""
     )
 
-    from .agent_stdin import REPLY_SURFACE_BACKGROUND, REPLY_SURFACE_TERMINAL, reply_surface
-    surface_block = (
-        _TERMINAL_REPLY_BLOCK if reply_surface() == REPLY_SURFACE_TERMINAL
-        else _BACKGROUND_REPLY_BLOCK if reply_surface() == REPLY_SURFACE_BACKGROUND
-        else desktop_workspace_block()
-    )
-
-    if orchestrator_profile == "alacarte":
-        from .config import model_prompt_features
-        return _alacarte_chat_orchestrator_system_prompt(
-            features=model_prompt_features(model),
-            project_name=project_name,
-            project_path=project_path,
-            project_mode=project_mode,
-            mode_instructions=mode_instructions,
-            core_memory=core_memory,
-            user_memory=user_memory_block(project, store, compact=True),
-            catalog=catalog,
-            helper_policy_block=_HELPER_POLICY_BLOCKS[orchestrator_policy],
-            native_tool_block=native_tool_block,
-            tutorial_block=tutorial_block,
-        )
-
-    if orchestrator_profile == "tiny":
-        return _tiny_chat_orchestrator_system_prompt(
-            body=body,
-            project_name=project_name,
-            project_path=project_path,
-            mode_instructions=mode_instructions,
-            core_memory=core_memory,
-            user_memory=user_memory_block(project, store, compact=True),
-            native_tool_block=native_tool_block,
-            tutorial_block=tutorial_block,
-        )
-
-    from .monitors.agent_tools import MONITORS_PROMPT_BLOCK
-    from .connectors.agent_tools import connectors_prompt_block
-    from .teams import TEAMS_PROMPT_BLOCK
-
-    system_prompt = (
-        f"{_current_date_instruction()}\n\n"
-        f"{body}\n\n"
-        f"{project_block}\n"
-        f"{agent_instructions_blocks(project_path)}"
-        f"{catalog}\n"
-        f"{_HELPER_POLICY_BLOCKS[orchestrator_policy]}\n"
-        f"{TEAMS_PROMPT_BLOCK}\n"
-        f"{MONITORS_PROMPT_BLOCK}"
-        f"{connectors_prompt_block()}"
-        f"{native_tool_block}"
-        f"{tutorial_block}"
-        f"{surface_block}"
-    )
-    return system_prompt
-
-
-def _tiny_chat_orchestrator_system_prompt(
-    *,
-    body: str,
-    project_name: str,
-    project_path: str,
-    mode_instructions: str,
-    core_memory: str,
-    native_tool_block: str,
-    tutorial_block: str,
-    user_memory: str = "",
-) -> str:
-    """The main agent's prompt under the ``tiny`` profile (prompt_profiles.py).
-
-    Only what the tiny toolset can act on: the date, the short body, the project,
-    the mode, the user's own instructions file and memory. The skill catalog and
-    the helper, team, monitor, connector and IDE blocks describe tools a tiny
-    agent does not hold, so they are left out rather than condensed. The tutorial
-    chat keeps its guide, which is what that chat is for.
-    """
-    today = datetime.now()
-    project_block = (
-        f"## Current Project\n"
-        f"- **Name**: {project_name}\n"
-        f"- **Path**: {project_path}\n"
-        f"{mode_instructions}"
-    )
-    if core_memory:
-        project_block += f"\n### Core Memory (facts from previous conversations)\n{core_memory}\n"
-    project_block += user_memory
-
-    from .agent_stdin import REPLY_SURFACE_BACKGROUND, REPLY_SURFACE_TERMINAL, reply_surface
-    surface = reply_surface()
-    surface_block = (
-        _TERMINAL_REPLY_BLOCK if surface == REPLY_SURFACE_TERMINAL
-        else _BACKGROUND_REPLY_BLOCK if surface == REPLY_SURFACE_BACKGROUND
-        else ""
-    )
-    return (
-        f"Today is {today.strftime('%B')} {today.day}, {today.year}.\n\n"
-        f"{body}\n\n"
-        f"{project_block}\n"
-        f"{agent_instructions_blocks(project_path)}"
-        f"{native_tool_block}"
-        f"{tutorial_block}"
-        f"{surface_block}"
-    )
-
-
-#: Feature groups whose tools act on the project's files, so the prompt says
-#: which project they act on.
-_ALACARTE_PROJECT_FEATURES = frozenset({"read", "write", "commands", "documents", "images", "ide"})
-
-
-def _alacarte_holds_tools(features, mode: str) -> bool:
-    """Whether the alacarte main agent holds any tool in *mode*.
-
-    Plan mode always holds `create_plan`. A connectors-only selection holds
-    tools only while some connector is enabled.
-    """
-    if str(mode).strip().lower() == "plan":
-        return True
-    from .prompt_profiles import get_feature
-    for fid in features:
-        feature = get_feature(fid)
-        if feature.tools:
-            return True
-        if fid == "connectors":
-            from .connectors.agent_tools import connectors_prompt_block
-            if connectors_prompt_block():
-                return True
-    return False
-
-
-def _alacarte_chat_orchestrator_system_prompt(
-    *,
-    features: list[str],
-    project_name: str,
-    project_path: str,
-    project_mode: str,
-    mode_instructions: str,
-    core_memory: str,
-    catalog: str,
-    helper_policy_block: str,
-    native_tool_block: str,
-    tutorial_block: str,
-    user_memory: str = "",
-) -> str:
-    """The main agent's prompt under the ``alacarte`` profile (prompt_profiles.py).
-
-    With no feature selected, a bare chat prompt: the date and one line, plus
-    the user's own instructions file and the tutorial guide in that chat. Each
-    selected feature adds its guidance line and the blocks that describe its
-    tools (the skill catalog and helper policy, teams, monitors, connectors, the
-    IDE map); core memory is rendered only with the memory feature, and the
-    project and mode only when the agent holds tools that act on them.
-    """
-    from .prompt_profiles import alacarte_body
-    from .prompt_surface import body_for_surface
-
-    selected = set(features)
-    holds_tools = _alacarte_holds_tools(features, project_mode)
-    body = body_for_surface(alacarte_body(features, holds_tools=holds_tools))
-
-    today = datetime.now()
-    parts = [f"Today is {today.strftime('%B')} {today.day}, {today.year}.\n\n{body}\n"]
-
-    project_block = ""
-    if selected & _ALACARTE_PROJECT_FEATURES:
-        project_block += (
-            f"\n## Current Project\n"
-            f"- **Name**: {project_name}\n"
-            f"- **Path**: {project_path}\n"
-        )
-    if holds_tools:
-        project_block += mode_instructions
-    if "memory" in selected and core_memory:
-        project_block += f"\n### Core Memory (facts from previous conversations)\n{core_memory}\n"
-    if "memory" in selected:
-        project_block += user_memory
-    parts.append(project_block)
+    parts = [f"{date_block}\n\n{body}\n\n"]
+    if project_block:
+        parts.append(f"{project_block}\n")
     parts.append(agent_instructions_blocks(project_path))
-
     if "skills" in selected:
-        parts.append(f"{catalog}\n{helper_policy_block}\n")
+        # The catalog lists what run_skill and load_skill actually accept: never
+        # the main agent's own entry, which is not a target -- listing it once
+        # rendered a bare "- chat-orchestrator:" that a model filled in by guessing.
+        catalog = _skill_catalog(
+            [s for s in active_skills(project_path) if s.get("name") != CHAT_ORCHESTRATOR_SKILL],
+            project_model,
+            getattr(project, "worker_model", "") or "",
+            project,
+        )
+        parts.append(f"{catalog}\n{_HELPER_POLICY_BLOCKS[orchestrator_policy]}\n")
     if "agents" in selected:
         from .teams import TEAMS_PROMPT_BLOCK
         parts.append(f"{TEAMS_PROMPT_BLOCK}\n")
@@ -1921,8 +1792,7 @@ def _alacarte_chat_orchestrator_system_prompt(
     if "connectors" in selected:
         from .connectors.agent_tools import connectors_prompt_block
         parts.append(connectors_prompt_block())
-    if holds_tools:
-        parts.append(native_tool_block)
+    parts.append(native_tool_block)
     parts.append(tutorial_block)
 
     from .agent_stdin import REPLY_SURFACE_BACKGROUND, REPLY_SURFACE_TERMINAL, reply_surface
@@ -1932,27 +1802,14 @@ def _alacarte_chat_orchestrator_system_prompt(
     elif surface == REPLY_SURFACE_BACKGROUND:
         parts.append(_BACKGROUND_REPLY_BLOCK)
     elif "ide" in selected:
-        from .prompt_profiles import alacarte_tool_names
-        parts.append(desktop_workspace_block(held=alacarte_tool_names(features)))
+        from .prompt_profiles import feature_tool_names
+        parts.append(desktop_workspace_block(held=feature_tool_names(features)))
     return "".join(parts)
 
 
 def _select_tools(tools, names) -> list:
     """The tools of *tools* whose name is in *names*, in the order of *tools*."""
     return [tool for tool in tools if str(getattr(tool, "name", "")) in names]
-
-
-def _tiny_toolset(tools, names) -> list:
-    """The tools of *tools* named in *names*, in the order of *names*.
-
-    Fails if one is missing: a renamed tool must be renamed in
-    `prompt_profiles.TINY_TOOL_NAMES` too, not silently dropped from the set.
-    """
-    by_name = {str(getattr(tool, "name", "")): tool for tool in tools}
-    missing = [name for name in names if name not in by_name]
-    if missing:
-        raise RuntimeError(f"tiny prompt profile names tools that do not exist: {missing}")
-    return [by_name[name] for name in names]
 
 
 #: Appended for a monitor's wake-up run without a window (PROJECT_DESIGN 2.24):
@@ -2027,7 +1884,7 @@ def desktop_workspace_block(held: set[str] | None = None) -> str:
 
     Rendered only on the desktop surface. The main agent holds every part under
     both policies (PROJECT_DESIGN 2.23); *held* narrows the map to the tools an
-    agent with a smaller toolset holds (the alacarte profile).
+    agent holds when not every feature is selected.
     """
     from .prompt_surface import GUI_ONLY_TOOLS
     from .tools import get_workspace_action_tools
@@ -2080,17 +1937,11 @@ def build_chat_orchestrator(project, store=None) -> MemGPTAgentBlock:
     # Resolved again here (cheap and pure) because the LiteLLM kwargs and the
     # thinking route below need the model, not just the prompt.
     model = get_agent_model("memgpt", get_agent_model("chat_agent", project_model))
-    from .config import model_prompt_profile
-    # The tiny profile narrows the toolset itself, not only the prose
-    # (prompt_profiles.TINY_TOOL_NAMES); resolved before the route rewrite
-    # below, since the catalog is keyed by the runtime id.
-    tiny_profile = model_prompt_profile(model) == "tiny"
-    # The alacarte profile holds only the feature groups chosen for the model
-    # (prompt_profiles.PROMPT_FEATURES); with none it is a plain chat.
-    alacarte_profile = model_prompt_profile(model) == "alacarte"
-    if alacarte_profile:
-        from .config import model_prompt_features
-        alacarte_features = model_prompt_features(model)
+    # The main agent holds only the feature groups chosen for the model
+    # (prompt_profiles.PROMPT_FEATURES); with none it is a plain chat. Resolved
+    # before the route rewrite below, since the catalog is keyed by the runtime id.
+    from .config import model_prompt_features, model_prompt_profile
+    features = model_prompt_features(model)
 
     # A chat may ask for a different reasoning effort than its model's catalog
     # entry (the composer's Reasoning selector, `/effort` in the CLI). It applies
@@ -2271,9 +2122,9 @@ def build_chat_orchestrator(project, store=None) -> MemGPTAgentBlock:
         # framework's tool list names the tools without restating them -- under
         # every profile (PROJECT_DESIGN 2.8: ~7k tokens per request).
         describe_tools_in_system_prompt=False,
-        # An alacarte agent with no feature selected holds no tools: its request
+        # An agent with no feature selected holds no tools: its request
         # is a bare chat, without the framework's rules or heartbeat tool.
-        plain_chat_without_tools=alacarte_profile,
+        plain_chat_without_tools=True,
         # Opt-in: when the model writes its whole answer in the reasoning channel and
         # leaves the visible one empty, publish the reasoning instead of spending a
         # heartbeat asking for it again (PROJECT_DESIGN 2.7).
@@ -2349,31 +2200,18 @@ def build_chat_orchestrator(project, store=None) -> MemGPTAgentBlock:
         wrap_tool(run_skill),
         *team_tools,
     ]
-    if tiny_profile:
-        from .prompt_profiles import TINY_PLANNING_TOOL_NAMES, TINY_TOOL_NAMES, USER_MEMORY_TOOL_NAMES
-        # The user-memory tools exist only where the project writes to it, so
-        # they are kept when present rather than required by name.
-        planning_tools = [
-            *_tiny_toolset(planning_tools, (*TINY_PLANNING_TOOL_NAMES, "create_plan")),
-            *_select_tools(planning_tools, set(USER_MEMORY_TOOL_NAMES)),
-        ]
-        execution_tools = [
-            *_tiny_toolset(execution_tools, TINY_TOOL_NAMES),
-            *_select_tools(execution_tools, set(USER_MEMORY_TOOL_NAMES)),
-        ]
-    elif alacarte_profile:
-        from .prompt_profiles import alacarte_tool_names
-        granted = alacarte_tool_names(
-            alacarte_features,
-            {"connectors": {str(getattr(tool, "name", "")) for tool in connector_tools}},
-        )
-        # Selected by membership, not looked up name by name: a granted tool may
-        # legitimately be absent from a list (write tools while planning, the
-        # window tools in the terminal, achievements when disabled).
-        # tests/test_prompt_profiles_alacarte.py pins that every grouped name
-        # exists in the full toolset.
-        planning_tools = _select_tools(planning_tools, granted | {"create_plan"})
-        execution_tools = _select_tools(execution_tools, granted)
+    from .prompt_profiles import feature_tool_names
+    granted = feature_tool_names(
+        features,
+        {"connectors": {str(getattr(tool, "name", "")) for tool in connector_tools}},
+    )
+    # Selected by membership, not looked up name by name: a granted tool may
+    # legitimately be absent from a list (write tools while planning, the
+    # window tools in the terminal, achievements when disabled).
+    # tests/test_prompt_features.py pins that every grouped name exists in the
+    # whole toolset and that every tool has a group.
+    planning_tools = _select_tools(planning_tools, granted | {"create_plan"})
+    execution_tools = _select_tools(execution_tools, granted)
 
     prompt_mode = str(getattr(project, "mode", "auto")).strip().lower()
 

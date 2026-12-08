@@ -156,7 +156,7 @@ def test_delegating_to_create_plan_outside_plan_mode_does_not_offer_create_plan(
 
 
 @pytest.mark.parametrize("variant", [
-    "SKILL.md", "SKILL.light.md",
+    "SKILL.md",
 ])
 def test_every_orchestrator_prompt_says_the_catalog_is_not_its_toolset(variant):
     import os

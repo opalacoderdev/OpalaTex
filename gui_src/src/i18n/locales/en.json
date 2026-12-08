@@ -1098,8 +1098,8 @@
     "setDefaultFailed": "Could not mark the default model: {{message}}"
   },
   "promptFeatures": {
-    "title": "Add features",
-    "intro": "Choose what the agent can do with this model. With nothing selected it only chats. Every feature adds its tools to each request, which a small or CPU-bound model pays for in time.",
+    "title": "Features",
+    "intro": "Choose what the agent can do with this model. With nothing selected it only chats. Every feature adds its tools and their guidance to each request, which a small or CPU-bound model pays for in time. A new model starts with web search, commands, LaTeX and questions to you.",
     "unavailable": "The feature list could not be loaded from OpalaTex.",
     "tokens": "~{{value}} tokens",
     "tokensDynamic": "~{{value}} tokens + each connector's tools",
@@ -1128,9 +1128,13 @@
         "label": "Run commands",
         "description": "Run shell commands and Python scripts, in the background or interactively."
       },
+      "latex": {
+        "label": "LaTeX",
+        "description": "Compile LaTeX with the IDE's engine and export a LaTeX document to Word."
+      },
       "documents": {
-        "label": "Documents and LaTeX",
-        "description": "Compile LaTeX and create Word and PowerPoint files."
+        "label": "Office documents",
+        "description": "Create Word and PowerPoint files."
       },
       "images": {
         "label": "Images",
@@ -1164,7 +1168,8 @@
         "label": "Ask you",
         "description": "Open a question dialog with choices when a request is ambiguous."
       }
-    }
+    },
+    "defaults": "Defaults"
   },
   "modelForm": {
     "addTitle": "Add Model",
@@ -1177,20 +1182,15 @@
     "modelNamePlaceholder": "Model name as the provider exposes it",
     "promptProfileLabel": "Prompt profile",
     "promptProfile": {
-      "full": "Full",
-      "fullHint": "The complete system prompt, with all guardrails and examples. Recommended for large/capable models.",
-      "light": "Light",
-      "lightHint": "A condensed system prompt (core rules + tool/skill list only). Use for models where shorter prompts save tokens/latency without hurting reliability.",
-      "tiny": "Tiny",
-      "tinyHint": "A few lines of instructions and only 11 tools (read and search files, search the web, remember and recall past conversations, write and edit files, run a command, ask you). For small or local models running on the CPU, where the full toolset makes every request take minutes. No helpers, teams, monitors, connectors or IDE control.",
-      "alacarte": "À la carte",
-      "alacarteHint": "A bare chat prompt, like a plain chat client's: the date and one line, with no tools. Add only the features this model should have with Add features: each one brings its tools and the prompt text that describes them, and nothing else."
+      "detailed": "Detailed",
+      "detailedHint": "Each selected feature comes with its full guidance: when to use each tool, the pitfalls to avoid, examples. With every feature selected it is the prompt large models have always received. Recommended for large/capable models.",
+      "concise": "Concise",
+      "conciseHint": "Each selected feature comes with one line of guidance; the tools describe themselves. For small or local models, where every token of the prompt costs time."
     },
-    "promptProfileMinContext": "Minimum context window for this profile: {{value}} tokens.",
-    "addFeatures": "Add features…",
-    "addFeaturesDisabled": "Available with the À la carte profile",
-    "featuresNone": "No features: plain chat, no tools",
-    "contextBelowProfileMinimum": "This model's context window ({{window}} tokens) is below the minimum for the {{profile}} profile ({{minimum}} tokens). The agent's instructions and tools do not fit: Ollama cuts the request from the front, and other providers refuse it. Raise the context window or choose a smaller profile.",
+    "promptProfileMinContext": "Minimum context window for this profile and these features: {{value}} tokens.",
+    "addFeatures": "Features…",
+    "featuresNone": "No features: chat only, no tools",
+    "contextBelowProfileMinimum": "This model's context window ({{window}} tokens) is below the minimum for the {{profile}} profile with its features ({{minimum}} tokens). The agent's instructions and tools do not fit: Ollama cuts the request from the front, and other providers refuse it. Raise the context window, choose fewer features or the Concise profile.",
     "contextBelowProfileMinimumShort": "Context window below the profile minimum ({{minimum}} tokens)",
     "orchestratorPolicyLabel": "Auxiliary work (helpers)",
     "orchestratorPolicy": {
@@ -2367,5 +2367,68 @@
     "sourceAgent": "Recorded by the agent",
     "sourceProject": "From project {{project}}",
     "projectsHint": "Each project chooses whether it uses this memory in its settings; new projects start with it off."
+  },
+  "startupTips": {
+    "title": "Did you know?",
+    "counter": "Tip {{current}} of {{total}}",
+    "showAtStartup": "Show tips at startup",
+    "previous": "Previous tip",
+    "next": "Next tip",
+    "settingsTitle": "Tips",
+    "showNow": "Show tips now",
+    "tips": {
+      "promptProfile": {
+        "title": "Choose what the agent can do with each model",
+        "body": "In Edit Models…, each model has a Prompt profile and a Features… button. The features say what the agent can do: search the web, run commands, compile LaTeX, read and write files, use skills, control the IDE and more. A new model starts with web, commands, LaTeX and questions to you.\nThe Detailed profile sends each feature's full guidance; Concise sends one line. Fewer features and the Concise profile make every request smaller and faster, which matters on local models."
+      },
+      "excerptActions": {
+        "title": "Right-click a selection",
+        "body": "Select some text in a PDF, in the Markdown preview or in a chat reply and right-click it: you can ask the agent about it, look it up, translate it or hear it pronounced. The translation language is in Settings > General."
+      },
+      "editExcerptFromPdf": {
+        "title": "Edit LaTeX from the PDF",
+        "body": "In the compiled PDF of a LaTeX document, select some text and choose Edit excerpt… from the right-click menu. OpalaTex finds the matching source, proposes the change and shows you the diff to confirm before anything is written."
+      },
+      "presentPdf": {
+        "title": "Present slides straight from the PDF",
+        "body": "The Present (full screen) button in the PDF viewer toolbar shows one page at a time, full screen, starting at the page in view. The arrow keys, Page Down/Page Up and Space move forward and back, so a presentation clicker works. It suits Beamer slides."
+      },
+      "pdfAnnotations": {
+        "title": "Annotate standalone PDFs",
+        "body": "In a PDF opened on its own (not the compiled PDF of a .tex file), select some text and right-click to highlight, underline, strike out or add a note. The marks are written into the PDF itself, so they show up in Zotero, Acrobat or a tablet reader, and theirs show up here."
+      },
+      "layoutPanels": {
+        "title": "Arrange the layout your way",
+        "body": "In the IDE layout any panel can be hidden, the editor included. The terminal can move to the right, in place of the chat: use Move panel to the right, in place of the chat, in the terminal's bar."
+      },
+      "interfaceSize": {
+        "title": "Scale the whole interface",
+        "body": "Ctrl+Shift+Plus and Ctrl+Shift+Minus make the whole interface larger or smaller (text, icons and buttons together) anywhere in the app; Ctrl+Shift+0 goes back to normal. The sizes are also in Settings > General."
+      },
+      "slashCommands": {
+        "title": "Slash commands in the chat",
+        "body": "Type / in the chat for the commands: /compact summarizes the conversation and frees the context window, /undo reverts the agent's last change, /checkpoints lists the restore points and /help shows them all. An installed skill is called by its name too, as /skill-name."
+      },
+      "instructions": {
+        "title": "Instructions the agent always reads",
+        "body": "An AGENTS.md file at the project root is read on every message in that project. For your own instructions that hold in every project (language, style, operating system), use Settings > Memory."
+      },
+      "monitors": {
+        "title": "Ask the agent to watch something",
+        "body": "With the Monitors feature enabled on the model, ask in the chat for something like \"tell me when the build finishes\" or \"check this site every hour\". The monitor runs in the background and notifies you or resumes the chat. Active monitors are under the Monitors button in the side bar."
+      },
+      "reasoningEffort": {
+        "title": "Reasoning effort per chat",
+        "body": "For models with reasoning (thinking), the effort selector (the brain icon beside the mode selector in the chat) changes how much the orchestrator and the workers think, in this chat only, from the next message. Use low effort for quick answers and more for hard problems."
+      },
+      "dictation": {
+        "title": "Dictate your messages",
+        "body": "In Settings > General, under Dictation, turn on the microphone button and download a transcription model. Transcription runs on this computer, without sending the audio anywhere."
+      },
+      "tutorial": {
+        "title": "The tutorial is a chat",
+        "body": "The Tutorial button (the graduation cap) in the side bar opens a conversation that already knows OpalaTex, with a menu of ready questions. The menu answers work even before you set up a model."
+      }
+    }
   }
 }

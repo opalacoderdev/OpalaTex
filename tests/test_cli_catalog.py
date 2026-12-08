@@ -53,12 +53,12 @@ def test_values_may_be_quoted():
 
 def test_a_field_may_be_spelled_the_way_it_is_spoken():
     values, _extra = parse_pairs(
-        ["connection=c thinking=true profile=light context=4096"],
+        ["connection=c thinking=true profile=concise context=4096"],
         _MODEL_FIELDS, _MODEL_ALIASES, allow_extra=True,
     )
     assert values == {
         "connection_id": "c", "supports_thinking": True,
-        "prompt_profile": "light", "num_ctx": 4096,
+        "prompt_profile": "concise", "num_ctx": 4096,
     }
 
 
@@ -203,11 +203,11 @@ def test_an_inference_parameter_out_of_range_is_refused(catalog, state):
 def test_set_edits_in_place_rather_than_adding_a_second_entry(catalog, state):
     run(state, '/providers add id=c label="L" provider=ollama')
     run(state, "/models add name=m connection=c")
-    run(state, "/models set ollama/m profile=light policy=delegate num_ctx=8192")
+    run(state, "/models set ollama/m profile=concise policy=delegate num_ctx=8192")
 
     models = catalog.load_models()
     assert len(models) == 1
-    assert models[0]["prompt_profile"] == "light"
+    assert models[0]["prompt_profile"] == "concise"
     assert models[0]["orchestrator_policy"] == "delegate"
     assert models[0]["num_ctx"] == 8192
 
@@ -400,7 +400,8 @@ def test_add_model_asks_the_main_fields_and_keeps_the_form_defaults(catalog, sta
     assert model["connection_id"] == "local"
     assert model["num_ctx"] == 65536
     assert model["supports_thinking"] is True
-    assert model["prompt_profile"] == "full"
+    assert model["prompt_profile"] == "detailed"
+    assert model["prompt_features"] == ["web", "commands", "latex", "ask"]
     assert model["orchestrator_policy"] == "direct"
     assert model["temperature"] is None
     out = " ".join(capsys.readouterr().out.split())
@@ -500,3 +501,13 @@ def test_removing_by_the_short_commands(catalog, state):
     run(state, "/remove-provider local")
     assert models_store.load_models() == []
     assert models_store.load_connections() == []
+
+
+def test_a_legacy_profile_name_is_refused_with_the_current_ones(catalog, state):
+    """The profiles are detailed and concise; full/light/tiny/alacarte name the
+    catalogs of earlier versions, which are migrated, not values to set."""
+    from opalatex.cli_catalog import ArgumentError, _coerce
+
+    for legacy in ("full", "light", "tiny", "alacarte"):
+        with pytest.raises(ArgumentError, match="detailed, concise"):
+            _coerce("prompt_profile", legacy, "prompt_profile")

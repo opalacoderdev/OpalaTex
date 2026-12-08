@@ -367,7 +367,7 @@ flowchart LR
 /models add name=gemma4:26b connection=ollama-gil num_ctx=65000 supports_thinking=true
 /models list                                  # the catalog
 /models show ollama/gemma4:26b
-/models set ollama/gemma4:26b profile=light policy=delegate
+/models set ollama/gemma4:26b profile=concise features=web,read,write,commands,latex
 /models remove ollama/gemma4:26b
 
 /set-main-model ollama/gemma4:26b             # point this project at it

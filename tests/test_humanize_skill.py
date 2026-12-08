@@ -85,8 +85,8 @@ def test_the_description_names_the_trigger_and_the_guarantee():
 
 
 def test_skill_ships_a_light_profile_body():
-    full = parse_skill_md(_SKILL_DIR, "full")
-    light = parse_skill_md(_SKILL_DIR, "light")
+    full = parse_skill_md(_SKILL_DIR, "detailed")
+    light = parse_skill_md(_SKILL_DIR, "concise")
     assert light["body"] and light["body"] != full["body"]
     assert len(light["body"]) < len(full["body"])
     # Frontmatter must never come from the variant file.
@@ -96,7 +96,7 @@ def test_skill_ships_a_light_profile_body():
 def test_both_profiles_carry_the_preservation_contract():
     """Dropping the preservation rules from the condensed body would leave a
     worker that rewrites LaTeX commands and citation keys."""
-    for profile in ("full", "light"):
+    for profile in ("detailed", "concise"):
         body = parse_skill_md(_SKILL_DIR, profile)["body"].lower()
         assert "cite" in body, profile
         assert "preserve" in body, profile
@@ -311,7 +311,7 @@ def test_a_document_that_quotes_tics_scores_high_and_says_so():
     assert "cannot tell use from mention" in proc.stdout
     # And both manifest profiles must warn the worker before it "fixes" a
     # glossary's examples.
-    for profile in ("full", "light"):
+    for profile in ("detailed", "concise"):
         assert "mention" in parse_skill_md(_SKILL_DIR, profile)["body"].lower()
 
 

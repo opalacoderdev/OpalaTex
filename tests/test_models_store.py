@@ -234,7 +234,7 @@ def test_config_model_requires_single_system_message_reads_catalog_flag(tmp_path
     assert config_mod.model_requires_single_system_message("ollama_chat/unregistered:latest") is False
 
 
-def test_load_models_defaults_prompt_profile_to_full(tmp_path, monkeypatch):
+def test_a_new_model_gets_the_detailed_profile_and_the_default_features(tmp_path, monkeypatch):
     store_path = tmp_path / "models.json"
     monkeypatch.setattr(models_store, "_MODELS_STORE_PATH", store_path)
 
@@ -250,7 +250,8 @@ def test_load_models_defaults_prompt_profile_to_full(tmp_path, monkeypatch):
 
     loaded = models_store.load_models()
 
-    assert loaded[0]["prompt_profile"] == "full"
+    assert loaded[0]["prompt_profile"] == "detailed"
+    assert loaded[0]["prompt_features"] == ["web", "commands", "latex", "ask"]
 
 
 def test_prompt_profile_round_trips_through_save_and_load(tmp_path, monkeypatch):
@@ -264,13 +265,16 @@ def test_prompt_profile_round_trips_through_save_and_load(tmp_path, monkeypatch)
             "id": "ollama/light-model",
             "connection_id": connection_id,
             "name": "light-model",
-            "prompt_profile": "light",
+            "prompt_profile": "concise",
+            "prompt_features": [],
         }
     ])
 
     loaded = models_store.load_models()
 
-    assert loaded[0]["prompt_profile"] == "light"
+    assert loaded[0]["prompt_profile"] == "concise"
+    # An empty selection is a choice (a plain chat), not a missing one.
+    assert loaded[0]["prompt_features"] == []
 
 
 def test_prompt_profile_rejects_unknown_value(tmp_path, monkeypatch):
@@ -290,7 +294,7 @@ def test_prompt_profile_rejects_unknown_value(tmp_path, monkeypatch):
 
     loaded = models_store.load_models()
 
-    assert loaded[0]["prompt_profile"] == "full"
+    assert loaded[0]["prompt_profile"] == "detailed"
 
 
 def test_config_model_prompt_profile_reads_catalog_flag(tmp_path, monkeypatch):
@@ -304,7 +308,8 @@ def test_config_model_prompt_profile_reads_catalog_flag(tmp_path, monkeypatch):
             "id": "ollama/light-model",
             "connection_id": connection_id,
             "name": "light-model",
-            "prompt_profile": "light",
+            "prompt_profile": "concise",
+            "prompt_features": ["web"],
         },
         {
             "id": "ollama/full-model",
@@ -313,9 +318,14 @@ def test_config_model_prompt_profile_reads_catalog_flag(tmp_path, monkeypatch):
         },
     ])
 
-    assert config_mod.model_prompt_profile("ollama/light-model") == "light"
-    assert config_mod.model_prompt_profile("ollama/full-model") == "full"
-    assert config_mod.model_prompt_profile("ollama/unregistered-model") == "full"
+    assert config_mod.model_prompt_profile("ollama/light-model") == "concise"
+    assert config_mod.model_prompt_profile("ollama/full-model") == "detailed"
+    assert config_mod.model_prompt_profile("ollama/unregistered-model") == "detailed"
+    assert config_mod.model_prompt_features("ollama/light-model") == ["web"]
+    assert config_mod.model_prompt_features("ollama/full-model") == ["web", "commands", "latex", "ask"]
+    # A model the catalog does not know keeps every tool, as before features.
+    from opalatex.prompt_profiles import FEATURE_IDS
+    assert config_mod.model_prompt_features("ollama/unregistered-model") == list(FEATURE_IDS)
 
 
 def test_load_models_defaults_num_ctx_to_none(tmp_path, monkeypatch):
@@ -615,7 +625,7 @@ def test_get_model_by_runtime_id_resolves_thinking_remapped_ollama_model(tmp_pat
             "supports_thinking": True,
             "requires_single_system_message": True,
             "num_ctx": 255000,
-            "prompt_profile": "light",
+            "prompt_profile": "concise",
         },
     ])
 
@@ -626,7 +636,7 @@ def test_get_model_by_runtime_id_resolves_thinking_remapped_ollama_model(tmp_pat
     assert config_mod.model_requires_single_system_message("ollama_chat/qwen3.8:latest") is True
     assert config_mod.model_supports_thinking("ollama_chat/qwen3.8:latest") is True
     assert config_mod.model_num_ctx("ollama_chat/qwen3.8:latest") == 255000
-    assert config_mod.model_prompt_profile("ollama_chat/qwen3.8:latest") == "light"
+    assert config_mod.model_prompt_profile("ollama_chat/qwen3.8:latest") == "concise"
 
     assert models_store.get_model_by_runtime_id("ollama_chat/unregistered:latest") is None
 
@@ -736,7 +746,7 @@ def test_orchestrator_policy_rejects_unknown_value(tmp_path, monkeypatch):
 def test_orchestrator_policy_is_independent_of_prompt_profile(tmp_path, monkeypatch):
     """The two axes must be storable in any combination.
 
-    "light prompt + delegate writes" is the natural setting for a small local
+    "concise prompt + delegate" is the natural setting for a small local
     model, and folding the policy into prompt_profile would make it
     unexpressible -- which is why it is a separate column.
     """
@@ -750,13 +760,13 @@ def test_orchestrator_policy_is_independent_of_prompt_profile(tmp_path, monkeypa
             "id": "ollama/small-local",
             "connection_id": connection_id,
             "name": "small-local",
-            "prompt_profile": "light",
+            "prompt_profile": "concise",
             "orchestrator_policy": "delegate",
         }
     ])
 
     saved = models_store.load_models()[0]
-    assert saved["prompt_profile"] == "light"
+    assert saved["prompt_profile"] == "concise"
     assert saved["orchestrator_policy"] == "delegate"
 
 
@@ -977,3 +987,47 @@ def test_a_cached_entry_cannot_be_mutated_by_a_caller(tmp_path, monkeypatch):
     first[0]["name"] = "tampered"
 
     assert models_store.load_models()[0]["name"] == "a"
+
+
+@pytest.mark.parametrize("legacy, features, expected_profile, expected_features", [
+    ("full", [], "detailed", "ALL"),
+    ("light", [], "concise", "ALL"),
+    ("tiny", [], "concise", ["web", "memory", "read", "write", "commands", "ask"]),
+    ("alacarte", ["web", "documents"], "concise", ["web", "latex", "documents"]),
+    ("alacarte", ["web", "memory"], "concise", ["web", "memory"]),
+    ("alacarte", [], "concise", []),
+])
+def test_a_legacy_catalog_row_is_migrated_once_keeping_its_tools(
+        tmp_path, monkeypatch, legacy, features, expected_profile, expected_features):
+    """A catalog written before features applied to every profile keeps the
+    tools each model held: full/light held every tool, tiny its small set, and
+    alacarte's documents group carried the LaTeX tools now in latex."""
+    import json
+    import sqlite3
+
+    from opalatex.prompt_profiles import FEATURE_IDS
+
+    store_path = tmp_path / "models.json"
+    monkeypatch.setattr(models_store, "_MODELS_STORE_PATH", store_path)
+    connection_id = _make_connection(models_store)
+    models_store.save_models([{"id": "ollama/m", "connection_id": connection_id, "name": "m"}])
+
+    db_path = str(models_store._resolve_db_path())
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            f"UPDATE {models_store._MODELS_TABLE} SET prompt_profile = ?, extra_json = ? WHERE id = ?",
+            (legacy, json.dumps({"prompt_features": features}), "ollama/m"),
+        )
+
+    expected = list(FEATURE_IDS) if expected_features == "ALL" else expected_features
+    loaded = models_store.load_models()[0]
+    assert (loaded["prompt_profile"], loaded["prompt_features"]) == (expected_profile, expected)
+
+    # Rewritten in the table itself, not only on the way out.
+    with sqlite3.connect(db_path) as conn:
+        profile, extra_json = conn.execute(
+            f"SELECT prompt_profile, extra_json FROM {models_store._MODELS_TABLE} WHERE id = ?",
+            ("ollama/m",),
+        ).fetchone()
+    assert profile == expected_profile
+    assert json.loads(extra_json)["prompt_features"] == expected

@@ -12,7 +12,8 @@ import { useCustomDialog } from './CustomDialogProvider';
 import SpeechVoiceManager from './SpeechVoiceManager.jsx';
 import UserMemorySettings from './UserMemorySettings.jsx';
 import i18n from '../../i18n/index.js';
-import { setPreference } from '../../utils/preferences';
+import { getPreference, setPreference } from '../../utils/preferences';
+import { SHOW_TIPS_PREF, startupTipsEnabled } from '../../utils/startupTips';
 import { writeClipboard } from '../../utils/clipboard';
 import { openExternal } from '../../utils/openExternal';
 import {
@@ -74,8 +75,11 @@ export default function SettingsModal({
   thoughtContextTokens,
   chatThoughtPreviewTokens,
   onChatThoughtPreviewTokensChange,
-  onThoughtContextTokensChange, onSpeechSettingsChange, }) {
+  onThoughtContextTokensChange, onSpeechSettingsChange, onShowStartupTips, }) {
   const { t } = useTranslation();
+  const [showStartupTips, setShowStartupTips] = React.useState(
+    () => startupTipsEnabled(getPreference(SHOW_TIPS_PREF, 'true')),
+  );
   const { showAlert, showConfirm } = useCustomDialog();
   const [selectedLang, setSelectedLang] = React.useState('');
   const [opalatexHome, setOpalaTexHome] = React.useState('');
@@ -1135,6 +1139,28 @@ export default function SettingsModal({
                 <span style={{ fontSize: '11px', color: 'var(--vscode-descriptionForeground)' }}>
                   {t('settingsModal.chatThoughtPreviewTokensHint', 'While a turn runs, the chat keeps only the last lines of reasoning in view. The whole of it is read in the Agent Thinking panel, which the chat links to (default: 1000).')}
                 </span>
+              </div>
+
+              <div className="flex flex-col" style={{ gap: '6px' }}>
+                <label className="vscode-sidebar-section-title" style={{ padding: 0 }}>{t('startupTips.settingsTitle')}</label>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: 'var(--vscode-text-fg)' }}>
+                    <input
+                      type="checkbox"
+                      checked={showStartupTips}
+                      onChange={(e) => {
+                        setShowStartupTips(e.target.checked);
+                        setPreference(SHOW_TIPS_PREF, e.target.checked ? 'true' : 'false');
+                      }}
+                    />
+                    <span>{t('startupTips.showAtStartup')}</span>
+                  </label>
+                  {onShowStartupTips && (
+                    <button type="button" className="vscode-button-secondary" onClick={onShowStartupTips}>
+                      {t('startupTips.showNow')}
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="flex flex-col" style={{ gap: '6px' }}>

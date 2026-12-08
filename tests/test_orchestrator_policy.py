@@ -5,7 +5,7 @@ file writes *and* command execution -- under both policies (PROJECT_DESIGN
 2.23). The policy decides only how much auxiliary work it hands to helpers
 through `run_skill`, and that is a block of its prompt. It is a per-model catalog
 field (`opalatex/models_store.py`) resolved by `config.model_orchestrator_policy`,
-deliberately separate from `prompt_profile`: "light prompt + delegate" has to
+deliberately separate from `prompt_profile`: "concise prompt + delegate" has to
 remain expressible.
 
 What the mode withholds (writes and commands in plan mode) is still enforced by
@@ -15,10 +15,7 @@ gate, independently of the policy.
 
 import pytest
 
-from opalatex.memgpt_runtime import (
-    build_chat_orchestrator,
-    _orchestrator_body_variant,
-)
+from opalatex.memgpt_runtime import build_chat_orchestrator
 from opalatex.project import ProjectData
 
 
@@ -56,8 +53,14 @@ def _restore_terminal_flag():
 
 
 def _catalog(tmp_path, monkeypatch, model_id, **fields):
-    """Register *model_id* in an isolated model catalog and return a project."""
+    """Register *model_id* in an isolated model catalog and return a project.
+
+    The model holds every feature unless *fields* says otherwise: these tests
+    are about the policy, not about which tools a selection grants."""
     from opalatex import models_store
+    from opalatex.prompt_profiles import FEATURE_IDS
+
+    fields.setdefault("prompt_features", list(FEATURE_IDS))
 
     monkeypatch.setattr(models_store, "_MODELS_STORE_PATH", tmp_path / "models_store.json")
     models_store.add_or_update_connection(
@@ -220,28 +223,28 @@ def test_helper_advice_ignores_the_main_agent_mode(tmp_path, monkeypatch):
 # ── The two axes stay independent ────────────────────────────────────────────
 
 def test_policy_and_profile_are_independent(tmp_path, monkeypatch):
-    """"light prompt + delegate" is the combination worth protecting."""
+    """"concise prompt + delegate" is the combination worth protecting."""
     project = _catalog(
         tmp_path, monkeypatch, "ollama/small-local",
-        prompt_profile="light", orchestrator_policy="delegate",
+        prompt_profile="concise", orchestrator_policy="delegate",
     )
     agent = build_chat_orchestrator(project, None)
     names = {getattr(t, "name", None) for t in agent.tools}
 
     assert WRITE_TOOLS <= names
     assert "Your helper policy: delegate" in agent.system_prompt
-    assert "Mode: auto." in agent.system_prompt  # light mode-instructions
+    assert "Mode: auto." in agent.system_prompt  # concise mode-instructions
     assert "\U0001F6A8 **SYSTEM ALERT" not in agent.system_prompt
 
 
-def test_light_profile_still_writes_directly_by_default(tmp_path, monkeypatch):
-    """Choosing the light profile must not imply delegation."""
-    project = _catalog(tmp_path, monkeypatch, "ollama/m", prompt_profile="light")
+def test_concise_profile_still_writes_directly_by_default(tmp_path, monkeypatch):
+    """Choosing the concise profile must not imply delegation."""
+    project = _catalog(tmp_path, monkeypatch, "ollama/m", prompt_profile="concise")
     assert WRITE_TOOLS <= _tool_names(project)
     assert "Your helper policy: direct" in build_chat_orchestrator(project, None).system_prompt
 
 
-# ── Body variant selection ───────────────────────────────────────────────────
+# ── The orchestrator's body ─────────────────────────────────────────────────
 
 def _orchestrator_skill_dir():
     from opalatex.memgpt_runtime import CHAT_ORCHESTRATOR_SKILL
@@ -252,25 +255,14 @@ def _orchestrator_skill_dir():
     return skill_dir
 
 
-@pytest.mark.parametrize("profile,expected", [("full", "full"), ("light", "light")])
-def test_body_variant_selection(profile, expected):
-    assert _orchestrator_body_variant(_orchestrator_skill_dir(), profile) == expected
-
-
-def test_the_policy_no_longer_selects_a_body():
-    """Both policies hold the same tools, so no policy-specific body ships."""
+def test_the_policy_and_the_profile_select_no_body_file():
+    """Both policies hold the same tools, and the detailed profile renders the
+    one SKILL.md by feature, so no variant body ships for the main agent."""
     import os
 
     skill_dir = _orchestrator_skill_dir()
-    assert not os.path.exists(os.path.join(skill_dir, "SKILL.delegate.md"))
-    assert not os.path.exists(os.path.join(skill_dir, "SKILL.light-delegate.md"))
-
-
-def test_body_variant_falls_back_when_the_profile_file_is_missing(tmp_path):
-    (tmp_path / "SKILL.md").write_text("canonical", encoding="utf-8")
-    assert _orchestrator_body_variant(str(tmp_path), "light") == "full"
-    (tmp_path / "SKILL.light.md").write_text("condensed", encoding="utf-8")
-    assert _orchestrator_body_variant(str(tmp_path), "light") == "light"
+    for variant in ("SKILL.delegate.md", "SKILL.light-delegate.md", "SKILL.light.md", "SKILL.tiny.md"):
+        assert not os.path.exists(os.path.join(skill_dir, variant)), variant
 
 
 @pytest.mark.parametrize("policy", ["direct", "delegate"])
@@ -288,10 +280,10 @@ def test_each_policy_renders_its_own_block_and_only_it(tmp_path, monkeypatch, po
 @pytest.mark.parametrize(
     "profile,policy",
     [
-        ("full", "direct"),
-        ("light", "direct"),
-        ("full", "delegate"),
-        ("light", "delegate"),
+        ("detailed", "direct"),
+        ("concise", "direct"),
+        ("detailed", "delegate"),
+        ("concise", "delegate"),
     ],
 )
 def test_no_orchestrator_prompt_mentions_the_removed_jpt_format(
@@ -316,7 +308,7 @@ def test_fallback_body_makes_the_main_agent_do_the_task(monkeypatch):
 
     monkeypatch.setattr(runtime, "find_skill_dir", lambda *a, **k: None)
 
-    body = runtime._chat_orchestrator_body("/tmp/x", "full")
+    body = runtime._chat_orchestrator_body("/tmp/x")
 
     assert "write_file is the only tool that creates a new file" in body
     assert "load_skill" in body and "run_skill" in body

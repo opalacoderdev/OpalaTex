@@ -31,7 +31,7 @@ import pytest
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _ORCHESTRATOR_DIR = os.path.join(_REPO_ROOT, "skills", "chat-orchestrator")
-_VARIANTS = ("SKILL.md", "SKILL.light.md")
+_VARIANTS = ("SKILL.md",)
 
 
 def _variant(name):
@@ -184,7 +184,7 @@ def test_the_worker_and_fallback_achievements_policy_is_shared():
     import opalatex.memgpt_runtime as runtime
     from opalatex.prompt_profiles import ACHIEVEMENTS_POLICY, get_profile
 
-    for profile in ("full", "light"):
+    for profile in ("detailed", "concise"):
         text = get_profile(profile)["achievements_instructions"]()
         assert ACHIEVEMENTS_POLICY in text
         assert "FREQUENTLY" not in text and "MUST record" not in text
@@ -209,22 +209,33 @@ def test_the_achievements_tool_states_the_shared_policy():
 def test_edit_mode_does_not_ask_for_a_permission_the_gate_already_asks():
     from opalatex.prompt_profiles import get_profile
 
-    for profile in ("full", "light"):
+    for profile in ("detailed", "concise"):
         text = get_profile(profile)["mode_instructions"]("edit")
         assert "ask the user for permission first" not in text and "ask before terminal" not in text, profile
         assert "confirm" in text and "call them directly" in text, profile
 
 
-def test_plan_mode_names_the_same_tools_in_both_profiles():
+@pytest.mark.parametrize("profile", ["detailed", "concise"])
+@pytest.mark.parametrize("features", [[], ["web"], ["read", "ask"], ["read", "skills", "memory"]])
+@pytest.mark.parametrize("mode", ["plan", "edit", "auto"])
+def test_mode_instructions_name_only_tools_the_agent_holds(profile, features, mode):
+    from opalatex.prompt_profiles import PROMPT_FEATURES, feature_tool_names, get_profile
+
+    text = get_profile(profile)["mode_instructions"](mode, features)
+    every_tool = {name for feature in PROMPT_FEATURES for name in feature.tools}
+    named = {name for name in every_tool if re.search(rf"{name}", text)}
+    assert named <= feature_tool_names(features), named - feature_tool_names(features)
+
+
+def test_detailed_plan_mode_points_at_the_read_tools_it_holds():
     from opalatex.prompt_profiles import get_profile
 
     tools = ("inspect_git", "inspect_project", "read_document", "search_code", "read_content_pos")
-    for profile in ("full", "light"):
-        text = get_profile(profile)["mode_instructions"]("plan")
-        assert all(tool in text for tool in tools), profile
+    text = get_profile("detailed")["mode_instructions"]("plan", ["read"])
+    assert all(tool in text for tool in tools)
 
 
-@pytest.mark.parametrize("profile", ["full", "light"])
+@pytest.mark.parametrize("profile", ["detailed", "concise"])
 def test_the_worker_tool_list_is_the_toolset_it_receives(profile):
     from opalatex.prompt_profiles import get_profile
     from opalatex.tools import get_helper_tools
@@ -244,7 +255,7 @@ def test_the_worker_intro_does_not_name_the_skill_in_either_profile():
 
     from opalatex.prompt_profiles import get_profile
 
-    for profile in ("full", "light"):
+    for profile in ("detailed", "concise"):
         intro = get_profile(profile)["worker_intro"]
         assert not inspect.signature(intro).parameters, profile
         assert "Executing the" not in intro(), profile

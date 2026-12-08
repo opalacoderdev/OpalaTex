@@ -1,42 +1,49 @@
-"""Prompt-profile registry for the OpalaTex agent runtime.
+"""Prompt profiles and prompt features of the OpalaTex main agent.
 
-A "prompt profile" controls how verbose the chat-orchestrator and worker
-system prompts are. ``full`` is the unabridged prompt, aimed at large/capable
-models. ``light`` renders a condensed prompt for models that don't need (or
-can't reliably follow) the full guardrail prose, saving context tokens and
-latency. The two differ in length, never in what they instruct: a rule changed
-in one is changed in the other. ``tiny`` is the exception: for small or
-CPU-bound local models it also gives the main agent a small core toolset
-(``TINY_TOOL_NAMES``) and a few lines of instructions, so it does less, not
-just the same in fewer words. ``alacarte`` starts from a bare chat prompt with
-no tools and adds only the feature groups chosen for the model
-(``PROMPT_FEATURES``; the catalog's ``prompt_features`` field).
+What the main agent can do and how much it is told about it are two separate
+choices, both made per model in the catalog:
+
+* **Features** (``PROMPT_FEATURES``; the catalog's ``prompt_features`` field)
+  say what it can do. With none selected the main agent holds no tools and its
+  request is a plain chat, as in ``ollama run``. Each selected group grants its
+  tools and the prompt text that describes them, and nothing else. A new model
+  starts with ``DEFAULT_FEATURES``: talk, search the web, run commands, compile
+  LaTeX and ask the user.
+* **The profile** (``PROFILE_NAMES``; the catalog's ``prompt_profile`` field)
+  says how much it is told. ``detailed`` renders, for each selected group, the
+  full guidance of the chat-orchestrator's ``SKILL.md`` (its sections are
+  marked with the groups they need, ``render_detailed_body``); with every group
+  selected it is the prompt OpalaTex has always sent to large models.
+  ``concise`` renders one line of guidance per group (``concise_body``), for
+  models that do not need the prose or cannot afford it.
+
+The two profiles differ in length, never in what they instruct: a rule changed
+in one is changed in the other.
 
 Each role resolves its own profile from the model assigned to it
-(``opalatex/config.py: model_prompt_profile``, mirroring how
-``supports_thinking`` is resolved per model in ``opalatex/models_store.py``),
-so the chat-orchestrator and a delegated worker can run under different
-profiles in the same turn if they use different models.
+(``opalatex/config.py: model_prompt_profile``), so the main agent and a helper
+can run under different profiles in the same turn. A helper's skill body comes
+from ``SKILL.light.md`` under ``concise`` when the skill ships one
+(``skill_body_variant``, ``opalatex/skills.py: parse_skill_md``).
 
-Skills can ship a profile-specific body by adding a ``SKILL.<profile>.md``
-file next to their ``SKILL.md`` (see ``opalatex/skills.py: parse_skill_md``).
-Frontmatter (name/description/model/extends) always comes from the canonical
-``SKILL.md``; only the body (Level-2 instructions) is overridden.
+Catalogs written before this design carried one of four profiles (``full``,
+``light``, ``tiny``, ``alacarte``); ``migrate_profile`` maps each to a profile
+and a set of features that keeps the tools the model held.
 
-Adding a profile is registering one more entry in ``PROMPT_PROFILES``
-below; no call site elsewhere in the codebase needs to change.
-
-A profile says how *verbose* a prompt is, never what an agent does. How much
+A profile says how much the agent is told, never what it does. How much
 auxiliary work the main agent hands to helpers is a separate, orthogonal
 per-model field (``orchestrator_policy``, see
-``opalatex/config.py: model_orchestrator_policy``), so that "light prompt,
-delegate" stays expressible. Do not fold that choice into this registry.
+``opalatex/config.py: model_orchestrator_policy``). Do not fold that choice
+into this registry.
 """
 from __future__ import annotations
 
 import re
 
-DEFAULT_PROFILE = "full"
+DETAILED_PROFILE = "detailed"
+CONCISE_PROFILE = "concise"
+DEFAULT_PROFILE = DETAILED_PROFILE
+
 
 
 #: What every helper prompt states, in both profiles (PROJECT_DESIGN 2.23).
@@ -51,19 +58,27 @@ HELPER_CONTRACT = (
 )
 
 
+
 # ---------------------------------------------------------------------------
-# full profile — the unabridged instructions (originally extracted from the
-# inline strings in memgpt_runtime.py).
+# detailed profile -- the unabridged instructions (originally extracted from
+# the inline strings in memgpt_runtime.py). A sentence about a tool is sent
+# only with the feature that grants it.
 # ---------------------------------------------------------------------------
 
-def _full_mode_instructions(mode: str) -> str:
+def _detailed_mode_instructions(mode: str, features=()) -> str:
+    selected = set(normalize_features(features))
     if mode == "plan":
         return (
             "\n🚨 **SYSTEM ALERT: You are currently in 'plan' mode.**\n"
             "INSTRUCTIONS: Your goal is to gather context and propose a plan. "
-            "Shell commands, Python scripts and all workspace writes are unavailable, even for diagnostics. Memory writes remain allowed. Use inspect_git, inspect_project, read_document, search_code and read_content_pos to investigate. Tests and project code execution require explicit plan approval. "
-            "You MUST NOT call run_skill in plan mode: helpers run scripts and write scratch files. "
-            "Once you have enough context, you MUST use the `create_plan` tool to present your plan for user approval.\n"
+            "Shell commands, Python scripts and all workspace writes are unavailable, even for diagnostics. "
+            + ("Memory writes remain allowed. " if "memory" in selected else "")
+            + ("Use inspect_git, inspect_project, read_document, search_code and read_content_pos to investigate. "
+               if "read" in selected else "")
+            + "Tests and project code execution require explicit plan approval. "
+            + ("You MUST NOT call run_skill in plan mode: helpers run scripts and write scratch files. "
+               if "skills" in selected else "")
+            + "Once you have enough context, you MUST use the `create_plan` tool to present your plan for user approval.\n"
         )
     if mode == "edit":
         return (
@@ -75,11 +90,55 @@ def _full_mode_instructions(mode: str) -> str:
     if mode == "auto":
         return (
             "\n🚨 **SYSTEM ALERT: You are currently in 'auto' mode.**\n"
-            "INSTRUCTIONS: Potentially dangerous tools (file edits, terminal execution) are pre-authorized without safety confirmation dialogs. "
-            "However, this DOES NOT mean you should guess user preferences or avoid interaction. "
-            "Use `ask_question` whenever collecting user choices, column selections, target formats, or ambiguous preferences will produce a better result.\n"
+            "INSTRUCTIONS: Potentially dangerous tools (file edits, terminal execution) are pre-authorized without safety confirmation dialogs."
+            + (" However, this DOES NOT mean you should guess user preferences or avoid interaction. "
+               "Use `ask_question` whenever collecting user choices, column selections, target formats, or ambiguous preferences will produce a better result."
+               if "ask" in selected else "")
+            + "\n"
         )
     return ""
+
+
+#: Marks a block of the chat-orchestrator's SKILL.md that is sent only with some
+#: features: ``<!-- if web|read -->`` opens it (any of the ids listed), ``<!-- endif -->``
+#: closes it. Blocks nest. ``tools`` stands for "the agent holds any tool".
+_IF_MARKER = re.compile(r"^\s*<!--\s*if\s+([\w|\s]+?)\s*-->\s*$")
+_ENDIF_MARKER = re.compile(r"^\s*<!--\s*endif\s*-->\s*$")
+
+
+def render_detailed_body(text: str, features, *, holds_tools: bool) -> str:
+    """The detailed body: *text* without the blocks whose features are not selected.
+
+    Fails on an unknown feature id or an unbalanced marker, so a typo in the
+    skill file cannot silently drop or keep guidance.
+    """
+    selected = set(normalize_features(features))
+    if holds_tools:
+        selected.add("tools")
+    known = set(FEATURE_IDS) | {"tools"}
+    stack: list[bool] = []
+    lines: list[str] = []
+    for number, line in enumerate(str(text or "").splitlines(), start=1):
+        opened = _IF_MARKER.match(line)
+        if opened:
+            wanted = {part.strip() for part in opened.group(1).split("|") if part.strip()}
+            unknown = wanted - known
+            if unknown:
+                raise ValueError(f"line {number}: unknown feature in prompt marker: {sorted(unknown)}")
+            stack.append(bool(wanted & selected))
+            continue
+        if _ENDIF_MARKER.match(line):
+            if not stack:
+                raise ValueError(f"line {number}: <!-- endif --> without a matching <!-- if -->")
+            stack.pop()
+            continue
+        if all(stack):
+            lines.append(line)
+    if stack:
+        raise ValueError("prompt marker <!-- if --> without a matching <!-- endif -->")
+    # A removed block leaves the blank lines around it: keep at most one in a row.
+    rendered = re.sub(r"\n{3,}", "\n\n", "\n".join(lines))
+    return rendered.strip("\n")
 
 
 def _full_worker_intro() -> str:
@@ -188,23 +247,13 @@ def _full_achievements_instructions() -> str:
     )
 
 
-# ---------------------------------------------------------------------------
-# light profile — same invariants (tool-call contract, skill catalog
-# authority, mode gating, large-file paging rules), condensed prose. The
-# structural safety nets (loop detection, failed-delegation breakers,
-# serialized-tool-call sanitization) live in code, not in prompt length, so
-# trimming persuasive repetition here does not remove them.
-# ---------------------------------------------------------------------------
 
-def _light_mode_instructions(mode: str) -> str:
-    if mode == "plan":
-        return "\nMode: plan. Read and diagnose only; no workspace writes, shell, Python execution or run_skill (helpers). Memory writes remain allowed. Use inspect_git, inspect_project, read_document, search_code and read_content_pos. Call create_plan when ready; execution tools become available only after explicit approval.\n"
-    if mode == "edit":
-        return "\nMode: edit. Focus on file edits and questions. Write and command tools ask the user to confirm on their own: call them directly, without asking beforehand, and do not retry a denied tool.\n"
-    if mode == "auto":
-        return "\nMode: auto. File edits and terminal execution are pre-authorized; still use ask_question for ambiguous choices.\n"
-    return ""
-
+# ---------------------------------------------------------------------------
+# concise profile -- the same invariants (tool-call contract, mode gating), one
+# line per feature. The structural safety nets (loop detection, failed-delegation
+# breakers, serialized-tool-call sanitization) live in code, not in prompt
+# length, so the shorter text does not remove them.
+# ---------------------------------------------------------------------------
 
 def _light_worker_intro() -> str:
     # The skill is named once, by the shared tail of the helper prompt
@@ -237,101 +286,64 @@ def _light_achievements_instructions() -> str:
     return f"{ACHIEVEMENTS_POLICY}\n"
 
 
-# ---------------------------------------------------------------------------
-# tiny profile — for small or CPU-bound local models, where every request's
-# prompt is read from scratch at a few hundred tokens per second. Measured on
-# a CPU-only host (PROJECT_DESIGN 2.8): the full/light chat prompt was ~26k
-# tokens, and is still ~18-23k after removing its repetitions, most of them
-# tool declarations; it took minutes before the first token. The prose alone cannot fix that, so tiny also narrows the main
-# agent's toolset to TINY_TOOL_NAMES and drops the catalog, helper, team,
-# monitor, connector and IDE blocks (memgpt_runtime.chat_orchestrator_system_prompt).
-# Its worker texts are the light ones: a helper running a tiny-profile model
-# receives the helper toolset either way.
-# ---------------------------------------------------------------------------
-
-#: The main agent's tools under the tiny profile: read, search the project and
-#: the web, remember, change files, run a command, ask. `web_search` and the
-#: two memory tools cost a few hundred tokens each and are what make a small
-#: model useful in a plain conversation: looking up what it does not know,
-#: keeping a fact for later chats, recalling an earlier one. Core memory is
-#: already in the prompt, so `read_core_memory` is not needed; achievements
-#: only feed helpers, which tiny has none of.
-#: The planning set is offered in plan mode too, with `create_plan` added; the
-#: write and command tools are withheld there exactly as under the other
-#: profiles (memory writes stay allowed, as they do for every profile).
-TINY_PLANNING_TOOL_NAMES = (
-    "ask_question",
-    "get_project_overview",
-    "search_code",
-    "read_file",
-    "read_content_pos",
-    "web_search",
-    "append_core_memory",
-    "search_conversation_history",
-)
-TINY_ACTION_TOOL_NAMES = (
-    "write_file",
-    "edit_file",
-    "run_command",
-)
-TINY_TOOL_NAMES = TINY_PLANNING_TOOL_NAMES + TINY_ACTION_TOOL_NAMES
-
-#: The tools that change the user memory shared across projects
-#: (opalatex/user_memory.py). The main agent holds them only where the project's
-#: `user_memory_mode` is "write"; tiny keeps them when held, and alacarte grants
-#: them with the memory feature.
-USER_MEMORY_TOOL_NAMES = ("append_user_memory", "forget_user_memory")
 
 
-def _tiny_mode_instructions(mode: str) -> str:
+def _concise_mode_instructions(mode: str, features=()) -> str:
     if mode == "plan":
-        return "\nMode: plan. No file writes or commands; memory writes remain allowed. Investigate with get_project_overview, search_code, read_file, read_content_pos and web_search, then call create_plan.\n"
+        return "\nMode: plan. No file writes or commands. Investigate with the tools you have, then call create_plan.\n"
     if mode == "edit":
         return "\nMode: edit. Write and command tools ask the user to confirm on their own: call them directly, and do not retry a denied tool.\n"
     if mode == "auto":
-        return "\nMode: auto. File edits and commands run without confirmation; use ask_question for ambiguous choices.\n"
+        return "\nMode: auto. File edits and commands run without confirmation.\n"
     return ""
 
 
 # ---------------------------------------------------------------------------
-# alacarte profile -- a bare chat prompt, like a plain chat client's, plus the
-# feature groups the user picks for the model in the Edit Models UI ("Add
-# features"). With no group selected the main agent holds no tools at all and
-# runs as a plain chat (`MemGPTAgentBlock.plain_chat_without_tools`): no tool
-# declarations, no framework rules, only the date and one line. Each selected
-# group adds its tools and, where there is one, the single line of guidance a
-# tool's own description does not carry (PROJECT_DESIGN 2.8: guidance is
-# stated once). Its worker texts are the light ones, as for tiny.
+# Features -- the groups of main-agent tools the user picks for a model in the
+# Edit Models UI. With no group selected the main agent holds no tools at all
+# and runs as a plain chat (`MemGPTAgentBlock.plain_chat_without_tools`): no
+# tool declarations, no framework rules, only the date and one line. Each
+# selected group adds its tools and its guidance: one line under `concise`
+# (`PromptFeature.guidance`; PROJECT_DESIGN 2.8: the line a tool's own
+# description does not carry), the SKILL.md sections marked with it under
+# `detailed`.
 # ---------------------------------------------------------------------------
 
-ALACARTE_PROFILE = "alacarte"
+#: The tools that change the user memory shared across projects
+#: (opalatex/user_memory.py). The main agent holds them only where the project's
+#: `user_memory_mode` is "write"; the memory feature grants them there.
+USER_MEMORY_TOOL_NAMES = ("append_user_memory", "forget_user_memory")
 
 
 class PromptFeature:
-    """A group of main-agent tools offered as one feature of the alacarte profile."""
+    """A group of main-agent tools offered as one feature of a model's prompt."""
 
-    __slots__ = ("id", "tools", "guidance", "dynamic_tools", "tokens")
+    __slots__ = ("id", "tools", "guidance", "dynamic_tools", "tokens", "detailed_tokens")
 
     def __init__(self, id: str, tools: tuple[str, ...], guidance: str = "",
-                 *, dynamic_tools: bool = False, tokens: int):
+                 *, dynamic_tools: bool = False, tokens: int, detailed_tokens: int):
         self.id = id
         self.tools = tools
         self.guidance = guidance
         #: The group's tools are not known by name in advance (connectors: one
         #: tool per tool of each enabled MCP server).
         self.dynamic_tools = dynamic_tools
-        #: Estimated tokens the group adds to every request (declarations and
-        #: prompt text), measured on a project with no skills, monitors or
-        #: connectors of its own; `tests/test_prompt_profiles_alacarte.py`
-        #: keeps it honest.
+        #: Estimated tokens the group adds to every request under each profile
+        #: (declarations and prompt text), measured on a project with no skills,
+        #: monitors or connectors of its own; `tests/test_prompt_features.py`
+        #: keeps them honest.
         self.tokens = tokens
+        self.detailed_tokens = detailed_tokens
+
+    def estimated_tokens(self, profile: str) -> int:
+        return self.detailed_tokens if normalize_profile(profile) == DETAILED_PROFILE else self.tokens
 
     def as_dict(self) -> dict:
         return {"id": self.id, "tools": list(self.tools), "tokens": self.tokens,
-                "dynamic_tools": self.dynamic_tools}
+                "detailed_tokens": self.detailed_tokens, "dynamic_tools": self.dynamic_tools}
 
 
-#: The feature groups, in the order the "Add features" dialog lists them. A tool
+#: The feature groups, in the order the features dialog lists them. A tool
 #: belongs to at most one group. `create_plan` belongs to none: it is the plan
 #: mode's own affordance and is held there whatever is selected.
 PROMPT_FEATURES: tuple[PromptFeature, ...] = (
@@ -339,17 +351,18 @@ PROMPT_FEATURES: tuple[PromptFeature, ...] = (
         "web", ("web_search",),
         "- Use `web_search` before answering when the question is about recent events or a term "
         "you do not confidently know; never for this project's files. Cite the sources you use.",
-        tokens=250,
+        tokens=300, detailed_tokens=1000,
     ),
     PromptFeature(
-        "memory", ("append_core_memory", "search_conversation_history", *USER_MEMORY_TOOL_NAMES),
+        "memory",
+        ("read_core_memory", "append_core_memory", "search_conversation_history", *USER_MEMORY_TOOL_NAMES),
         "- What you kept from earlier conversations appears under *Core Memory* below, when there "
         "is any. Keep a lasting preference of the user or a decision about the project with "
         "`append_core_memory`; when the user refers to an earlier conversation, look it up with "
         "`search_conversation_history` instead of guessing.",
-        # ~400 without the user-memory tools; this is the worst case, a project
-        # that writes to the user memory (its entries come on top, like core memory's).
-        tokens=750,
+        # The worst case, a project that writes to the user memory (its
+        # entries come on top, like core memory's).
+        tokens=900, detailed_tokens=1000,
     ),
     PromptFeature(
         "read",
@@ -358,61 +371,73 @@ PROMPT_FEATURES: tuple[PromptFeature, ...] = (
         "- Never invent a path: find it with `get_project_overview` or `search_code` first. In a "
         "large file, find the passage with `search_code` and read only those lines with "
         "`read_content_pos`.",
-        tokens=2250,
+        tokens=2350, detailed_tokens=2900,
     ),
     PromptFeature(
         "write", ("write_file", "edit_file", "replace_content_range", "write_content_pos"),
         "- `write_file` is the only tool that creates a file. To change existing text prefer "
         "`edit_file`, copying the passage exactly as read; never rewrite a large file whole.",
-        tokens=1000,
+        tokens=850, detailed_tokens=950,
     ),
     PromptFeature(
         "commands",
         ("run_command", "run_python_script", "run_background_command", "run_interactive_command"),
-        tokens=900,
+        tokens=750, detailed_tokens=850,
     ),
     PromptFeature(
-        "documents", ("compile_latex", "create_docx_file", "create_pptx_file", "export_tex_to_docx"),
+        "latex", ("compile_latex", "export_tex_to_docx"),
         "- Compile LaTeX with `compile_latex` (the IDE's engine), never by looking for pdflatex "
         "in the shell; compile before reporting LaTeX work as done.",
-        tokens=900,
+        tokens=400, detailed_tokens=400,
     ),
-    PromptFeature("images", ("analyze_image", "generate_image"), tokens=500),
+    PromptFeature(
+        "documents", ("create_docx_file", "create_pptx_file"),
+        "- Word and PowerPoint files come from `create_docx_file` and `create_pptx_file`, never "
+        "from raw binary writes.",
+        tokens=300, detailed_tokens=250,
+    ),
+    PromptFeature("images", ("analyze_image", "generate_image"), tokens=350, detailed_tokens=350),
     PromptFeature(
         "skills", ("load_skill", "run_skill", "update_achievements_memory"),
-        tokens=1050,
+        tokens=900, detailed_tokens=2850,
     ),
-    PromptFeature("agents", ("run_agent", "wait_agents", "start_team"), tokens=1550),
+    PromptFeature("agents", ("run_agent", "wait_agents", "start_team"), tokens=1600, detailed_tokens=1600),
     PromptFeature(
         "ide",
         ("get_editor_state", "open_file", "close_file", "reveal_in_pdf", "set_layout",
          "get_problems", "read_terminal"),
-        tokens=2100,
+        tokens=2150, detailed_tokens=2200,
     ),
     PromptFeature(
         "monitors", ("register_monitor", "list_monitors", "cancel_monitor", "pause_monitor"),
-        tokens=2150,
+        tokens=2200, detailed_tokens=2200,
     ),
-    PromptFeature("connectors", (), dynamic_tools=True, tokens=300),
+    PromptFeature("connectors", (), dynamic_tools=True, tokens=300, detailed_tokens=300),
     PromptFeature(
         "catalog",
         ("list_model_catalog", "add_provider_connection", "set_provider_api_key",
          "update_provider_connection", "remove_provider_connection", "add_catalog_model",
          "update_catalog_model", "remove_catalog_model", "set_active_model"),
-        tokens=2150,
+        tokens=2200, detailed_tokens=2400,
     ),
-    PromptFeature("ask", ("ask_question",), tokens=450),
+    PromptFeature("ask", ("ask_question",), tokens=500, detailed_tokens=1050),
 )
 
 FEATURE_IDS: tuple[str, ...] = tuple(feature.id for feature in PROMPT_FEATURES)
 _FEATURES_BY_ID = {feature.id: feature for feature in PROMPT_FEATURES}
 
-#: Estimated tokens of the alacarte request with no feature selected: the date,
-#: the one-line body and the project block, sent without tools or framework rules.
-ALACARTE_BASE_TOKENS = 150
+#: The features a model starts with: talk, search the web, run commands,
+#: compile LaTeX and ask the user. The user adds the rest per model.
+DEFAULT_FEATURES: tuple[str, ...] = ("web", "commands", "latex", "ask")
+
+#: Estimated tokens of the request with no feature selected: the date, the body
+#: and the project block, sent without tools or framework rules. The detailed
+#: base carries the sections no feature gates (response contract, user
+#: communication, the native commands).
+BASE_TOKENS = {DETAILED_PROFILE: 1600, CONCISE_PROFILE: 150}
 #: The same request once any tool is held: the framework rules and the heartbeat
-#: tool come back with the first tool, and so does the line on tool calls.
-ALACARTE_TOOL_CONTRACT_TOKENS = 900
+#: tool come back with the first tool, and so does the text on tool calls.
+TOOL_CONTRACT_TOKENS = {DETAILED_PROFILE: 1600, CONCISE_PROFILE: 1200}
 
 
 def normalize_features(features) -> list[str]:
@@ -431,7 +456,7 @@ def get_feature(feature_id: str) -> PromptFeature:
     return _FEATURES_BY_ID[feature_id]
 
 
-def alacarte_tool_names(features, dynamic_tool_names: dict[str, set[str]] | None = None) -> set[str]:
+def feature_tool_names(features, dynamic_tool_names: dict[str, set[str]] | None = None) -> set[str]:
     """Every tool name the selected *features* grant.
 
     *dynamic_tool_names* maps a dynamic group (connectors) to the names its tools
@@ -446,8 +471,8 @@ def alacarte_tool_names(features, dynamic_tool_names: dict[str, set[str]] | None
     return names
 
 
-def alacarte_body(features, *, holds_tools: bool) -> str:
-    """The main agent's body under the alacarte profile.
+def concise_body(features, *, holds_tools: bool) -> str:
+    """The main agent's body under the concise profile.
 
     A bare chat prompt when nothing is selected; with tools, the tool-call
     contract and the guidance line of each selected group.
@@ -466,76 +491,46 @@ def alacarte_body(features, *, holds_tools: bool) -> str:
     return "\n".join(lines)
 
 
-def alacarte_estimated_tokens(features) -> int:
-    """Estimated tokens of the alacarte request's fixed part for *features*."""
+def estimated_tokens(profile: str | None, features) -> int:
+    """Estimated tokens of the request's fixed part for *profile* and *features*."""
+    profile = normalize_profile(profile)
     selected = normalize_features(features)
-    total = ALACARTE_BASE_TOKENS + sum(_FEATURES_BY_ID[f].tokens for f in selected)
+    total = BASE_TOKENS[profile] + sum(_FEATURES_BY_ID[f].estimated_tokens(profile) for f in selected)
     if selected:
-        total += ALACARTE_TOOL_CONTRACT_TOKENS
+        total += TOOL_CONTRACT_TOKENS[profile]
     return total
 
 
-def _alacarte_mode_instructions(mode: str) -> str:
-    if mode == "plan":
-        return "\nMode: plan. No file writes or commands. Investigate with the tools you have, then call create_plan.\n"
-    if mode == "edit":
-        return "\nMode: edit. Write and command tools ask the user to confirm on their own: call them directly, and do not retry a denied tool.\n"
-    if mode == "auto":
-        return "\nMode: auto. File edits and commands run without confirmation.\n"
-    return ""
-
-
 PROMPT_PROFILES: dict[str, dict] = {
-    "full": {
-        "mode_instructions": _full_mode_instructions,
+    DETAILED_PROFILE: {
+        "mode_instructions": _detailed_mode_instructions,
         "worker_intro": _full_worker_intro,
         "worker_tools_block": _full_worker_tools_block,
         "worker_recommendations": _full_worker_recommendations,
         "achievements_instructions": _full_achievements_instructions,
+        # The canonical SKILL.md body.
+        "skill_body_variant": None,
     },
-    "light": {
-        "mode_instructions": _light_mode_instructions,
+    CONCISE_PROFILE: {
+        "mode_instructions": _concise_mode_instructions,
         "worker_intro": _light_worker_intro,
         "worker_tools_block": _light_worker_tools_block,
         "worker_recommendations": _light_worker_recommendations,
         "achievements_instructions": _light_achievements_instructions,
-    },
-    "tiny": {
-        "mode_instructions": _tiny_mode_instructions,
-        "worker_intro": _light_worker_intro,
-        "worker_tools_block": _light_worker_tools_block,
-        "worker_recommendations": _light_worker_recommendations,
-        "achievements_instructions": _light_achievements_instructions,
-    },
-    "alacarte": {
-        "mode_instructions": _alacarte_mode_instructions,
-        "worker_intro": _light_worker_intro,
-        "worker_tools_block": _light_worker_tools_block,
-        "worker_recommendations": _light_worker_recommendations,
-        "achievements_instructions": _light_achievements_instructions,
+        # A skill's condensed body, `SKILL.light.md`, where it ships one.
+        "skill_body_variant": "light",
     },
 }
 
 #: Every profile name, in the order the interfaces offer them.
 PROFILE_NAMES: tuple[str, ...] = tuple(PROMPT_PROFILES)
 
-#: The smallest context window (num_ctx) each profile's main agent works in.
-#: The fixed part of the request (system prompt + native tool declarations) was
-#: measured at up to ~23k tokens for full, ~18k for light and ~3.5k for tiny
-#: (a project with no skills, monitors or connectors of its own; each adds to
-#: it). Each minimum leaves at least a quarter for the conversation, tool
-#: results and the answer.
-#: Below it, Ollama truncates the request from the front -- the instructions
-#: and tools are what is lost -- and other providers refuse it.
-#: `tests/test_prompt_profiles_tiny.py` pins the measured sizes under these.
-MIN_CONTEXT_TOKENS: dict[str, int] = {
-    "full": 32768,
-    "light": 32768,
-    "tiny": 8192,
-    # With no feature selected; the selected features raise it
-    # (`min_context_tokens(profile, features)`).
-    "alacarte": 4096,
-}
+#: The smallest context window (num_ctx) the main agent is recommended: the
+#: smallest window of CONTEXT_LADDER whose BASELINE_SHARE holds the estimated
+#: fixed request, and never below this floor. Below it, Ollama truncates the
+#: request from the front -- the instructions and tools are what is lost -- and
+#: other providers refuse it.
+MIN_CONTEXT_FLOOR = 4096
 
 #: The windows a minimum is rounded up to.
 CONTEXT_LADDER = (4096, 8192, 16384, 32768, 65536, 131072)
@@ -546,28 +541,63 @@ BASELINE_SHARE = 0.75
 
 
 def normalize_profile(name: str | None) -> str:
-    """Return *name* if it is a known profile, else the default (``full``)."""
+    """Return *name* if it is a known profile, else the default (``detailed``)."""
     value = str(name or "").strip().lower()
     return value if value in PROMPT_PROFILES else DEFAULT_PROFILE
 
 
-def min_context_tokens(name: str | None, features=None) -> int:
-    """The minimum context window recommended for profile *name*.
+#: The profiles of catalogs written before features applied to every profile.
+LEGACY_PROFILES = ("full", "light", "tiny", "alacarte")
 
-    For the alacarte profile it depends on the selected *features*: the
-    smallest window of the ladder whose BASELINE_SHARE holds their estimated
-    fixed request.
+#: The features that hold the tools the legacy `tiny` profile gave the main
+#: agent (read, search the project and the web, remember, change files, run a
+#: command, ask).
+_TINY_FEATURES = ("web", "memory", "read", "write", "commands", "ask")
+
+
+def migrate_profile(profile, features) -> tuple[str, list[str]]:
+    """The profile and features of a catalog entry, migrating a legacy profile.
+
+    ``full`` and ``light`` held every tool: they become ``detailed`` and
+    ``concise`` with every feature. ``tiny`` becomes ``concise`` with the
+    features holding its tools. ``alacarte`` becomes ``concise`` with the same
+    selection; its ``documents`` group carried the LaTeX tools, which are now
+    the ``latex`` group, so a selection with ``documents`` gains ``latex``.
+
+    Otherwise *features* is kept as selected, and ``None`` (an entry that never
+    chose any) is the default selection.
     """
-    profile = normalize_profile(name)
-    if profile != ALACARTE_PROFILE:
-        return MIN_CONTEXT_TOKENS[profile]
-    needed = alacarte_estimated_tokens(features) / BASELINE_SHARE
+    value = str(profile or "").strip().lower()
+    if value == "full":
+        return DETAILED_PROFILE, list(FEATURE_IDS)
+    if value == "light":
+        return CONCISE_PROFILE, list(FEATURE_IDS)
+    if value == "tiny":
+        return CONCISE_PROFILE, normalize_features(_TINY_FEATURES)
+    if value == "alacarte":
+        selected = normalize_features(features)
+        if "documents" in selected:
+            selected = normalize_features([*selected, "latex"])
+        return CONCISE_PROFILE, selected
+    if features is None:
+        return normalize_profile(value), list(DEFAULT_FEATURES)
+    return normalize_profile(value), normalize_features(features)
+
+
+def min_context_tokens(name: str | None, features=None) -> int:
+    """The minimum context window recommended for profile *name* and *features*."""
+    needed = estimated_tokens(name, features) / BASELINE_SHARE
     for window in CONTEXT_LADDER:
-        if window >= needed and window >= MIN_CONTEXT_TOKENS[ALACARTE_PROFILE]:
+        if window >= needed and window >= MIN_CONTEXT_FLOOR:
             return window
     return CONTEXT_LADDER[-1]
 
 
 def get_profile(name: str | None) -> dict:
-    """Return the profile spec dict for *name*, falling back to ``full``."""
+    """Return the profile spec dict for *name*, falling back to the default."""
     return PROMPT_PROFILES[normalize_profile(name)]
+
+
+def skill_body_variant(profile: str | None) -> str | None:
+    """The `SKILL.<variant>.md` a skill's body is read from under *profile*, or None."""
+    return get_profile(profile)["skill_body_variant"]

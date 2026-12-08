@@ -2127,7 +2127,7 @@ async def handle_slash_command(data: dict) -> dict:
         try:
             invocation = resolve_skill_invocation(
                 project_path, prompt, profile=main_agent_prompt_profile(current_project)
-                if current_project is not None else "full",
+                if current_project is not None else None,
             )
         except SkillInvocationError as exc:
             return {"status": "error", "messages": [f"🔴 {exc}"]}

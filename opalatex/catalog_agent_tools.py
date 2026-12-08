@@ -156,8 +156,7 @@ def _model_line(model: dict) -> str:
         f"supports_thinking={'yes' if model.get('supports_thinking') else 'no'}",
         f"profile={model.get('prompt_profile')}/{model.get('orchestrator_policy')}",
     ]
-    if model.get("prompt_profile") == "alacarte":
-        parts.append(f"features={','.join(model.get('prompt_features') or []) or 'none'}")
+    parts.append(f"features={','.join(model.get('prompt_features') or []) or 'none'}")
     for key in ("temperature", "max_tokens", "top_p", "top_k", "reasoning_effort"):
         if model.get(key) is not None:
             parts.append(f"{key}={model[key]}")
@@ -399,9 +398,10 @@ def build_catalog_tools() -> tuple[list, list]:
             "Register a model in OpalaTex's catalog under an existing provider connection. `name` is the "
             "model name the provider expects (for example glm-5.3, gpt-4o-mini, qwen3:32b). `fields` "
             "(optional) is key=value pairs separated by spaces: num_ctx (context window; leave it out to "
-            "detect it), supports_thinking=true|false, prompt_profile=full|light|tiny|alacarte, "
-            "prompt_features=<comma-separated groups for alacarte: web,memory,read,write,commands,"
-            "documents,images,skills,agents,ide,monitors,connectors,catalog,ask, or none>, "
+            "detect it), supports_thinking=true|false, prompt_profile=detailed|concise (how much "
+            "guidance the main agent gets), prompt_features=<comma-separated groups of tools the main "
+            "agent holds: web,memory,read,write,commands,latex,documents,images,skills,agents,ide,"
+            "monitors,connectors,catalog,ask, or none; default web,commands,latex,ask>, "
             "orchestrator_policy=direct|delegate, temperature, max_tokens, top_p, top_k, min_p, seed, "
             "reasoning_effort, frequency_penalty, presence_penalty, repetition_penalty, "
             "requires_single_system_message, id; extra.<name>=<value> for any other provider parameter. "

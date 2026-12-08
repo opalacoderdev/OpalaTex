@@ -5515,8 +5515,9 @@ class AsyncHTTPServer:
             from opalatex.models_store import load_models
             from opalatex.config import auto_num_ctx
             from opalatex.prompt_profiles import (
-                ALACARTE_BASE_TOKENS, ALACARTE_TOOL_CONTRACT_TOKENS, BASELINE_SHARE,
-                CONTEXT_LADDER, MIN_CONTEXT_TOKENS, PROMPT_FEATURES,
+                BASE_TOKENS, BASELINE_SHARE, CONTEXT_LADDER, DEFAULT_FEATURES,
+                DEFAULT_PROFILE, MIN_CONTEXT_FLOOR, PROFILE_NAMES, PROMPT_FEATURES,
+                TOOL_CONTRACT_TOKENS,
             )
             try:
                 models = load_models()
@@ -5527,18 +5528,20 @@ class AsyncHTTPServer:
                     window, source = auto_num_ctx(model.get("id"), allow_network=False)
                     model["auto_num_ctx"] = window
                     model["auto_num_ctx_source"] = source
-                # The smallest window each prompt profile works in, so the model
-                # form can warn about a num_ctx below it (prompt_profiles.py).
                 self.send_response(writer, 200, json.dumps({
                     "models": models,
-                    "prompt_profile_min_context": MIN_CONTEXT_TOKENS,
-                    # The alacarte profile's feature groups, with what each adds
-                    # to a request, so the "Add features" dialog can show the
-                    # cost and the form the minimum window of a selection.
+                    # The feature groups and what each adds to a request under
+                    # each profile, so the features dialog can show the cost
+                    # and the model form the minimum window of a selection
+                    # (prompt_profiles.min_context_tokens).
                     "prompt_features": {
+                        "profiles": list(PROFILE_NAMES),
+                        "default_profile": DEFAULT_PROFILE,
+                        "default_features": list(DEFAULT_FEATURES),
                         "groups": [feature.as_dict() for feature in PROMPT_FEATURES],
-                        "base_tokens": ALACARTE_BASE_TOKENS,
-                        "tool_contract_tokens": ALACARTE_TOOL_CONTRACT_TOKENS,
+                        "base_tokens": BASE_TOKENS,
+                        "tool_contract_tokens": TOOL_CONTRACT_TOKENS,
+                        "min_context_floor": MIN_CONTEXT_FLOOR,
                         "baseline_share": BASELINE_SHARE,
                         "context_ladder": list(CONTEXT_LADDER),
                     },

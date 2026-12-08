@@ -157,7 +157,7 @@ def _project(tmp_path, mode):
     return project
 
 
-@pytest.mark.parametrize("profile", ["full", "light", "tiny"])
+@pytest.mark.parametrize("profile", ["detailed", "concise"])
 def test_only_projects_that_take_part_see_the_memory(store, memory, tmp_path, monkeypatch, profile):
     import opalatex.config as config
 
@@ -172,10 +172,11 @@ def test_only_projects_that_take_part_see_the_memory(store, memory, tmp_path, mo
         assert f"[#{entry['id']}] Prefers concise answers." in prompt
 
 
-def test_alacarte_shows_the_memory_only_with_the_memory_feature(store, memory, tmp_path, monkeypatch):
+@pytest.mark.parametrize("profile", ["detailed", "concise"])
+def test_the_memory_is_shown_only_with_the_memory_feature(store, memory, tmp_path, monkeypatch, profile):
     import opalatex.config as config
 
-    monkeypatch.setattr(config, "model_prompt_profile", lambda _model: "alacarte")
+    monkeypatch.setattr(config, "model_prompt_profile", lambda _model: profile)
     memory.add("Prefers concise answers.")
     for features, shown in ((["web"], False), (["memory"], True)):
         monkeypatch.setattr(config, "model_prompt_features", lambda _model, f=features: f)

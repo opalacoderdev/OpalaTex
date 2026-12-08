@@ -6,8 +6,9 @@ import {
   parseExtraModelParamRows,
 } from '../../utils/modelExtraParams';
 import {
-  ALACARTE_PROFILE,
+  DEFAULT_PROMPT_PROFILE,
   PROMPT_PROFILES,
+  defaultPromptFeatures,
   contextBelowProfileMinimum,
   normalizePromptFeatures,
   normalizePromptProfile,
@@ -46,16 +47,16 @@ export default function ModelForm({
   formStyle,
 }) {
   const { t } = useTranslation();
-  const { profileMinContext, promptFeatureCatalog } = useModelCatalog();
+  const { promptFeatureCatalog } = useModelCatalog();
 
   const [connectionId, setConnectionId] = useState('');
   const [name, setName] = useState('');
   const [supportsThinking, setSupportsThinking] = useState(false);
   const [requiresSingleSystemMessage, setRequiresSingleSystemMessage] = useState(false);
-  const [promptProfile, setPromptProfile] = useState('full');
-  // The alacarte profile's feature groups. Kept while another profile is
-  // selected, so switching back does not lose the choice.
-  const [promptFeatures, setPromptFeatures] = useState([]);
+  const [promptProfile, setPromptProfile] = useState(DEFAULT_PROMPT_PROFILE);
+  // The feature groups the main agent holds (opalatex/prompt_profiles.py);
+  // a new model starts with the backend's default selection.
+  const [promptFeatures, setPromptFeatures] = useState(() => defaultPromptFeatures(promptFeatureCatalog));
   const [showFeatures, setShowFeatures] = useState(false);
   const [orchestratorPolicy, setOrchestratorPolicy] = useState('direct');
   const [numCtx, setNumCtx] = useState('');
@@ -106,8 +107,8 @@ export default function ModelForm({
     } else {
       setSupportsThinking(false);
       setRequiresSingleSystemMessage(false);
-      setPromptProfile('full');
-      setPromptFeatures([]);
+      setPromptProfile(DEFAULT_PROMPT_PROFILE);
+      setPromptFeatures(defaultPromptFeatures(promptFeatureCatalog));
       setOrchestratorPolicy('direct');
       setNumCtx('');
       setTemperature('');
@@ -139,8 +140,8 @@ export default function ModelForm({
     setName('');
     setSupportsThinking(false);
     setRequiresSingleSystemMessage(false);
-    setPromptProfile('full');
-    setPromptFeatures([]);
+    setPromptProfile(DEFAULT_PROMPT_PROFILE);
+    setPromptFeatures(defaultPromptFeatures(promptFeatureCatalog));
     setNumCtx('');
     setTemperature('');
     setMaxTokens('');
@@ -204,17 +205,14 @@ export default function ModelForm({
     numCtx: numCtx.trim(),
     autoNumCtx: editingModel?.auto_num_ctx,
     profile: promptProfile,
-    minByProfile: profileMinContext,
     features: promptFeatures,
     featureCatalog: promptFeatureCatalog,
   });
   const minimumContext = profileMinimumContext({
     profile: promptProfile,
     features: promptFeatures,
-    minByProfile: profileMinContext,
     featureCatalog: promptFeatureCatalog,
   });
-  const isAlaCarte = promptProfile === ALACARTE_PROFILE;
   const selectedFeatures = normalizePromptFeatures(promptFeatures, promptFeatureCatalog);
 
   const handleSubmit = async (e) => {
@@ -464,19 +462,15 @@ export default function ModelForm({
             <button
               type="button"
               className="vscode-button-secondary"
-              disabled={!isAlaCarte}
-              title={isAlaCarte ? undefined : t('modelForm.addFeaturesDisabled')}
               onClick={() => setShowFeatures(true)}
             >
               {t('modelForm.addFeatures')}
             </button>
-            {isAlaCarte && (
-              <span style={{ fontSize: '11px', color: 'var(--vscode-descriptionForeground)' }}>
-                {selectedFeatures.length === 0
-                  ? t('modelForm.featuresNone')
-                  : selectedFeatures.map(id => t(`promptFeatures.groups.${id}.label`, id)).join(', ')}
-              </span>
-            )}
+            <span style={{ fontSize: '11px', color: 'var(--vscode-descriptionForeground)' }}>
+              {selectedFeatures.length === 0
+                ? t('modelForm.featuresNone')
+                : selectedFeatures.map(id => t(`promptFeatures.groups.${id}.label`, id)).join(', ')}
+            </span>
           </div>
           {minimumContext ? (
             <span
@@ -490,7 +484,7 @@ export default function ModelForm({
             <PromptFeaturesModal
               selected={promptFeatures}
               featureCatalog={promptFeatureCatalog}
-              minByProfile={profileMinContext}
+              profile={promptProfile}
               onApply={setPromptFeatures}
               onClose={() => setShowFeatures(false)}
             />

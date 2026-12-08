@@ -301,7 +301,6 @@ def _read(*parts):
     "manifest",
     [
         ("skills", "chat-orchestrator", "SKILL.md"),
-        ("skills", "chat-orchestrator", "SKILL.light.md"),
         ("skills", "command-line", "SKILL.md"),
         ("skills", "command-line", "SKILL.light.md"),
         ("skills", "latex-assistant", "SKILL.md"),
@@ -319,3 +318,10 @@ def test_worker_tool_guidance_names_compile_latex():
     from opalatex.prompt_profiles import _FULL_WORKER_TOOL_GUIDANCE
 
     assert "Tectonic" in _FULL_WORKER_TOOL_GUIDANCE["compile_latex"]
+
+
+def test_the_latex_feature_tells_the_main_agent_to_compile_with_compile_latex():
+    from opalatex.prompt_profiles import concise_body, get_feature
+
+    assert "compile_latex" in get_feature("latex").tools
+    assert "compile_latex" in concise_body(["latex"], holds_tools=True)

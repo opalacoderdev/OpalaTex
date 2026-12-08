@@ -139,7 +139,7 @@ def test_chat_orchestrator_exposes_document_creation_tools(tmp_path):
     m = build_chat_orchestrator(project, None)
     names = {getattr(t, "name", None) for t in m.tools}
     assert {"create_docx_file", "create_pptx_file"} <= names
-    assert "Office files come from `create_docx_file`, `create_pptx_file`" in m.system_prompt
+    assert "**Office files** come from `create_docx_file` and `create_pptx_file`" in m.system_prompt
     assert "never from raw binary writes" in m.system_prompt
 
 
@@ -219,9 +219,9 @@ def test_current_date_instruction_keeps_web_search_scoped():
     assert "ask_question" in instruction
 
 
-def test_build_chat_orchestrator_uses_light_prompt_profile_for_light_model(tmp_path, monkeypatch):
-    """A model catalog entry with prompt_profile="light" must render the
-    condensed chat-orchestrator body/mode-instructions, not the full ones."""
+def test_build_chat_orchestrator_uses_concise_prompt_profile_for_concise_model(tmp_path, monkeypatch):
+    """A model catalog entry with prompt_profile="concise" must render the
+    one-line-per-feature body and mode instructions, not the detailed ones."""
     from opalatex import models_store
 
     monkeypatch.setattr(models_store, "_MODELS_STORE_PATH", tmp_path / "models_store.json")
@@ -230,7 +230,7 @@ def test_build_chat_orchestrator_uses_light_prompt_profile_for_light_model(tmp_p
     )
     models_store.add_or_update_model({
         "id": "ollama/light-model", "connection_id": "c1", "name": "light-model",
-        "prompt_profile": "light",
+        "prompt_profile": "concise",
     })
 
     project = ProjectData(
@@ -244,8 +244,8 @@ def test_build_chat_orchestrator_uses_light_prompt_profile_for_light_model(tmp_p
     assert "\U0001F6A8 **SYSTEM ALERT" not in m.system_prompt
 
 
-def test_build_chat_orchestrator_default_model_keeps_full_prompt_profile(tmp_path, monkeypatch):
-    """An unregistered/default model must keep today's unabridged prompt."""
+def test_build_chat_orchestrator_unregistered_model_keeps_the_detailed_prompt(tmp_path, monkeypatch):
+    """A model the catalog does not know keeps the detailed prompt with every feature."""
     from opalatex import models_store
 
     monkeypatch.setattr(models_store, "_MODELS_STORE_PATH", tmp_path / "models_store.json")
@@ -503,8 +503,8 @@ def test_run_skill_worker_disables_shared_router(tmp_path, monkeypatch):
     assert "search_code" in {getattr(tool, "name", None) for tool in captured["tools"]}
 
 
-def test_run_skill_worker_uses_light_prompt_profile_and_skill_variant(tmp_path, monkeypatch):
-    """A worker model catalog entry with prompt_profile="light" must render the
+def test_run_skill_worker_uses_concise_prompt_profile_and_skill_variant(tmp_path, monkeypatch):
+    """A worker model catalog entry with prompt_profile="concise" must render the
     condensed worker preamble and pick up the delegated skill's SKILL.light.md
     body (command-line ships one) instead of the full SKILL.md."""
     import opalatex.memgpt_runtime as runtime
@@ -517,7 +517,7 @@ def test_run_skill_worker_uses_light_prompt_profile_and_skill_variant(tmp_path, 
     )
     models_store.add_or_update_model({
         "id": "ollama/light-worker", "connection_id": "c1", "name": "light-worker",
-        "prompt_profile": "light",
+        "prompt_profile": "concise",
     })
 
     captured = {}

@@ -7,11 +7,11 @@ configurations and registers each with fields known to work:
 
 * **Local Ollama** -- a small reasoning model with tool calling
   (``lfm2.5-thinking:latest``, 1.2B parameters, ~730 MB), served on this machine.
-  It runs under the ``tiny`` prompt profile: the ``full`` request (~22k tokens)
-  does not fit the window a CPU-only host can afford, and Ollama would truncate
-  it from the front, dropping the instructions (PROJECT_DESIGN 2.8, prompt
+  It runs under the ``concise`` prompt profile with the default features: the
+  request with every feature in detail (~23k tokens) is read from scratch, at a
+  few hundred tokens per second, on a CPU-only host (PROJECT_DESIGN 2.8, prompt
   profiles). Its window is set to 32,768 tokens, the context length on the
-  model card, above the profile's 8,192 minimum.
+  model card, above the selection's 8,192 minimum.
 * **OpenRouter** -- the OAuth sign-in the desktop app uses
   (``opalatex/openrouter_oauth.py``), which provisions ``openrouter/free``.
 * **OpenCode Go** -- ``claude-haiku-5-5`` through OpenCode Go's
@@ -30,7 +30,9 @@ from . import models_store
 
 LOCAL_MODEL_NAME = "lfm2.5-thinking:latest"
 LOCAL_MODEL_NUM_CTX = 32768
-LOCAL_MODEL_PROMPT_PROFILE = "tiny"
+#: A small model on a CPU-bound host reads every prompt token from scratch:
+#: the concise profile with the default features keeps the request near 3k.
+LOCAL_MODEL_PROMPT_PROFILE = "concise"
 
 OPENCODE_GO_LABEL = "OpenCode Go"
 OPENCODE_GO_API_BASE = "https://opencode.ai/zen/go/v1"

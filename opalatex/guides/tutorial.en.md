@@ -364,25 +364,26 @@ When you register a model in the catalog you can declare capabilities:
   (seen with qwen3.8) and on the same families served over an OpenAI-compatible endpoint
   (vLLM/NIM). Enable this flag for such a model and OpalaTex merges all system messages
   into one leading message for it — and only for it, whatever the provider.
-- **`prompt_profile`** (`full`, `light`, `tiny` or `alacarte`) — how much prompt text the model
-  receives. `full` delivers the complete guardrails, instructions and examples; `light`
-  delivers a condensed version (same rules, less prose) that saves tokens and latency.
-  `tiny` is for small or local models running on the CPU: a few lines of instructions and
-  only 11 tools — `get_project_overview`, `search_code`, `read_file`, `read_content_pos`,
-  `web_search`, `append_core_memory`, `search_conversation_history`, `write_file`,
-  `edit_file`, `run_command` and `ask_question` (plus `create_plan` in plan mode). The
-  project's core memory is in the prompt, and the agent can add facts to it and search
-  earlier conversations. No helpers, teams, monitors, connectors or IDE control: the agent
-  does less, but answers in seconds instead of minutes. `alacarte` (**À la carte** in the
-  form) starts from a bare chat prompt — the date and one line, **no tools at all**, like
-  `ollama run` — and you add only what this model should do with **Add features…**, a
-  button enabled when this profile is selected. The dialog lists the groups (web search,
-  memory, read and search files, write and edit files, run commands, documents and LaTeX,
-  images, skills and helpers, subagents and teams, IDE control, monitors, connectors, model
-  catalog, ask you), the tools of each and roughly how many tokens it adds to every
-  request. Each group brings its tools and the prompt text that describes them, and
-  nothing else; plan mode still offers `create_plan`. See the minimum window of each
-  profile just below.
+- **Features** (`prompt_features`, the **Features…** button) — what the main agent can do
+  with this model. The dialog lists the groups — web search, memory, read and search files,
+  write and edit files, run commands, LaTeX, Office documents, images, skills and helpers,
+  subagents and teams, IDE control, monitors, connectors, model catalog, ask you — the tools
+  of each and roughly how many tokens it adds to every request. Each group brings its tools
+  and the prompt text that describes them, and nothing else. **A new model starts with web
+  search, commands, LaTeX and asking you**; add the rest as you need it. With no feature the
+  model only chats, like `ollama run` (plan mode still offers `create_plan`).
+- **Prompt profile** (`prompt_profile`: `detailed` or `concise`) — how much the model is
+  told about each selected feature. **Detailed** sends each one's full guidance: when to
+  use each tool, the pitfalls to avoid, examples; with every feature selected it is the
+  prompt large models have always received. **Concise** sends one line per feature and lets
+  the tools describe themselves, for small or local models. See the minimum window just
+  below.
+
+  Models registered before this version were converted without losing any tool: those on
+  the Full profile became Detailed with every feature; Light, Concise with every feature;
+  Tiny, Concise with web, memory, read, write, commands and ask; À la carte, Concise with
+  the same selection (one that had "Documents and LaTeX" got both LaTeX and Office
+  documents).
 - **Auxiliary work** (`direct` or `delegate`) — how much auxiliary work this model, **when
   it is the orchestrator**, hands to helpers. On `direct` it reads and searches itself and
   calls a helper only for a job too big for its own context. On `delegate` it sends
@@ -396,60 +397,63 @@ When you register a model in the catalog you can declare capabilities:
 
 Prompt profile and auxiliary work are **two independent settings**: the first says how
 much text the model reads, the second where the reading and research happen. Any
-combination is valid (auxiliary work does not apply to `tiny`, which has no helpers, nor to
-`alacarte` without the skills and helpers feature).
+combination is valid (auxiliary work only applies with the skills and helpers feature).
 
-### Minimum context window of each profile
+### Minimum context window
 
 Every agent request carries the prompt and the tool declarations before any message of
-yours. That part has a fixed size, and the model's `num_ctx` has to hold it with room to
-spare for the conversation:
+yours. That part has a fixed size, which grows with the features and the profile, and the
+model's `num_ctx` has to hold it with room to spare for the conversation:
 
-| Profile | Fixed request size (approx.) | Minimum `num_ctx` |
+| Selection | Fixed request size (approx.) | Minimum `num_ctx` |
 | --- | --- | --- |
-| `full` | ~23k tokens | **32768** |
-| `light` | ~18k tokens | **32768** |
-| `tiny` | ~4k tokens | **8192** |
-| `alacarte` | from a few dozen tokens (no features) to ~16k (all of them) | **4096** with few features, rising with the selection (the dialog shows it) |
+| No feature (chat only) | a few dozen tokens (Concise), ~1.5k (Detailed) | **4096** |
+| Default (web, commands, LaTeX, ask), Concise | ~3k tokens | **8192** |
+| Default, Detailed | ~6k tokens | **16384** |
+| All, Concise | ~16k tokens | **32768** |
+| All, Detailed | ~23k tokens | **32768** |
+
+The features dialog and the model form show the exact minimum of the selection.
 
 ⚠️ **Below the minimum, the agent does not work properly.** Ollama cuts the request from
 the **front** — exactly the instructions and the tools — and the model answers without
 knowing what it can do; other providers refuse the request. The model form in **Edit
-Models** shows the minimum of the chosen profile and warns when the window is below it,
-and the models list marks such models with a ⚠. Note that "Auto" for a local Ollama is
-8192: with `full` or `light`, set `num_ctx` explicitly or use `tiny`. Active skills,
-monitors and connectors add to the fixed size.
+Models** shows the minimum and warns when the window is below it, and the models list
+marks such models with a ⚠. Note that "Auto" for a local Ollama is 8192: with many
+features, set `num_ctx` explicitly or choose fewer. Active skills, monitors and connectors
+add to the fixed size.
 
 On a machine without a GPU the model reads the prompt at a few hundred tokens per second:
-~20k tokens take **minutes** before the first word, on every agent step, while `tiny`
-starts answering in seconds. That is why the same model feels fast in `ollama run` (which
-sends only your message) and slow in OpalaTex under `full`/`light`.
+~20k tokens take **minutes** before the first word, on every agent step, while a ~3k
+request starts answering in seconds. That is why the same model feels fast in `ollama run`
+(which sends only your message) and slow in OpalaTex with every feature.
 
 ### Which combination to use
 
-A new model defaults to `full` + `direct`. Tune it according to the project's two models:
+A new model defaults to Detailed + the default features + `direct`. Tune it according to
+the project's two models:
 
-| Your setup | Prompt profile | Auxiliary work |
+| Your setup | Profile and features | Auxiliary work |
 | --- | --- | --- |
-| Small local model running on the CPU, or `num_ctx` below 32768 | `tiny` | — |
-| A model only for conversation, or one that should do just a few things | `alacarte` | — |
-| Small local model everywhere (orchestrator and worker), with a GPU | `light` | `direct` |
-| Large model as orchestrator, small one as worker | `full` | `delegate` |
-| Large model in both roles (cloud) | `full` | `direct` |
+| Small local model running on the CPU | Concise, few features | — |
+| A model only for conversation | Either profile, no feature | — |
+| Small local model everywhere (orchestrator and worker), with a GPU | Concise, the ones you use | `direct` |
+| Large model as orchestrator, small one as worker | Detailed, with skills and helpers | `delegate` |
+| Large model in both roles (cloud) | Detailed, the ones you use | `direct` |
 
 Why each row:
 
-- **Local on the CPU → `tiny`.** Reading a prompt of tens of thousands of tokens on every
-  step dominates everything; with 11 tools and a few lines, the model starts answering in
-  seconds and still reads, edits and runs commands in the project.
+- **Local on the CPU → Concise, few features.** Reading a prompt of tens of thousands of
+  tokens on every step dominates everything; with a few tools and one line per feature,
+  the model starts answering in seconds and still does what you chose.
 - **Small everywhere → short prompt, direct.** A small model follows a short prompt
   better, and delegating here only swaps one small model for another: you pay an extra
   round-trip plus a helper that starts with no memory at all, and gain no capability.
-- **Large + small → full prompt, delegate.** This is where helpers pay off. The large
+- **Large + small → Detailed, delegate.** This is where helpers pay off. The large
   model keeps its context — the expensive one, and the one you want to last across the
   conversation — for your task, while the bulk reading and research run on the small
   model's tokens. The large model still makes every change.
-- **Large everywhere → full prompt, direct.** Context is plentiful and quality is not the
+- **Large everywhere → Detailed, direct.** Context is plentiful and quality is not the
   bottleneck; fewer round-trips means faster answers.
 
 Since the orchestrator makes every change, a small orchestrator with a large worker no
@@ -465,8 +469,8 @@ as a column in the models list.
 **Context window (`num_ctx`)** — this is the single most important setting for local
 models. The number you set is the real cap, regardless of what the model advertises: a
 "128K model" runs at whatever `num_ctx` your project sets. Size it against your VRAM
-(see the local-models topic), and **never below the minimum of the model's prompt
-profile**: 32768 for `full` and `light`, 8192 for `tiny` (see the models topic).
+(see the local-models topic), and **never below the minimum of the model's profile and
+features**, which the form in Edit Models shows (see the models topic).
 The chat's context indicator measures against this value,
 shows how much of the window is consumed, and reports the tokens the provider actually
 charged, not an estimate.
@@ -643,18 +647,18 @@ Running locally is free and private, and it works well when you respect the limi
   points: ~8 GB VRAM → a 7B model at 8K–16K context; ~12–16 GB → a 7B–14B model at
   16K–32K; less than 6 GB → a 3B model, and treat it as a way to try the interface
   rather than to do real work.
-- ⚠️ **Respect the minimum window of the prompt profile.** `full` and `light` need
-  `num_ctx` ≥ 32768; below that, Ollama cuts the instructions and tools off the front of
-  the request. If your VRAM (or RAM) only fits 8K–32K, use the `tiny` profile (minimum
-  8192).
-- **Without a GPU, or with a model of a few billion parameters, use the `tiny` profile.**
-  On the CPU the full prompt with ~50 tools takes minutes to read on every step; `tiny`
-  sends a few lines and 11 tools and answers in seconds — close to what you see in
-  `ollama run`.
-- **With small models in both roles and a GPU, use the `light` profile and `direct` writes.** The
+- ⚠️ **Respect the model's minimum window.** With every feature it needs `num_ctx` ≥
+  32768; below the minimum, Ollama cuts the instructions and tools off the front of the
+  request. If your VRAM (or RAM) only fits 8K–16K, use the Concise profile and few features
+  (the Concise default asks for 8192).
+- **Without a GPU, or with a model of a few billion parameters, use the Concise profile with
+  few features.** On the CPU a prompt with ~50 tools takes minutes to read on every step;
+  the Concise default is a ~3k-token request that answers in seconds — close to what you
+  see in `ollama run`.
+- **With small models in both roles and a GPU, use the Concise profile and `direct` writes.** The
   short prompt is easier to follow, and delegating between two small models adds a
   round-trip without adding capability. If the orchestrator is a large model and the
-  worker a small one, the recommendation flips to `full` + `delegate`. See the table in
+  worker a small one, the recommendation flips to Detailed + `delegate`. See the table in
   the models topic.
 - **Use a smaller worker model than the orchestrator.** Workers are tool executors;
   they do not need the reasoning quality you want in the chat.
@@ -1333,7 +1337,7 @@ keeps the stored one — only `api_key=` (empty) clears it.
 /models add name=gpt-4o-mini connection=openai temperature=0.3
 /models list
 /models show ollama/gemma4:26b
-/models set ollama/gemma4:26b profile=light policy=delegate
+/models set ollama/gemma4:26b profile=concise features=web,read,write,commands,latex
 /models remove ollama/gemma4:26b
 ```
 
@@ -1350,10 +1354,10 @@ provider unauthenticated and every per-model setting reads as unset.
 
 **Fields** — `name`, `connection` (alias of `connection_id`), `id`, `num_ctx` (alias
 `context`), `supports_thinking` (alias `thinking`), `requires_single_system_message`,
-`prompt_profile` (alias `profile`: `full`, `light`, `tiny` or `alacarte`), `prompt_features`
-(alias `features`: the `alacarte` groups, comma-separated — `web`, `memory`, `read`, `write`,
-`commands`, `documents`, `images`, `skills`, `agents`, `ide`, `monitors`, `connectors`,
-`catalog`, `ask` — or `none`), `orchestrator_policy` (alias
+`prompt_profile` (alias `profile`: `detailed` or `concise`), `prompt_features`
+(alias `features`: the features, comma-separated — `web`, `memory`, `read`, `write`,
+`commands`, `latex`, `documents`, `images`, `skills`, `agents`, `ide`, `monitors`,
+`connectors`, `catalog`, `ask` — or `none`), `orchestrator_policy` (alias
 `policy`: `direct` or `delegate`), `temperature`, `max_tokens`, `seed`, `top_p`, `top_k`,
 `min_p`, `frequency_penalty`, `presence_penalty`, `repetition_penalty`,
 `reasoning_effort`, `supports_image_generation`, `image_route`,

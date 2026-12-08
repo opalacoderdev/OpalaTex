@@ -102,11 +102,11 @@ def test_the_description_names_the_routing_triggers():
 
 
 def test_skill_ships_a_shorter_light_body_with_the_same_contract():
-    full = parse_skill_md(_SKILL_DIR, "full")
-    light = parse_skill_md(_SKILL_DIR, "light")
+    full = parse_skill_md(_SKILL_DIR, "detailed")
+    light = parse_skill_md(_SKILL_DIR, "concise")
     assert light["body"] != full["body"] and len(light["body"]) < len(full["body"])
     assert light["name"] == full["name"] and light["model"] == full["model"]
-    for profile in ("full", "light"):
+    for profile in ("detailed", "concise"):
         body = parse_skill_md(_SKILL_DIR, profile)["body"]
         for rule in ("NOT APPLICABLE", "BLOCKED", "at most 2", "diff_files", "ELEMENTARY OPS REPORT",
                      "run_python_script", ".opalatex/ops/"):
@@ -115,14 +115,14 @@ def test_skill_ships_a_shorter_light_body_with_the_same_contract():
 
 def test_every_operation_and_condition_is_documented_in_both_bodies():
     conditions = ("empty", "nonempty", "equal", "sameset", "subset", "contains", "all(", "any(", "not(")
-    for profile in ("full", "light"):
+    for profile in ("detailed", "concise"):
         body = parse_skill_md(_SKILL_DIR, profile)["body"]
         for name in [*ops.CATALOG, *conditions]:
             assert f"`{name}" in body or f"{name}`" in body or f" {name}" in body, (profile, name)
 
 
 def _example_plans():
-    for profile in ("full", "light"):
+    for profile in ("detailed", "concise"):
         body = parse_skill_md(_SKILL_DIR, profile)["body"]
         for block in re.findall(r"```plan\n(.*?)```", body, re.S):
             yield profile, block

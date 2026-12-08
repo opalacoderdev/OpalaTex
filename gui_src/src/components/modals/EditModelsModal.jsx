@@ -3,7 +3,6 @@ import { X, Search, Plus, Trash2, Edit2, RefreshCw, Star, AlertTriangle } from '
 import { useTranslation } from 'react-i18next';
 import { useModelCatalog } from '../../contexts/ModelCatalogProvider';
 import {
-  ALACARTE_PROFILE,
   contextBelowProfileMinimum,
   normalizePromptFeatures,
   normalizePromptProfile,
@@ -22,7 +21,7 @@ export default function EditModelsModal({
   onSetDefaultModel
 }) {
   const { t } = useTranslation();
-  const { profileMinContext, promptFeatureCatalog } = useModelCatalog();
+  const { promptFeatureCatalog } = useModelCatalog();
   const { showConfirm } = useCustomDialog();
   const [searchTerm, setSearchTerm] = useState('');
   const [isLoadingLocalOllama, setIsLoadingLocalOllama] = useState(false);
@@ -136,7 +135,6 @@ export default function EditModelsModal({
                       numCtx: model.num_ctx,
                       autoNumCtx: model.auto_num_ctx,
                       profile,
-                      minByProfile: profileMinContext,
                       features: model.prompt_features,
                       featureCatalog: promptFeatureCatalog,
                     });
@@ -171,16 +169,14 @@ export default function EditModelsModal({
                       <td style={{ padding: '8px', whiteSpace: 'nowrap', color: model.supports_thinking ? 'var(--vscode-textLink-foreground)' : 'var(--vscode-descriptionForeground)' }}>
                         {model.supports_thinking ? t('common.yes', 'Yes') : t('common.no', 'No')}
                       </td>
-                      <td style={{ padding: '8px', whiteSpace: 'nowrap', color: profile !== 'full' ? 'var(--vscode-textLink-foreground)' : 'var(--vscode-descriptionForeground)' }}>
+                      <td style={{ padding: '8px', whiteSpace: 'nowrap', color: profile !== 'detailed' ? 'var(--vscode-textLink-foreground)' : 'var(--vscode-descriptionForeground)' }}>
                         <span
-                          title={profile === ALACARTE_PROFILE
-                            ? (features.length
-                              ? features.map(id => t(`promptFeatures.groups.${id}.label`, id)).join(', ')
-                              : t('modelForm.featuresNone'))
-                            : undefined}
+                          title={features.length
+                            ? features.map(id => t(`promptFeatures.groups.${id}.label`, id)).join(', ')
+                            : t('modelForm.featuresNone')}
                         >
                           {t(`modelForm.promptProfile.${profile}`)}
-                          {profile === ALACARTE_PROFILE ? ` (${features.length})` : ''}
+                          {` (${features.length})`}
                         </span>
                       </td>
                       <td style={{ padding: '8px', whiteSpace: 'nowrap', color: model.orchestrator_policy === 'delegate' ? 'var(--vscode-textLink-foreground)' : 'var(--vscode-descriptionForeground)' }}>

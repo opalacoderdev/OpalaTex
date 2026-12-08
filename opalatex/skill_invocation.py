@@ -71,7 +71,7 @@ def invocable_skills(project_path: str) -> list[dict]:
     ]
 
 
-def resolve_skill_invocation(project_path: str, text: str, profile: str = "full") -> SkillInvocation | None:
+def resolve_skill_invocation(project_path: str, text: str, profile: str | None = None) -> SkillInvocation | None:
     """The skill run that *text* asks for, or None when it asks for none.
 
     Raises SkillInvocationError when *text* names an installed skill that cannot

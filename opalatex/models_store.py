@@ -144,15 +144,17 @@ def normalize_model_entry(model: Dict[str, Any]) -> Dict[str, Any]:
     entry["api_base"] = str(entry.get("api_base", "") or "")
     entry["supports_thinking"] = bool(entry.get("supports_thinking", False))
     entry["requires_single_system_message"] = bool(entry.get("requires_single_system_message", False))
-    from .prompt_profiles import normalize_profile
-    entry["prompt_profile"] = normalize_profile(entry.get("prompt_profile"))
-    # The feature groups the alacarte profile adds to its bare chat prompt
-    # (prompt_profiles.PROMPT_FEATURES). Kept whatever the profile, so switching
-    # a model to another profile and back does not lose the selection; only the
-    # alacarte profile reads it. Stored in extra_json, like any field without a
-    # column of its own.
-    from .prompt_profiles import normalize_features
-    entry["prompt_features"] = normalize_features(entry.get("prompt_features"))
+    # What the main agent can do (`prompt_features`, the feature groups of
+    # prompt_profiles.PROMPT_FEATURES) and how much it is told about it
+    # (`prompt_profile`, detailed or concise). An entry that never chose its
+    # features gets the default selection; one written with a legacy profile
+    # (full/light/tiny/alacarte) is migrated to the features that keep its tools
+    # (prompt_profiles.migrate_profile). The features are stored in extra_json,
+    # like any field without a column of its own.
+    from .prompt_profiles import migrate_profile
+    entry["prompt_profile"], entry["prompt_features"] = migrate_profile(
+        entry.get("prompt_profile"), entry.get("prompt_features")
+    )
     # Orthogonal to prompt_profile on purpose: the profile says how verbose this
     # model's prompt should be, the policy says whether it may touch files when it
     # runs as the chat orchestrator. Keeping them in separate fields is what makes
@@ -361,6 +363,39 @@ def suggest_model_id(provider: str, name: str, connection_id: str) -> str:
     return f"{base}#{connection_id}" if base in taken else base
 
 
+def _migrate_prompt_profiles(conn: sqlite3.Connection) -> None:
+    """Rewrite, once, the rows that still carry a legacy prompt profile.
+
+    Catalogs written before features applied to every profile carried one of
+    `full`, `light`, `tiny` or `alacarte`; each becomes `detailed` or `concise`
+    with the features that keep the tools the model held
+    (`prompt_profiles.migrate_profile`). Reading such a row migrates it anyway
+    (`normalize_model_entry`); rewriting it here keeps the stored catalog in the
+    current vocabulary, so every reader of the table sees the same values.
+    """
+    from .prompt_profiles import LEGACY_PROFILES, migrate_profile
+
+    placeholders = ", ".join("?" for _ in LEGACY_PROFILES)
+    rows = conn.execute(
+        f"SELECT id, prompt_profile, extra_json FROM {_MODELS_TABLE} "
+        f"WHERE lower(prompt_profile) IN ({placeholders})",
+        LEGACY_PROFILES,
+    ).fetchall()
+    for model_id, legacy_profile, extra_json in rows:
+        try:
+            extra = json.loads(extra_json or "{}")
+        except Exception:
+            extra = {}
+        if not isinstance(extra, dict):
+            extra = {}
+        profile, features = migrate_profile(legacy_profile, extra.get("prompt_features"))
+        extra["prompt_features"] = features
+        conn.execute(
+            f"UPDATE {_MODELS_TABLE} SET prompt_profile = ?, extra_json = ? WHERE id = ?",
+            (profile, json.dumps(extra), model_id),
+        )
+
+
 def _migrate_legacy_rows(conn: sqlite3.Connection) -> None:
     """Backfill `connection_id` for rows saved before provider connections existed.
 
@@ -489,7 +524,7 @@ def _connect() -> sqlite3.Connection:
             connection_id TEXT NOT NULL DEFAULT '',
             supports_thinking INTEGER NOT NULL DEFAULT 0,
             requires_single_system_message INTEGER NOT NULL DEFAULT 0,
-            prompt_profile TEXT NOT NULL DEFAULT 'full',
+            prompt_profile TEXT NOT NULL DEFAULT 'detailed',
             orchestrator_policy TEXT NOT NULL DEFAULT 'direct',
             num_ctx INTEGER,
             is_default INTEGER NOT NULL DEFAULT 0,
@@ -510,7 +545,7 @@ def _connect() -> sqlite3.Connection:
     except sqlite3.OperationalError:
         pass
     try:
-        conn.execute(f"ALTER TABLE {_MODELS_TABLE} ADD COLUMN prompt_profile TEXT NOT NULL DEFAULT 'full'")
+        conn.execute(f"ALTER TABLE {_MODELS_TABLE} ADD COLUMN prompt_profile TEXT NOT NULL DEFAULT 'detailed'")
     except sqlite3.OperationalError:
         pass
     try:
@@ -529,6 +564,7 @@ def _connect() -> sqlite3.Connection:
     except sqlite3.OperationalError:
         pass
     _migrate_legacy_rows(conn)
+    _migrate_prompt_profiles(conn)
     return conn
 
 
@@ -551,7 +587,7 @@ def _row_to_model(row: sqlite3.Row) -> Dict[str, Any]:
         "api_base": api_base,
         "supports_thinking": bool(row["supports_thinking"]),
         "requires_single_system_message": bool(row["requires_single_system_message"]),
-        "prompt_profile": row["prompt_profile"] or "full",
+        "prompt_profile": row["prompt_profile"] or "",
         "orchestrator_policy": row["orchestrator_policy"] or "direct",
         "num_ctx": row["num_ctx"],
         "is_default": bool(row["is_default"]),
@@ -681,7 +717,7 @@ def save_models(models: List[Dict[str, Any]]) -> None:
                     model.get("connection_id", ""),
                     int(bool(model.get("supports_thinking", False))),
                     int(bool(model.get("requires_single_system_message", False))),
-                    model.get("prompt_profile", "full"),
+                    model["prompt_profile"],
                     model.get("orchestrator_policy", "direct"),
                     model.get("num_ctx"),
                     int(is_default),

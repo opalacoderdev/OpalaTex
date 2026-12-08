@@ -134,7 +134,7 @@ def _fm_flag(fm: dict, key: str, default: bool) -> bool:
     raise FrontmatterError(f"`{key}` must be true or false, not {value!r}.")
 
 
-def parse_skill_md(skill_dir: str, profile: str = "full") -> dict | None:
+def parse_skill_md(skill_dir: str, profile: str | None = None) -> dict | None:
     """Parse a skill directory's SKILL.md into a metadata dict, or None.
 
     Returned dict:
@@ -154,13 +154,15 @@ def parse_skill_md(skill_dir: str, profile: str = "full") -> dict | None:
     frontmatter cannot be read is still returned, with `error` set and an empty
     body, so it is listed as unusable instead of vanishing.
 
-    *profile* (see `opalatex/prompt_profiles.py`) optionally overrides the body
-    with a sibling ``SKILL.<profile>.md`` file when one exists next to
-    ``SKILL.md`` — e.g. ``SKILL.light.md`` for a condensed body. Frontmatter
+    *profile*, the prompt profile of the model the skill's instructions are
+    for (see `opalatex/prompt_profiles.py`), optionally overrides the body with
+    a sibling ``SKILL.<variant>.md`` file when one exists next to ``SKILL.md``:
+    ``concise`` reads ``SKILL.light.md``, a condensed body
+    (`prompt_profiles.skill_body_variant`). Frontmatter
     (name/description/model/extends/icon) always comes from the canonical
     SKILL.md so routing metadata never depends on which profile is active; the
-    variant file needs no frontmatter of its own. "full" (the default) never
-    looks for a variant, so existing skills with no variant file are
+    variant file needs no frontmatter of its own. ``detailed`` (and no
+    profile) never looks for a variant, so skills with no variant file are
     unaffected.
     """
     manifest = os.path.join(skill_dir, SKILL_MANIFEST)
@@ -176,9 +178,15 @@ def parse_skill_md(skill_dir: str, profile: str = "full") -> dict | None:
     except FrontmatterError as exc:
         return _unusable_skill(skill_dir, manifest, str(exc))
 
-    profile = (profile or "full").strip().lower()
-    if profile and profile != "full":
-        variant_path = os.path.join(skill_dir, f"SKILL.{profile}.md")
+    variant = None
+    if profile:
+        # Imported only here: discovery without a profile (the CLI's command
+        # completion, while the agent stack loads in a thread) must import
+        # nothing new (tests/test_cli_loading.py).
+        from .prompt_profiles import skill_body_variant
+        variant = skill_body_variant(profile)
+    if variant:
+        variant_path = os.path.join(skill_dir, f"SKILL.{variant}.md")
         if os.path.isfile(variant_path):
             try:
                 with open(variant_path, "r", encoding="utf-8") as vf:

@@ -77,8 +77,10 @@ def test_local_model_is_registered_for_a_small_host(catalog):
     assert model["connection_id"] == "ollama-local"
     assert model["provider"] == "ollama"
     assert model["supports_thinking"] is True
-    # The full prompt does not fit a small local window; tiny's minimum is 8192.
-    assert model["prompt_profile"] == "tiny"
+    # The concise profile with the default features keeps a small model's
+    # request near 3k tokens; that selection's minimum window is 8192.
+    assert model["prompt_profile"] == "concise"
+    assert model["prompt_features"] == ["web", "commands", "latex", "ask"]
     assert model["num_ctx"] == 32768
     assert model["is_default"] is True
 

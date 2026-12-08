@@ -68,7 +68,7 @@ def test_skill_manifest_is_discoverable_and_declares_worker_model():
 
 
 def test_skill_ships_a_light_profile_body():
-    light = parse_skill_md(_SKILL_DIR, profile="light")
+    light = parse_skill_md(_SKILL_DIR, profile="concise")
     full = parse_skill_md(_SKILL_DIR)
     assert light is not None
     assert light["body"] != full["body"]
@@ -99,7 +99,7 @@ def test_skill_is_registered_in_the_asset_store():
 def test_orchestrator_prompts_teach_the_staged_read_loop():
     """Every orchestrator prompt variant must drive the loop the same way."""
     base = os.path.join(_REPO_ROOT, "skills", "chat-orchestrator")
-    for variant in ("SKILL.md", "SKILL.light.md"):
+    for variant in ("SKILL.md",):
         with open(os.path.join(base, variant), encoding="utf-8") as f:
             text = f.read()
         assert "NEXT_START" in text, variant
