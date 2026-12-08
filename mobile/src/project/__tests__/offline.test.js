@@ -53,8 +53,7 @@ test('a later prefetch downloads only what changed, and drops removed files', as
 
   fake.write('main.tex', '\\section{B}', root);
   const removed = [...fake.files.values()].find((file) => file.name === 'one.tex');
-  removed.trashed = true;
-  fake.files.delete(removed.id);
+  fake.remove(removed.id);
   await workspace.refresh();
   const result = await workspace.prefetch();
 

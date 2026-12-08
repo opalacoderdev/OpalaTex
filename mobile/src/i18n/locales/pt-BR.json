@@ -44,7 +44,11 @@
     "syncFailed": "A sincronização falhou: {{message}}",
     "noExport": "Este projeto ainda não tem conversas no Drive. Verifique se \"Sincronizar conversas\" está ativo no painel de sincronização do computador.",
     "exportNewer": "As conversas foram gravadas por um OpalaTex mais novo. Atualize o app para lê-las.",
-    "pickDetail": "Escolha uma conversa ou um arquivo."
+    "pickDetail": "Escolha uma conversa ou um arquivo.",
+    "syncChanges": "Verificando mudanças no Google Drive…",
+    "syncIndex": "Listando os arquivos do projeto… {{folders}} pastas, {{files}} arquivos",
+    "syncDownload": "Baixando {{name}}… {{done}} de {{total}} MB",
+    "syncDownloadUnknown": "Baixando {{name}}… {{done}} MB"
   },
   "chats": {
     "new": "Novo chat",
@@ -130,11 +134,13 @@
     "loaded": "{{count}} modelos disponíveis.",
     "loadFailed": "Não foi possível carregar os modelos: {{message}}",
     "webSearch": "Busca na web",
-    "webSearchHint": "Todos os modelos no celular podem buscar na web e ler páginas. As buscas vão para o serviço escolhido aqui, com a chave de API dele; a chave fica neste celular, criptografada como as chaves dos modelos.",
+    "webSearchHint": "Todos os modelos no celular podem buscar na web e ler páginas.",
     "webSearchProvider": "Serviço de busca",
-    "webSearchNone": "Nenhum",
+    "webSearchNone": "Desligada",
     "webSearchKeyHint": "Nenhuma chave salva ainda. Obtenha uma em {{url}}",
-    "webSearchOff": "Sem um serviço de busca, o assistente avisa que a busca na web não está configurada quando precisar dela."
+    "webSearchOff": "A busca na web está desligada: o assistente avisa quando uma pergunta precisar dela.",
+    "webSearchBuiltin": "OpalaTex (sem chave)",
+    "webSearchBuiltinHint": "A busca própria do OpalaTex, como no desktop: consulta DuckDuckGo, Bing e Wikipédia ao mesmo tempo. Quando não retornam nada, o próprio modelo da conversa procura a resposta, lendo páginas de portais que conhece. Você também pode escolher um serviço de busca com sua própria chave de API; a chave fica neste celular, criptografada como as chaves dos modelos."
   },
   "picker": {
     "title": "Modelo deste chat",

@@ -44,7 +44,11 @@
     "syncFailed": "Sync failed: {{message}}",
     "noExport": "This project has no conversations in Drive yet. Make sure \"Sync conversations\" is on in the desktop's Cloud sync panel.",
     "exportNewer": "The conversations were written by a newer OpalaTex. Update the app to read them.",
-    "pickDetail": "Choose a conversation or a file."
+    "pickDetail": "Choose a conversation or a file.",
+    "syncChanges": "Checking Google Drive for changes…",
+    "syncIndex": "Listing the project's files… {{folders}} folders, {{files}} files",
+    "syncDownload": "Downloading {{name}}… {{done}} of {{total}} MB",
+    "syncDownloadUnknown": "Downloading {{name}}… {{done}} MB"
   },
   "chats": {
     "new": "New chat",
@@ -130,11 +134,13 @@
     "loaded": "{{count}} models available.",
     "loadFailed": "Could not load the models: {{message}}",
     "webSearch": "Web search",
-    "webSearchHint": "Every model on the phone can search the web and read pages. Searches go to the service chosen here, with its API key; the key stays on this phone, encrypted like the model keys.",
+    "webSearchHint": "Every model on the phone can search the web and read pages.",
     "webSearchProvider": "Search service",
-    "webSearchNone": "None",
+    "webSearchNone": "Off",
     "webSearchKeyHint": "No key saved yet. Get one at {{url}}",
-    "webSearchOff": "Without a search service, the assistant tells you web search is not set up when it needs it."
+    "webSearchOff": "Web search is off: the assistant says so when a question needs it.",
+    "webSearchBuiltin": "OpalaTex (no key needed)",
+    "webSearchBuiltinHint": "OpalaTex's own search, as on the desktop: it asks DuckDuckGo, Bing and Wikipedia at once. When they return nothing, the chat's model looks for the answer itself, reading pages from portals it knows. You can also choose a search service with your own API key; the key stays on this phone, encrypted like the model keys."
   },
   "picker": {
     "title": "Model for this chat",

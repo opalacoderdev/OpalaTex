@@ -21,8 +21,15 @@ export const FOLDER_MIME = 'application/vnd.google-apps.folder';
 const SHORTCUT_MIME = 'application/vnd.google-apps.shortcut';
 const FILE_FIELDS = 'id,name,mimeType,size,md5Checksum,modifiedTime,version,trashed';
 const LIST_FIELDS = `nextPageToken,files(${FILE_FIELDS})`;
+const CHANGE_FIELDS = `nextPageToken,newStartPageToken,changes(fileId,removed,file(${FILE_FIELDS},parents))`;
 const RETRY_STATUSES = new Set([429, 500, 502, 503, 504]);
 const MAX_ATTEMPTS = 4;
+// Folders listed at once while indexing a project. The walk was sequential:
+// a project with 170 folders took 170 round trips in a row.
+export const INDEX_CONCURRENCY = 8;
+// Past this many pages of changes, walking the project again is cheaper than
+// reading the account's whole change history.
+export const MAX_CHANGE_PAGES = 10;
 
 export class DriveError extends Error {
   constructor(message, { status = 0, code = '' } = {}) {
@@ -121,13 +128,25 @@ export function createDriveClient({ getToken, fetchImpl = globalThis.fetch.bind(
     return projects;
   }
 
-  /** Walk a project folder into `{files: Map<path, node>, folders: Map<path, id>}`. */
-  async function buildIndex(root) {
+  /**
+   * Walk a project folder into `{files: Map<path, node>, folders: Map<path, id>}`.
+   *
+   * Up to INDEX_CONCURRENCY folders are listed at once. Each folder is listed
+   * by one worker, start to finish, so the rules for same-named entries —
+   * decided among the children of one folder — give the same index as a
+   * sequential walk. `onProgress({folders, files})` follows the walk.
+   */
+  async function buildIndex(root, { onProgress = () => {}, concurrency = INDEX_CONCURRENCY } = {}) {
     const files = new Map();
     const folders = new Map([['', root]]);
     const pending = [['', root]];
-    while (pending.length) {
-      const [prefix, folderId] = pending.pop();
+    let listed = 0;
+    let active = 0;
+    let failure = null;
+    let wake = null;
+    const notify = () => { if (wake) { const resume = wake; wake = null; resume(); } };
+
+    async function listFolder(prefix, folderId) {
       for await (const item of listChildren(folderId)) {
         const name = String(item.name || '');
         if (!name || name === '.' || name === '..' || name.includes('/')) continue;
@@ -138,14 +157,67 @@ export function createDriveClient({ getToken, fetchImpl = globalThis.fetch.bind(
           pending.push([path, item.id]);
           continue;
         }
-        if (item.mimeType === SHORTCUT_MIME || String(item.mimeType || '').startsWith('application/vnd.google-apps.')) continue;
+        if (!isIndexable(item)) continue;
         const node = nodeFrom(item);
         const previous = files.get(path);
         if (previous && previous.modifiedTime >= node.modifiedTime) continue;
         files.set(path, node);
       }
+      listed += 1;
+      onProgress({ folders: listed, files: files.size });
+    }
+
+    while (!failure && (pending.length || active)) {
+      while (!failure && pending.length && active < concurrency) {
+        const [prefix, folderId] = pending.shift();
+        active += 1;
+        listFolder(prefix, folderId)
+          .catch((error) => { failure = failure || error; })
+          .finally(() => { active -= 1; notify(); });
+      }
+      if (!failure && (pending.length || active)) await new Promise((resume) => { wake = resume; });
+    }
+    if (failure) {
+      // Let the folders in flight finish before reporting, so nothing keeps
+      // writing into an index that was abandoned.
+      while (active) await new Promise((resume) => { wake = resume; });
+      throw failure;
     }
     return { root, files, folders };
+  }
+
+  /** The token that marks "now" in the account's change history. */
+  async function startPageToken() {
+    const payload = await request('GET', `${API_BASE}/changes/startPageToken`, { params: { supportsAllDrives: 'true' } });
+    return String(payload.startPageToken || '');
+  }
+
+  /**
+   * Changes since `token`, to every file this app can see (all projects).
+   * `{changes, token}` with the token to ask from next time, or
+   * `{overflow: true}` when there are more than MAX_CHANGE_PAGES pages.
+   */
+  async function listChanges(token) {
+    const changes = [];
+    let pageToken = token;
+    for (let page = 0; page < MAX_CHANGE_PAGES; page += 1) {
+      const payload = await request('GET', `${API_BASE}/changes`, {
+        params: {
+          pageToken,
+          fields: CHANGE_FIELDS,
+          pageSize: '1000',
+          includeRemoved: 'true',
+          spaces: 'drive',
+          supportsAllDrives: 'true',
+          includeItemsFromAllDrives: 'true',
+        },
+      });
+      changes.push(...(payload.changes || []));
+      if (payload.newStartPageToken) return { changes, token: String(payload.newStartPageToken) };
+      if (!payload.nextPageToken) return { changes, token: pageToken };
+      pageToken = payload.nextPageToken;
+    }
+    return { overflow: true };
   }
 
   async function getFile(id) {
@@ -158,8 +230,29 @@ export function createDriveClient({ getToken, fetchImpl = globalThis.fetch.bind(
     }
   }
 
-  function download(id, expect = 'text') {
-    return request('GET', `${API_BASE}/files/${encodeURIComponent(id)}`, { params: { alt: 'media' }, expect });
+  /**
+   * A file's content. With `onProgress(bytesReceived)` a text download is read
+   * as it arrives, so a large one (a long project's `chats.json`) can show how
+   * far it got.
+   */
+  async function download(id, expect = 'text', { onProgress } = {}) {
+    const url = `${API_BASE}/files/${encodeURIComponent(id)}`;
+    if (expect !== 'text' || !onProgress) return request('GET', url, { params: { alt: 'media' }, expect });
+    const response = await request('GET', url, { params: { alt: 'media' }, expect: 'response' });
+    if (!response.body?.getReader) return response.text();
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    const parts = [];
+    let received = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      parts.push(decoder.decode(value, { stream: true }));
+      onProgress(received);
+    }
+    parts.push(decoder.decode());
+    return parts.join('');
   }
 
   async function ensureFolder(name, parent) {
@@ -267,10 +360,18 @@ export function createDriveClient({ getToken, fetchImpl = globalThis.fetch.bind(
     return payload.user || {};
   }
 
-  return { request, listChildren, findFolder, listProjects, buildIndex, getFile, download, writeText, aboutUser };
+  return {
+    request, listChildren, findFolder, listProjects, buildIndex, startPageToken, listChanges, getFile, download, writeText, aboutUser,
+  };
 }
 
-function nodeFrom(item) {
+/** Whether a listed item is a file the index holds: not a folder, shortcut or Google Docs file. */
+export function isIndexable(item) {
+  const mime = String(item?.mimeType || '');
+  return mime !== FOLDER_MIME && mime !== SHORTCUT_MIME && !mime.startsWith('application/vnd.google-apps.');
+}
+
+export function nodeFrom(item) {
   return {
     id: item.id,
     name: item.name,

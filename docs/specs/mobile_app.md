@@ -1,6 +1,6 @@
 # OpalaTex Mobile (Android) — decisions and current state
 
-Status: implemented in [`mobile/`](../../mobile/); 0.2.0 adds web search and one tool set for every model (0.1.0 was the first version).
+Status: implemented in [`mobile/`](../../mobile/); 0.3.0 adds OpalaTex's own web search and a faster sync with progress, 0.2.0 web search through an API and one tool set for every model (0.1.0 was the first version).
 Verified by unit tests, a browser end-to-end check and a debug/release Gradle
 build. **Not yet verified on a device against a real Google account** — see
 *Open items*.
@@ -17,7 +17,7 @@ file contract with the desktop is [chats_export.md](chats_export.md).
 | How its conversations reach the desktop | A per-device journal (`.opalatex/session/devices/<id>.json`), never `chats.json`. |
 | Agent | A small JavaScript loop in the app, not the desktop's MemGPT orchestrator. |
 | Tools | The same for every model, with no per-model feature choice: `list_files`, `read_file`, `search_files`, `edit_file`, `create_file`, `web_search`, `fetch_page`. Writes need approval, as on the desktop. |
-| Web search | A search API chosen in Settings (Brave Search, Tavily or Ollama web search) with a key typed on the phone. Not set up → the tool says so; no other service is tried. |
+| Web search | OpalaTex's own by default, no key: a metasearch of DuckDuckGo Lite, Bing and Wikipedia, and the desktop's LLM search engine on the chat's model when they find nothing. A search API with a key typed on the phone (Brave Search, Tavily, Ollama) can be chosen instead, or search turned off. A chosen API without its key → the tool says so; no other service is tried. |
 | What it cannot do | Compile LaTeX, run commands, checkpoints, git. The system prompt says so. |
 | Model credentials | Typed on the phone, stored encrypted with an Android Keystore key. Never uploaded, never read from the project (`.env` is not mirrored). |
 | Which model a chat uses | Chosen per chat from the model chip at the top of the chat: any model of any connection, or the desktop project's model when a connection can serve it. A new chat starts with the project's last pick; a chat keeps its own. Connections hold a list of models, typed or loaded from the provider (`/models`, Anthropic `/v1/models`). |
@@ -44,15 +44,43 @@ The loop keeps the desktop's contracts: an unknown tool or bad arguments are
 reported to the model, never rewritten into another call; a step limit (16) and
 a repeated-failure breaker (3) end runaway turns with a diagnostic.
 
-## Why a search API, and why every model gets the same tools
+## Web search: the desktop's, as far as a phone can run it
 
-The desktop's web search scrapes a metasearch (`ddgs`) and falls back to an
-LLM + RAG engine with a local ChromaDB index; neither runs in a web view. A
-provider's own search (Anthropic's server tool, Gemini grounding, OpenRouter
-`:online`) would leave DeepSeek, Groq, Mistral and self-hosted models without
-search. A search API called from the app's own tool loop works with every
-model that calls tools, so the phone has one `web_search` backed by a service
-the user picks, and a `fetch_page` to read a result in full.
+The desktop's search (`web_search_config.do_search`) is a metasearch through
+`ddgs`, falling back to an LLM + RAG engine (`llm_web_search.py`) when the
+engines fail. The phone keeps that shape (`agent/builtinSearch.js`):
+
+- **Metasearch**: DuckDuckGo's Lite page, Bing and Wikipedia's API, asked at
+  once through the native transport (no CORS), merged by URL (the longer
+  snippet kept) and ranked with `ddgs`' SimpleFilterRanker. Requests carry the
+  app's own User-Agent. `ddgs` reaches its other engines by impersonating a
+  browser's TLS fingerprint, which an Android HTTP client cannot do; measured
+  on 2026-12-08 with a plain client, DuckDuckGo's HTML page and Startpage
+  answered a captcha, Mojeek a captcha, Brave HTTP 429 and Yahoo HTTP 500, so
+  they are not asked. DuckDuckGo Lite answered 10 results, then HTTP 202 (its
+  block) after repeated probes from one address; Bing and Wikipedia answered
+  every query.
+- **Fallback**: when every engine fails or comes back empty — a blocked
+  engine and an empty one look alike, as on the desktop — the chat's own model
+  becomes the search engine: it starts from the desktop's bundled seed portals
+  (`opalatex/web_rag_seeds.json`, imported at build time), adds authoritative
+  sites it knows, reads pages with a fetch limited to 5 pages and one visit
+  per URL, and answers a JSON list of results. When it gives no usable JSON,
+  the pages it read are the results, else the seeds, as on the desktop. The
+  result says the engines found nothing and the LLM search answered, so the
+  fallback is never mistaken for the engines' results. Without a model the
+  engines' failures are reported instead.
+- **What the phone does not have**: the desktop's ChromaDB index of every
+  page it has fetched. There is no embedding model on the phone; seeds are
+  ranked by the query's words, and fetched pages are not kept.
+- **Pace**: searches run one at a time, at least 2 s apart; one that would
+  wait more than 15 s is refused with that reason; a search ends after 180 s.
+  The same numbers as the desktop's.
+
+A search API with a key (Brave Search, Tavily, Ollama web search) remains a
+choice in Settings; once chosen, it is the only service asked.
+
+## Why every model gets the same tools
 
 The desktop's per-model features (`prompt_features`) answer a question the
 phone does not have: away from the computer the useful set is small and the
@@ -123,7 +151,26 @@ reading bodies back out of IndexedDB. The app asks the web view for persistent
 storage when it is switched on, where that is supported. Without Drive the last index and cached files are shown,
 labelled offline. The journal is saved locally before every upload; sync runs on
 open, on return to the foreground, when the network returns, every minute while
-visible, and after each turn.
+visible, and after each turn — one at a time: a request for a sync while one
+runs is answered by the one running.
+
+## Keeping the file index current
+
+The first index of a project lists its folders, eight at a time (a project
+measured with 169 folders took 169 listings in a row before). After that,
+Drive's change list (`changes.list`, from a token saved with the index, so it
+survives a restart) says what changed in the account since the last sync;
+usually that is one request and nothing in this project. A changed file's new
+checksum and a new file in a known folder are applied to the index directly
+(`drive/changes.js`); anything else that touches the project — a removal,
+trash, rename, move or new folder — walks it again, since the index keeps one
+file per path and only a walk knows which same-named file takes a removed
+one's place. A token Drive no longer accepts is replaced by a walk.
+
+The sync line says what it is doing: checking for changes, listing (folders
+and files so far), or downloading a conversation document (MB of MB). A long
+project's `chats.json` is tens of megabytes (12.3 MB measured) and is
+downloaded again whenever a desktop rewrites it; the format has no delta.
 
 ## Edits from the phone
 

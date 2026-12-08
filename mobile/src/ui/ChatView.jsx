@@ -120,6 +120,8 @@ export default function ChatView({
           workspace: session.workspace,
           transport: services.transport,
           getSearch: () => webSearchOf(settings, services.plugin),
+          complete,
+          language: i18n.language,
         }),
         approve,
         signal: controller.signal,

@@ -84,11 +84,13 @@ export default function ProjectView({ services, settings, project, session, onBa
 
   useEffect(() => () => prefetchRef.current?.controller.abort(), []);
 
-  const sync = useCallback(async () => {
-    setStatus((current) => ({ ...current, state: 'syncing' }));
+  const runSync = useCallback(async () => {
+    setStatus((current) => ({ ...current, state: 'syncing', progress: null }));
     try {
       await session.push().catch(() => {});
-      const next = await session.pull();
+      const next = await session.pull({
+        onProgress: (progress) => setStatus((current) => (current.state === 'syncing' ? { ...current, progress } : current)),
+      });
       setConversation(next);
       // The offline copy follows every successful sync: only what changed is
       // downloaded, and copies of removed files are dropped.
@@ -105,6 +107,16 @@ export default function ProjectView({ services, settings, project, session, onBa
       setStatus({ state: 'failed', message: error?.message || String(error), problems: session.problems });
     }
   }, [session, runPrefetch, refreshOfflineStatus]);
+
+  // One sync at a time. The timer, the return to the foreground and the
+  // network coming back all ask for one; a sync that is still running answers
+  // them all. Without this a slow sync was started again every minute, on top
+  // of itself.
+  const syncing = useRef(null);
+  const sync = useCallback(() => {
+    if (!syncing.current) syncing.current = runSync().finally(() => { syncing.current = null; });
+    return syncing.current;
+  }, [runSync]);
 
   useEffect(() => {
     // Show what this device already holds at once; the sync then updates it in
@@ -266,7 +278,7 @@ export function SyncStatus({ status }) {
   const { t } = useTranslation();
   if (!status || status.state === 'synced') return null;
   const text = {
-    syncing: t('project.syncing'),
+    syncing: syncingText(t, status.progress),
     pending: t('project.pending'),
     offline: t('project.offline'),
     failed: t('project.syncFailed', { message: status.message }),
@@ -277,4 +289,21 @@ export function SyncStatus({ status }) {
       <span>{text}</span>
     </div>
   );
+}
+
+const megabytes = (bytes) => (bytes / (1024 * 1024)).toFixed(1);
+
+/** What the sync is doing now, from session.pull's progress. */
+export function syncingText(t, progress) {
+  if (progress?.phase === 'changes') return t('project.syncChanges');
+  if (progress?.phase === 'index') {
+    return t('project.syncIndex', { folders: progress.folders || 0, files: progress.files || 0 });
+  }
+  if (progress?.phase === 'download') {
+    const name = String(progress.path || '').split('/').pop();
+    return progress.total
+      ? t('project.syncDownload', { name, done: megabytes(progress.received), total: megabytes(progress.total) })
+      : t('project.syncDownloadUnknown', { name, done: megabytes(progress.received) });
+  }
+  return t('project.syncing');
 }

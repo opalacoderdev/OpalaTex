@@ -52,8 +52,8 @@ export function createProjectSession({ drive, kv, device, project }) {
     await kv.set(journalKey, state);
   }
 
-  async function readJson(path) {
-    const { content, stale } = await workspace.readInternalText(path);
+  async function readJson(path, onProgress) {
+    const { content, stale } = await workspace.readInternalText(path, { onProgress });
     return { value: JSON.parse(content), stale };
   }
 
@@ -62,9 +62,11 @@ export function createProjectSession({ drive, kv, device, project }) {
    * `cachedOnly` uses what this device already holds and never downloads; a
    * document it does not hold is simply not shown yet.
    */
-  async function loadDocuments({ cachedOnly }) {
+  async function loadDocuments({ cachedOnly, onProgress = () => {} }) {
     const read = async (path) => {
-      if (!cachedOnly) return (await readJson(path)).value;
+      if (!cachedOnly) {
+        return (await readJson(path, ({ received, total }) => onProgress({ phase: 'download', path, received, total }))).value;
+      }
       const cached = await workspace.readCachedText(path);
       return cached ? JSON.parse(cached.content) : undefined;
     };
@@ -115,9 +117,10 @@ export function createProjectSession({ drive, kv, device, project }) {
     return conversation();
   }
 
-  async function pull() {
-    await workspace.refresh();
-    await loadDocuments({ cachedOnly: false });
+  /** `onProgress` follows the index refresh and the conversation downloads. */
+  async function pull({ onProgress = () => {} } = {}) {
+    await workspace.refresh({ onProgress });
+    await loadDocuments({ cachedOnly: false, onProgress });
 
     const snapshot = (await loadOwn()).journal;
     const compacted = await compactJournal(snapshot, exportDoc);

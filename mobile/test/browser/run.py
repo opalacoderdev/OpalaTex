@@ -68,6 +68,8 @@ class FakeDrive:
         self.files: dict[str, dict] = {"root": {"id": "root", "name": "My Drive", "mimeType": FOLDER, "parents": [], "content": None}}
         self.ids = itertools.count(1)
         self.clock = itertools.count(1)
+        # Every change to a file, by id, in order; a page token is a position.
+        self.change_log: list[str] = []
         container = self.add("OpalaTex", "root", FOLDER)
         self.root = self.add("thesis", container, FOLDER)
         export = {
@@ -91,6 +93,7 @@ class FakeDrive:
         file_id = f"f{next(self.ids)}"
         self.files[file_id] = {"id": file_id, "name": name, "mimeType": mime, "parents": [parent],
                                "content": content, "modifiedTime": f"2026-10-19T12:00:{next(self.clock):02d}.000Z"}
+        self.change_log.append(file_id)
         return file_id
 
     def child(self, parent, name, folder=None):
@@ -108,6 +111,7 @@ class FakeDrive:
         existing = self.child(parent, parts[-1], False)
         if existing:
             existing["content"] = content
+            self.change_log.append(existing["id"])
             return existing["id"]
         return self.add(parts[-1], parent, "text/plain", content)
 
@@ -135,6 +139,16 @@ class FakeDrive:
         path = parsed.path
         if method == "GET" and path == "/drive/v3/about":
             return 200, {"user": {"emailAddress": "tester@example.com"}}
+        if method == "GET" and path == "/drive/v3/changes/startPageToken":
+            return 200, {"startPageToken": str(len(self.change_log))}
+        if method == "GET" and path == "/drive/v3/changes":
+            start = int(params["pageToken"])
+            changes = []
+            for file_id in dict.fromkeys(self.change_log[start:]):
+                f = self.files.get(file_id)
+                changes.append({"fileId": file_id, "removed": False, "file": {**self.meta(f), "parents": f["parents"]}}
+                               if f else {"fileId": file_id, "removed": True})
+            return 200, {"changes": changes, "newStartPageToken": str(len(self.change_log))}
         if method == "GET" and path == "/drive/v3/files":
             q = params["q"]
             parent = q.split("' in parents")[0].rsplit("'", 1)[-1]
@@ -162,6 +176,7 @@ class FakeDrive:
             f = self.files[urllib.parse.unquote(path.rsplit("/", 1)[1])]
             f["content"] = body
             f["modifiedTime"] = f"2026-10-19T13:00:{next(self.clock):02d}.000Z"
+            self.change_log.append(f["id"])
             return 200, self.meta(f)
         return 400, {"error": {"message": f"unhandled {method} {path}"}}
 
@@ -382,6 +397,9 @@ async def main(headful: bool, shots: str) -> int:
             await page.wait("document.body.innerText.includes('Model connections')")
             check("Settings offers a web search service",
                   await page.js("[...document.querySelectorAll('select option')].some((o) => o.textContent === 'Brave Search')"))
+            check("OpalaTex's own search is chosen by default, with no key to type",
+                  await page.js("[...document.querySelectorAll('select')].some((s) => s.value === 'builtin' "
+                                "&& s.selectedOptions[0].textContent === 'OpalaTex (no key needed)')"))
             await page.click_text("Add connection")
             await page.wait("document.querySelector('.card input[type=password]')")
             await page.type(".card input[type=password]", "sk-test")

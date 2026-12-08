@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { runAgentTurn } from '../loop.js';
 import { createAgentTools } from '../toolset.js';
 import { buildSystemPrompt } from '../context.js';
-import { MAX_PAGE_CHARS, createWebTools, htmlToText } from '../web.js';
+import { MAX_PAGE_CHARS, createWebTools } from '../web.js';
+import { htmlToText } from '../html.js';
 
 /** A transport answering each request from `routes(request)`, recording what was asked. */
 function fakeTransport(routes) {
@@ -37,7 +38,7 @@ test('Brave results come back as title, URL and snippet', async () => {
   }));
   const tools = createWebTools({ transport, getSearch: async () => ({ provider: 'brave', apiKey: 'k1' }) });
   const result = await tool(tools, 'web_search').run({ query: 'katex macros', max_results: 50 });
-  assert.equal(result, '1. KaTeX\n   https://katex.org/\n   Fast math typesetting');
+  assert.equal(result, 'Web search results for: katex macros\n\n**KaTeX** — [katex.org](https://katex.org/)\nFast math typesetting');
   const [request] = transport.requests;
   assert.equal(request.method, 'GET');
   assert.match(request.url, /^https:\/\/api\.search\.brave\.com\/res\/v1\/web\/search\?q=katex%20macros&count=10$/);
@@ -59,10 +60,10 @@ test('Tavily and Ollama are asked with a bearer key and a JSON body', async () =
   }
 });
 
-test('a search that is not set up says so and asks nothing of any service', async () => {
+test('a search that is off, or an API without its key, says so and asks nothing of any service', async () => {
   const transport = fakeTransport(() => { throw new Error('no request expected'); });
-  const unset = createWebTools({ transport, getSearch: async () => null });
-  await assert.rejects(tool(unset, 'web_search').run({ query: 'q' }), { name: 'WebError', message: /not set up.*Settings > Web search/ });
+  const off = createWebTools({ transport, getSearch: async () => null });
+  await assert.rejects(tool(off, 'web_search').run({ query: 'q' }), { name: 'WebError', message: /turned off.*Settings > Web search/ });
   const keyless = createWebTools({ transport, getSearch: async () => ({ provider: 'brave', apiKey: '' }) });
   await assert.rejects(tool(keyless, 'web_search').run({ query: 'q' }), { name: 'WebError', message: /Brave Search has no API key/ });
   assert.equal(transport.requests.length, 0);

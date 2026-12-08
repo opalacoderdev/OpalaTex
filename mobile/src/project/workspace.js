@@ -8,6 +8,8 @@
  * long as the UI tells the user which one they are looking at.
  */
 
+import { applyChanges } from '../drive/changes.js';
+
 const TEXT_EXTENSIONS = new Set([
   'tex', 'bib', 'sty', 'cls', 'bst', 'md', 'markdown', 'txt', 'json', 'yaml', 'yml', 'csv', 'tsv',
   'py', 'js', 'jsx', 'ts', 'html', 'css', 'xml', 'svg', 'sh', 'r', 'm', 'ipynb', 'toml', 'ini', 'cfg', 'log',
@@ -90,18 +92,66 @@ export function createWorkspace({ drive, kv, root }) {
     saveManifestSoon();
   }
 
-  async function refresh() {
+  // Drive's change-list token saved with the index: what was current when the
+  // index was last brought up to date.
+  let changesToken = '';
+
+  async function saveIndex() {
+    await kv.set(indexKey, {
+      files: [...index.files.entries()],
+      folders: [...index.folders.entries()],
+      changesToken,
+    });
+  }
+
+  function adoptCached(cached) {
+    index = { root, files: new Map(cached.files), folders: new Map(cached.folders) };
+    changesToken = cached.changesToken || '';
+  }
+
+  /**
+   * Bring the index up to date. With an index and a change token, Drive's
+   * change list is asked first, and the project is walked again only when a
+   * change in it cannot be applied (see drive/changes.js). `onProgress`
+   * receives `{phase: 'changes'}`, then `{phase: 'index', folders, files}`
+   * while walking.
+   */
+  async function refresh({ onProgress = () => {} } = {}) {
     try {
-      index = await drive.buildIndex(root);
+      if (!index) {
+        const cached = await kv.get(indexKey);
+        if (cached) adoptCached(cached);
+      }
+      if (index && changesToken && drive.listChanges) {
+        onProgress({ phase: 'changes' });
+        const result = await drive.listChanges(changesToken).catch((error) => {
+          // An expired or unknown token is answered 400/404/410; walking again
+          // replaces it. A network failure is not the token's fault.
+          if ([400, 404, 410].includes(error?.status)) return { overflow: true };
+          throw error;
+        });
+        if (!result.overflow) {
+          const outcome = applyChanges(index, result.changes);
+          if (outcome !== 'rebuild') {
+            changesToken = result.token;
+            offline = false;
+            await saveIndex();
+            return index;
+          }
+        }
+      }
+      // The token is taken before the walk, so a change made while walking is
+      // seen next time rather than lost.
+      const token = drive.startPageToken ? await drive.startPageToken() : '';
+      onProgress({ phase: 'index', folders: 0, files: 0 });
+      index = await drive.buildIndex(root, { onProgress: (progress) => onProgress({ phase: 'index', ...progress }) });
+      changesToken = token;
       offline = false;
-      await kv.set(indexKey, {
-        files: [...index.files.entries()],
-        folders: [...index.folders.entries()],
-      });
+      await saveIndex();
     } catch (error) {
       const cached = await kv.get(indexKey);
       if (!cached) throw error;
-      index = { root, files: new Map(cached.files), folders: new Map(cached.folders) };
+      adoptCached(cached);
       offline = true;
     }
     return index;
@@ -119,7 +169,7 @@ export function createWorkspace({ drive, kv, root }) {
     if (index) return true;
     const cached = await kv.get(indexKey);
     if (!cached) return false;
-    index = { root, files: new Map(cached.files), folders: new Map(cached.folders) };
+    adoptCached(cached);
     return true;
   }
 
@@ -143,7 +193,7 @@ export function createWorkspace({ drive, kv, root }) {
     return (await listPaths()).filter((path) => isTextPath(path) && current.files.get(path).size <= MAX_TEXT_BYTES);
   }
 
-  async function read(path, kind) {
+  async function read(path, kind, { onProgress } = {}) {
     const current = await ensureIndex();
     const node = current.files.get(path);
     if (!node) throw new FileUnavailableError(path, 'missing');
@@ -153,7 +203,9 @@ export function createWorkspace({ drive, kv, root }) {
       return { ...cached, node, stale: false };
     }
     try {
-      const content = await drive.download(node.id, kind === 'text' ? 'text' : 'blob');
+      const content = await drive.download(node.id, kind === 'text' ? 'text' : 'blob', onProgress
+        ? { onProgress: (received) => onProgress({ received, total: node.size }) }
+        : undefined);
       const entry = { md5: node.md5, kind, content };
       await kv.set(fileKey(path), entry);
       await noteCached(path, { md5: node.md5, kind, size: node.size });
@@ -182,8 +234,8 @@ export function createWorkspace({ drive, kv, root }) {
    * OpalaTex's own documents (`chats.json`, device journals). No size cap: a
    * long project's export is tens of megabytes, and it is the conversation.
    */
-  async function readInternalText(path) {
-    return read(path, 'text');
+  async function readInternalText(path, { onProgress } = {}) {
+    return read(path, 'text', { onProgress });
   }
 
   async function writeText(path, content, expectedMd5) {

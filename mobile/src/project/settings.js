@@ -20,9 +20,11 @@ export function defaultSettings() {
     projectModels: {},
     // project root -> true: every viewable file is kept on the phone.
     offlineProjects: {},
-    // The search API behind the agent's web_search: '' (none) or a key of
-    // agent/web.js WEB_SEARCH_PROVIDERS. Its key is in the secret store.
-    webSearch: { provider: '' },
+    // The search behind the agent's web_search: a key of agent/web.js
+    // WEB_SEARCH_PROVIDERS, or 'none' for off. '' (what 0.2.0 stored when
+    // nothing was chosen) reads as the default, OpalaTex's own search. An
+    // API's key is in the secret store.
+    webSearch: { provider: 'builtin' },
     language: '',
   };
 }
@@ -68,10 +70,18 @@ export async function setSearchKey(plugin, provider, value) {
   else await plugin.secureRemove({ key: searchKeyName(provider) });
 }
 
-/** The search API the agent uses, with its key, or null when none is set up. */
+export const WEB_SEARCH_OFF = 'none';
+
+/** The search chosen in Settings; '' and unset read as OpalaTex's own. */
+export function webSearchProvider(settings) {
+  return settings?.webSearch?.provider || 'builtin';
+}
+
+/** The search the agent uses, with its key, or null when web search is off. */
 export async function webSearchOf(settings, plugin) {
-  const provider = settings?.webSearch?.provider || '';
-  if (!provider) return null;
+  const provider = webSearchProvider(settings);
+  if (provider === WEB_SEARCH_OFF) return null;
+  if (provider === 'builtin') return { provider, apiKey: '' };
   return { provider, apiKey: await getSearchKey(plugin, provider) };
 }
 

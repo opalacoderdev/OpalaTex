@@ -8,7 +8,7 @@
  *
  *   read   list_files, read_file, search_files      (project files in Drive)
  *   write  edit_file, create_file                    (each change approved)
- *   web    web_search, fetch_page                    (search API set up on the phone)
+ *   web    web_search, fetch_page                    (OpalaTex's search, or an API chosen in Settings)
  *
  * No commands, no LaTeX compilation, no checkpoints, no git: those need the
  * desktop, and the prompt says so.
@@ -17,6 +17,6 @@
 import { createTools } from './tools.js';
 import { createWebTools } from './web.js';
 
-export function createAgentTools({ workspace, transport, getSearch }) {
-  return [...createTools(workspace), ...createWebTools({ transport, getSearch })];
+export function createAgentTools({ workspace, transport, getSearch, complete, language }) {
+  return [...createTools(workspace), ...createWebTools({ transport, getSearch, complete, language })];
 }

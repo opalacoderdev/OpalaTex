@@ -9,6 +9,10 @@ export function createFakeDrive() {
   let clock = Date.UTC(2026, 9, 19);
   const calls = [];
   const failures = [];
+  // Every change to a file, by id, in order: the account's change history.
+  // A page token is a position in it.
+  const changeLog = [];
+  const changed = (id) => { changeLog.push(id); return id; };
 
   const tick = () => new Date((clock += 1000)).toISOString();
   const md5 = (text) => createHash('md5').update(text).digest('hex');
@@ -21,7 +25,7 @@ export function createFakeDrive() {
   function add({ name, parent, mimeType = 'text/plain', content }) {
     const id = `f${++counter}`;
     files.set(id, { id, name, mimeType, parents: [parent], content, trashed: false, modifiedTime: tick() });
-    return id;
+    return changed(id);
   }
   function folder(name, parent = 'root') { return add({ name, parent, mimeType: FOLDER }); }
   function write(path, content, root) {
@@ -33,7 +37,7 @@ export function createFakeDrive() {
     }
     const name = parts.at(-1);
     const existing = [...files.values()].find((f) => f.name === name && f.parents.includes(parent) && f.mimeType !== FOLDER);
-    if (existing) { existing.content = content; existing.modifiedTime = tick(); return existing.id; }
+    if (existing) { existing.content = content; existing.modifiedTime = tick(); return changed(existing.id); }
     return add({ name, parent, content });
   }
   function read(path, root) {
@@ -44,6 +48,16 @@ export function createFakeDrive() {
       parent = found[0].id;
     }
     return files.get(parent).content;
+  }
+
+  /** Change a file's metadata as another device would: trash it, rename it, move it. */
+  function update(id, patch) {
+    Object.assign(files.get(id), patch, { modifiedTime: tick() });
+    return changed(id);
+  }
+  function remove(id) {
+    files.delete(id);
+    return changed(id);
   }
 
   const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -66,6 +80,19 @@ export function createFakeDrive() {
       const matched = [...files.values()].filter((f) => f.parents.includes(parent) && !f.trashed
         && (!name || f.name === name) && (!onlyFolders || f.mimeType === FOLDER));
       return json(200, { files: matched.map(meta) });
+    }
+    if (method === 'GET' && path === '/drive/v3/changes/startPageToken') {
+      return json(200, { startPageToken: String(changeLog.length) });
+    }
+    if (method === 'GET' && path === '/drive/v3/changes') {
+      const from = Number(url.searchParams.get('pageToken'));
+      if (!Number.isInteger(from) || from > changeLog.length) return json(400, { error: { message: 'Invalid page token' } });
+      const ids = [...new Set(changeLog.slice(from))];
+      const changes = ids.map((id) => {
+        const file = files.get(id);
+        return file ? { fileId: id, removed: false, file: { ...meta(file), parents: file.parents } } : { fileId: id, removed: true };
+      });
+      return json(200, { changes, newStartPageToken: String(changeLog.length) });
     }
     let match = path.match(/^\/drive\/v3\/files\/([^/]+)$/);
     if (method === 'GET' && match) {
@@ -92,12 +119,13 @@ export function createFakeDrive() {
       const file = files.get(decodeURIComponent(match[1]));
       file.content = init.body;
       file.modifiedTime = tick();
+      changed(file.id);
       return json(200, meta(file));
     }
     return json(400, { error: { message: `unhandled ${method} ${path}` } });
   }
 
-  return { files, calls, failures, fetchImpl, folder, write, read, add };
+  return { files, calls, failures, changeLog, fetchImpl, folder, write, read, add, update, remove };
 }
 
 export function goodToken() {

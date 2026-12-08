@@ -1,18 +1,20 @@
 /**
  * The phone's web tools: `web_search` and `fetch_page`.
  *
- * The desktop searches through a metasearch scraper with an LLM + RAG engine
- * behind it; neither runs in the app. The phone instead asks a search API the
- * user chose in Settings, with a key typed on the phone and kept in the native
- * secret store like the model keys. Without one, `web_search` says so instead
- * of trying some other engine: a search the user did not set up would send
- * their questions to a service they did not pick.
+ * `web_search` asks the search chosen in Settings > Web search. The default is
+ * OpalaTex's own (agent/builtinSearch.js): a keyless metasearch with the
+ * desktop's LLM search engine behind it. A search API with a key typed on the
+ * phone (Brave Search, Tavily, Ollama) can be chosen instead; with one chosen
+ * but no key, `web_search` says so rather than searching somewhere else — the
+ * user's questions go only where they sent them. Off turns it off.
  *
  * Requests go through the same transport as the model calls (native HTTP on the
  * device), so CORS does not decide which sites a page can be read from.
  */
 
+import { builtinSearch, formatResults } from './builtinSearch.js';
 import { WebError } from './errors.js';
+import { htmlToText } from './html.js';
 import { ToolInputError } from './tools.js';
 
 export const DEFAULT_RESULTS = 5;
@@ -27,6 +29,7 @@ export const MAX_DOWNLOAD_CHARS = 2_000_000;
  * reads `{title, url, snippet}` out of the provider's answer.
  */
 export const WEB_SEARCH_PROVIDERS = {
+  builtin: { label: 'OpalaTex', builtin: true },
   brave: {
     label: 'Brave Search',
     keyUrl: 'https://api-dashboard.search.brave.com/',
@@ -100,44 +103,6 @@ function linkedSignal(signal) {
   return controller;
 }
 
-const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', hellip: '…', laquo: '«', raquo: '»', copy: '©', reg: '®' };
-
-export function decodeEntities(text) {
-  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, name) => {
-    if (name[0] === '#') {
-      const code = name[1].toLowerCase() === 'x' ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
-      try {
-        return String.fromCodePoint(code);
-      } catch {
-        return match;
-      }
-    }
-    return ENTITIES[name.toLowerCase()] ?? match;
-  });
-}
-
-/** The readable text of an HTML page: its title, and its body without markup. */
-export function htmlToText(html) {
-  const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
-  const title = titleMatch ? decodeEntities(titleMatch[1]).replace(/\s+/g, ' ').trim() : '';
-  const text = html
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(script|style|noscript|svg|template|head|title|iframe)\b[\s\S]*?<\/\1\s*>/gi, ' ')
-    .replace(/<(nav|footer)\b[\s\S]*?<\/\1\s*>/gi, ' ')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<li\b[^>]*>/gi, '\n• ')
-    .replace(/<\/?(p|div|section|article|main|header|h[1-6]|ul|ol|li|tr|table|blockquote|pre|dl|dt|dd|figure|figcaption)\b[^>]*>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ');
-  const body = decodeEntities(text)
-    .split('\n')
-    .map((line) => line.replace(/[ \t\f\v ]+/g, ' ').trim())
-    .filter((line, index, lines) => line || (lines[index - 1] ?? '') !== '')
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-  return { title, text: body };
-}
-
 function isReadableType(contentType) {
   const type = String(contentType || '').split(';')[0].trim().toLowerCase();
   if (!type) return true;
@@ -148,10 +113,13 @@ function isReadableType(contentType) {
  * @param {object} options
  * @param {Function} options.transport  see platform/transport.js
  * @param {() => Promise<{provider: string, apiKey: string} | null>} options.getSearch
- *        the search API the user set up, read when a search runs so a key saved
- *        mid-conversation is used at once; null when none is set up
+ *        the search the user chose, read when a search runs so a key saved
+ *        mid-conversation is used at once; null when web search is off
+ * @param {Function} [options.complete]  the chat's model, for the built-in
+ *        search's LLM engine
+ * @param {string} [options.language]  the app's language, for the engines' region
  */
-export function createWebTools({ transport, getSearch }) {
+export function createWebTools({ transport, getSearch, complete, language = 'en' }) {
   return [
     {
       name: 'web_search',
@@ -172,10 +140,11 @@ export function createWebTools({ transport, getSearch }) {
         const count = Number.isInteger(requested) ? Math.min(MAX_RESULTS, Math.max(1, requested)) : DEFAULT_RESULTS;
         const search = await getSearch();
         if (!search?.provider) {
-          throw new WebError('Web search is not set up on this phone. Tell the user to choose a search provider and enter its API key in Settings > Web search.');
+          throw new WebError('Web search is turned off on this phone. Tell the user it can be turned on in Settings > Web search.');
         }
         const provider = WEB_SEARCH_PROVIDERS[search.provider];
         if (!provider) throw new WebError(`The web search provider "${search.provider}" is not known to this version of the app.`);
+        if (provider.builtin) return builtinSearch({ query, count, language, transport, complete, signal });
         if (!search.apiKey) {
           throw new WebError(`${provider.label} has no API key on this phone. Tell the user to enter it in Settings > Web search.`);
         }
@@ -192,9 +161,7 @@ export function createWebTools({ transport, getSearch }) {
         }
         const results = provider.results(payload).filter((item) => item.url).slice(0, count);
         if (!results.length) return `No results for "${query}".`;
-        return results
-          .map((item, index) => `${index + 1}. ${clip(item.title || item.url, 200)}\n   ${item.url}\n   ${clip(item.snippet, 500)}`)
-          .join('\n\n');
+        return formatResults(query, results.map((item) => ({ ...item, title: clip(item.title || item.url, 200) })));
       },
     },
     {
