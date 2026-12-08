@@ -39,3 +39,11 @@ export class AgentLimitError extends Error {
     this.name = 'AgentLimitError';
   }
 }
+
+/** A web tool could not do what it was asked: not set up, or the site or API refused. */
+export class WebError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'WebError';
+  }
+}

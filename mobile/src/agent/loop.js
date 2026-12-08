@@ -57,7 +57,7 @@ export async function runAgentTurn({ complete, messages, tools, approve, onEvent
     for (const call of response.toolCalls) {
       signal?.throwIfAborted?.();
       onEvent({ type: 'tool_call', call });
-      const { result, failed } = await executeCall(call, byName, approve, onEvent);
+      const { result, failed } = await executeCall(call, byName, approve, onEvent, signal);
       progress.push(`${call.name}: ${failed ? 'failed' : 'done'}`);
       onEvent({ type: 'tool_result', call, result, failed });
       history.push({ role: 'tool', tool_call_id: call.id, content: result });
@@ -76,7 +76,7 @@ export async function runAgentTurn({ complete, messages, tools, approve, onEvent
   throw new AgentLimitError(`The model did not finish within ${maxSteps} steps; the turn was stopped.`);
 }
 
-async function executeCall(call, byName, approve, onEvent) {
+async function executeCall(call, byName, approve, onEvent, signal) {
   const tool = byName.get(call.name);
   if (!tool) {
     return { failed: true, result: `Error: there is no tool named "${call.name}". Available: ${[...byName.keys()].join(', ')}.` };
@@ -89,7 +89,7 @@ async function executeCall(call, byName, approve, onEvent) {
     return { failed: true, result: `Error: the arguments for ${call.name} are not a JSON object.` };
   }
   try {
-    if (!tool.requiresApproval) return { failed: false, result: await tool.run(args) };
+    if (!tool.requiresApproval) return { failed: false, result: await tool.run(args, { signal }) };
     const change = await tool.prepare(args);
     onEvent({ type: 'approval_requested', call, change });
     const approved = await approve(change, call);
@@ -97,8 +97,9 @@ async function executeCall(call, byName, approve, onEvent) {
     if (!approved) return { failed: false, result: 'The user declined this change. Do not retry it unless asked.' };
     return { failed: false, result: await tool.commit(change) };
   } catch (error) {
-    if (error?.name === 'AbortError') throw error;
-    const known = error instanceof ToolInputError || error?.name === 'DriveConflictError' || error?.name === 'DriveError';
+    if (error?.name === 'AbortError' || signal?.aborted) throw signal?.reason ?? error;
+    const known = error instanceof ToolInputError
+      || ['DriveConflictError', 'DriveError', 'WebError'].includes(error?.name);
     return { failed: true, result: `Error: ${known ? error.message : `${error?.name || 'Error'}: ${error?.message}`}` };
   }
 }

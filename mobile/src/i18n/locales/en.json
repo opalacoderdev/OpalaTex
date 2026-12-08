@@ -128,7 +128,13 @@
     "loadModels": "Load models from the provider",
     "loadingModels": "Loading…",
     "loaded": "{{count}} models available.",
-    "loadFailed": "Could not load the models: {{message}}"
+    "loadFailed": "Could not load the models: {{message}}",
+    "webSearch": "Web search",
+    "webSearchHint": "Every model on the phone can search the web and read pages. Searches go to the service chosen here, with its API key; the key stays on this phone, encrypted like the model keys.",
+    "webSearchProvider": "Search service",
+    "webSearchNone": "None",
+    "webSearchKeyHint": "No key saved yet. Get one at {{url}}",
+    "webSearchOff": "Without a search service, the assistant tells you web search is not set up when it needs it."
   },
   "picker": {
     "title": "Model for this chat",

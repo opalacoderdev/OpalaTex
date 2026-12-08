@@ -7,8 +7,8 @@ import ModelPicker, { connectionLabel } from './ModelPicker.jsx';
 import { SyncStatus } from './ProjectView.jsx';
 import { copyText } from './clipboard.js';
 import { createCompletion, portableParams, resolveChoice, resolveModel } from '../agent/providers.js';
-import { createTools } from '../agent/tools.js';
-import { effectiveModel, getApiKey, withModelChoice } from '../project/settings.js';
+import { createAgentTools } from '../agent/toolset.js';
+import { effectiveModel, getApiKey, webSearchOf, withModelChoice } from '../project/settings.js';
 import { branchChat, runChatTurn } from '../project/turn.js';
 import i18n from '../i18n';
 
@@ -116,7 +116,11 @@ export default function ChatView({
         text: message,
         retry,
         complete,
-        tools: createTools(session.workspace),
+        tools: createAgentTools({
+          workspace: session.workspace,
+          transport: services.transport,
+          getSearch: () => webSearchOf(settings, services.plugin),
+        }),
         approve,
         signal: controller.signal,
         language: i18n.language,

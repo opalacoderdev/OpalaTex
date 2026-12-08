@@ -380,6 +380,8 @@ async def main(headful: bool, shots: str) -> int:
             # Configure the connection the project's model names.
             await page.click_selector("button[aria-label='Settings']")
             await page.wait("document.body.innerText.includes('Model connections')")
+            check("Settings offers a web search service",
+                  await page.js("[...document.querySelectorAll('select option')].some((o) => o.textContent === 'Brave Search')"))
             await page.click_text("Add connection")
             await page.wait("document.querySelector('.card input[type=password]')")
             await page.type(".card input[type=password]", "sk-test")
@@ -414,6 +416,10 @@ async def main(headful: bool, shots: str) -> int:
             check("the model got the read_file result", any(
                 m.get("role") == "tool" and "Hello world" in m.get("content", "")
                 for m in model_requests[1]["messages"]) if len(model_requests) > 1 else False)
+            offered = sorted(tool["function"]["name"] for tool in model_requests[0].get("tools", [])) if model_requests else []
+            check("the model is offered the files, edit and web tools",
+                  offered == sorted(["list_files", "read_file", "search_files", "edit_file", "create_file", "web_search", "fetch_page"]),
+                  str(offered))
             check("the edit reached Drive", drive.read("main.tex") == "\\section{Intro}\nHello from the phone\n", repr(drive.read("main.tex")))
             journal_files = [f for f in drive.files.values() if f["name"].endswith(".json") and f["parents"] and
                              drive.files[f["parents"][0]]["name"] == "devices"]

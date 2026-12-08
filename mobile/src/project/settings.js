@@ -20,6 +20,9 @@ export function defaultSettings() {
     projectModels: {},
     // project root -> true: every viewable file is kept on the phone.
     offlineProjects: {},
+    // The search API behind the agent's web_search: '' (none) or a key of
+    // agent/web.js WEB_SEARCH_PROVIDERS. Its key is in the secret store.
+    webSearch: { provider: '' },
     language: '',
   };
 }
@@ -49,6 +52,27 @@ export async function getApiKey(plugin, connectionId) {
 export async function setApiKey(plugin, connectionId, value) {
   if (value) await plugin.secureSet({ key: apiKeyName(connectionId), value });
   else await plugin.secureRemove({ key: apiKeyName(connectionId) });
+}
+
+export function searchKeyName(provider) {
+  return `searchKey.${provider}`;
+}
+
+export async function getSearchKey(plugin, provider) {
+  const { value } = await plugin.secureGet({ key: searchKeyName(provider) });
+  return value || '';
+}
+
+export async function setSearchKey(plugin, provider, value) {
+  if (value) await plugin.secureSet({ key: searchKeyName(provider), value });
+  else await plugin.secureRemove({ key: searchKeyName(provider) });
+}
+
+/** The search API the agent uses, with its key, or null when none is set up. */
+export async function webSearchOf(settings, plugin) {
+  const provider = settings?.webSearch?.provider || '';
+  if (!provider) return null;
+  return { provider, apiKey: await getSearchKey(plugin, provider) };
 }
 
 /**

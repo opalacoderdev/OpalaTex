@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Download, Plus, Trash2, X } from 'lucide-react';
 import { PROVIDER_PRESETS, listProviderModels } from '../agent/providers.js';
-import { getApiKey, setApiKey } from '../project/settings.js';
+import { WEB_SEARCH_PROVIDERS } from '../agent/web.js';
+import { getApiKey, getSearchKey, setApiKey, setSearchKey } from '../project/settings.js';
 import { newId } from '../project/keys.js';
 
 export default function Settings({ services, settings, onChange, onClose, onSignOut }) {
@@ -48,6 +49,8 @@ export default function Settings({ services, settings, onChange, onClose, onSign
           <button type="button" className="wide" onClick={addConnection}><Plus size={18} /> {t('settings.addConnection')}</button>
         </section>
 
+        <WebSearchSection services={services} settings={settings} onChange={onChange} />
+
         <section>
           <h2>{t('settings.language')}</h2>
           <select value={settings.language} onChange={(event) => onChange({ ...settings, language: event.target.value })}>
@@ -73,6 +76,51 @@ export default function Settings({ services, settings, onChange, onClose, onSign
         </section>
       </main>
     </div>
+  );
+}
+
+function WebSearchSection({ services, settings, onChange }) {
+  const { t } = useTranslation();
+  const provider = settings.webSearch?.provider || '';
+  const [key, setKey] = useState('');
+  const [hasKey, setHasKey] = useState(false);
+  const preset = WEB_SEARCH_PROVIDERS[provider];
+
+  useEffect(() => {
+    setKey('');
+    if (!provider) { setHasKey(false); return; }
+    getSearchKey(services.plugin, provider).then((value) => setHasKey(Boolean(value))).catch(() => setHasKey(false));
+  }, [services, provider]);
+
+  const saveKey = async () => {
+    if (!key || !provider) return;
+    await setSearchKey(services.plugin, provider, key);
+    setKey('');
+    setHasKey(true);
+  };
+
+  return (
+    <section>
+      <h2>{t('settings.webSearch')}</h2>
+      <p className="muted small">{t('settings.webSearchHint')}</p>
+      <label className="field">
+        <span>{t('settings.webSearchProvider')}</span>
+        <select value={provider} onChange={(event) => onChange({ ...settings, webSearch: { ...settings.webSearch, provider: event.target.value } })}>
+          <option value="">{t('settings.webSearchNone')}</option>
+          {Object.entries(WEB_SEARCH_PROVIDERS).map(([name, entry]) => <option key={name} value={name}>{entry.label}</option>)}
+        </select>
+      </label>
+      {preset && (
+        <label className="field">
+          <span>{t('settings.apiKey')}</span>
+          <input type="password" value={key} onChange={(event) => setKey(event.target.value)} onBlur={saveKey} autoComplete="off" />
+          <span className="muted small">
+            {hasKey ? t('settings.apiKeySaved') : t('settings.webSearchKeyHint', { url: preset.keyUrl })}
+          </span>
+        </label>
+      )}
+      {!provider && <p className="muted small">{t('settings.webSearchOff')}</p>}
+    </section>
   );
 }
 

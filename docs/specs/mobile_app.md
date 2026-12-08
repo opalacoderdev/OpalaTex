@@ -1,6 +1,6 @@
 # OpalaTex Mobile (Android) — decisions and current state
 
-Status: implemented as a first version (0.1.0) in [`mobile/`](../../mobile/).
+Status: implemented in [`mobile/`](../../mobile/); 0.2.0 adds web search and one tool set for every model (0.1.0 was the first version).
 Verified by unit tests, a browser end-to-end check and a debug/release Gradle
 build. **Not yet verified on a device against a real Google account** — see
 *Open items*.
@@ -16,7 +16,8 @@ file contract with the desktop is [chats_export.md](chats_export.md).
 | Where its data comes from | The project folder the desktop mirrors to Google Drive (`OpalaTex/<project>/`). |
 | How its conversations reach the desktop | A per-device journal (`.opalatex/session/devices/<id>.json`), never `chats.json`. |
 | Agent | A small JavaScript loop in the app, not the desktop's MemGPT orchestrator. |
-| Tools | `list_files`, `read_file`, `search_files`, `edit_file`, `create_file`. Writes need approval, as on the desktop. |
+| Tools | The same for every model, with no per-model feature choice: `list_files`, `read_file`, `search_files`, `edit_file`, `create_file`, `web_search`, `fetch_page`. Writes need approval, as on the desktop. |
+| Web search | A search API chosen in Settings (Brave Search, Tavily or Ollama web search) with a key typed on the phone. Not set up → the tool says so; no other service is tried. |
 | What it cannot do | Compile LaTeX, run commands, checkpoints, git. The system prompt says so. |
 | Model credentials | Typed on the phone, stored encrypted with an Android Keystore key. Never uploaded, never read from the project (`.env` is not mirrored). |
 | Which model a chat uses | Chosen per chat from the model chip at the top of the chat: any model of any connection, or the desktop project's model when a connection can serve it. A new chat starts with the project's last pick; a chat keeps its own. Connections hold a list of models, typed or loaded from the provider (`/models`, Anthropic `/v1/models`). |
@@ -42,6 +43,22 @@ is general: `MemGPTAgentBlock.append_external_messages`.
 The loop keeps the desktop's contracts: an unknown tool or bad arguments are
 reported to the model, never rewritten into another call; a step limit (16) and
 a repeated-failure breaker (3) end runaway turns with a diagnostic.
+
+## Why a search API, and why every model gets the same tools
+
+The desktop's web search scrapes a metasearch (`ddgs`) and falls back to an
+LLM + RAG engine with a local ChromaDB index; neither runs in a web view. A
+provider's own search (Anthropic's server tool, Gemini grounding, OpenRouter
+`:online`) would leave DeepSeek, Groq, Mistral and self-hosted models without
+search. A search API called from the app's own tool loop works with every
+model that calls tools, so the phone has one `web_search` backed by a service
+the user picks, and a `fetch_page` to read a result in full.
+
+The desktop's per-model features (`prompt_features`) answer a question the
+phone does not have: away from the computer the useful set is small and the
+same for every model — conversation, the project's files (with approved
+edits), and the web. One fixed set keeps the prompt and the tools in step
+without a per-model screen on a phone.
 
 ## Why model traffic goes through native HTTP
 

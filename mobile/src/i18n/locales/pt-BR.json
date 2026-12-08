@@ -128,7 +128,13 @@
     "loadModels": "Carregar modelos do provedor",
     "loadingModels": "Carregando…",
     "loaded": "{{count}} modelos disponíveis.",
-    "loadFailed": "Não foi possível carregar os modelos: {{message}}"
+    "loadFailed": "Não foi possível carregar os modelos: {{message}}",
+    "webSearch": "Busca na web",
+    "webSearchHint": "Todos os modelos no celular podem buscar na web e ler páginas. As buscas vão para o serviço escolhido aqui, com a chave de API dele; a chave fica neste celular, criptografada como as chaves dos modelos.",
+    "webSearchProvider": "Serviço de busca",
+    "webSearchNone": "Nenhum",
+    "webSearchKeyHint": "Nenhuma chave salva ainda. Obtenha uma em {{url}}",
+    "webSearchOff": "Sem um serviço de busca, o assistente avisa que a busca na web não está configurada quando precisar dela."
   },
   "picker": {
     "title": "Modelo deste chat",

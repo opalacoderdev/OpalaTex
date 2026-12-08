@@ -2,7 +2,8 @@
 
 A companion app for OpalaTex: open the projects your desktop mirrors to Google
 Drive, read their files, and continue their conversations — with an agent that
-can read, search and, after you approve each change, edit the project's files.
+can read, search and, after you approve each change, edit the project's files,
+and search the web (with a search service you set up in Settings).
 What you do on the phone reaches the desktop through the same Drive folder.
 
 Design and decisions: [docs/specs/mobile_app.md](../docs/specs/mobile_app.md) ·

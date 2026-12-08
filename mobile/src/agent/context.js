@@ -38,7 +38,9 @@ export function buildSystemPrompt({ projectName, settings = {}, chat, today, lan
   if (settings.description) parts.push(`Project description: ${settings.description}`);
   if (settings.main_file) parts.push(`Main file: ${settings.main_file}`);
   parts.push(
-    'You can list, read and search the project files, and propose edits or new files. The user approves each change before it is written. You cannot compile LaTeX or run commands here; say so when a task needs the desktop.',
+    'You can list, read and search the project files, and propose edits or new files. The user approves each change before it is written.',
+    'You can search the web with web_search and read a page with fetch_page. Search when the answer depends on current facts or on sources outside the project, and cite each source you use as a Markdown link [title](url).',
+    'You cannot compile LaTeX or run commands here; say so when a task needs the desktop.',
     'Write mathematics in LaTeX with $…$ or $$…$$.',
     `Today is ${today}.`,
   );
