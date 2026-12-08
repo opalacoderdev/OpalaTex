@@ -50,20 +50,30 @@ def _subagent_intro() -> str:
 
 def _model_for(project, choice: str) -> tuple[str, dict, dict]:
     """(catalog model id, LiteLLM kwargs, vision params) for a subagent on *choice*."""
-    from .config import get_agent_llm_kwargs, get_agent_model, session_main_model, session_worker_model, DEFAULT_MODEL
+    from .config import (
+        NO_MODEL_CONFIGURED_HINT,
+        NoModelConfigured,
+        get_agent_llm_kwargs,
+        get_agent_model,
+        session_main_model,
+        session_worker_model,
+    )
 
     effort = getattr(project, "chat_reasoning_effort", "") or None
     project_model = session_main_model(project)
     if choice == SUBAGENT_MODEL_MAIN:
-        model = get_agent_model("memgpt", get_agent_model("chat_agent", project_model))
-        kwargs = get_agent_llm_kwargs("memgpt", reasoning_effort_override=effort)
+        model = get_agent_model("memgpt", project_model, purpose="the subagent")
+        if not model:
+            raise NoModelConfigured("The subagent needs a model, and none is set. " + NO_MODEL_CONFIGURED_HINT)
+        kwargs = get_agent_llm_kwargs("memgpt", model_override=model, reasoning_effort_override=effort)
         vision_params = dict(getattr(project, "model_params", None) or {})
         return model, kwargs, vision_params
     from .memgpt_runtime import _helper_vision_params
 
-    worker = session_worker_model(project) or project_model or DEFAULT_MODEL
-    model = get_agent_model("worker", worker)
-    kwargs = get_agent_llm_kwargs("worker", reasoning_effort_override=effort)
+    model = get_agent_model("worker", session_worker_model(project) or project_model, purpose="the subagent")
+    if not model:
+        raise NoModelConfigured("The subagent needs a model, and none is set. " + NO_MODEL_CONFIGURED_HINT)
+    kwargs = get_agent_llm_kwargs("worker", model_override=model, reasoning_effort_override=effort)
     return model, kwargs, _helper_vision_params(project, model)
 
 

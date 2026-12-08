@@ -93,6 +93,7 @@ import ConnectorsModal from './components/modals/ConnectorsModal';
 import useMonitorBridge from './hooks/useMonitorBridge';
 import useWindowCommandChannel from './hooks/useWindowCommandChannel';
 import { answerIdeCommand } from './utils/windowCommandChannel.js';
+import { MODEL_NOTICES_EVENT, reportModelNotices } from './utils/modelNotices.js';
 import {
   allOpenFiles as allEditorGroupFiles,
   closeAllFilesInGroup,
@@ -978,8 +979,10 @@ export default function App() {
         renamed: false,
         reason: 'error',
         error: err?.error || `HTTP ${res.status}`,
+        model_notices: err?.model_notices,
       }))))
       .then((data) => {
+        reportModelNotices(data);
         if (!data || activeProjectNameRef.current !== projectName) return;
         setChats((prev) => applyAutoTitleResult(prev, {
           chatId,
@@ -2022,6 +2025,19 @@ export default function App() {
       if (!next) next = [...prev, { type, message: clampLogMessage(cleanMessage), agent: cleanAgent, timestamp: new Date().toLocaleTimeString() }];
       return trimToLimit(next, panelMaxLines);
     });
+
+  // A translation, excerpt look-up or edit, chat title or prompt refinement
+  // that ran on a model from agents.yaml says so (utils/modelNotices.js); the
+  // notice is shown here like a turn's own warning.
+  const addLogRef = useRef(addLog);
+  addLogRef.current = addLog;
+  useEffect(() => {
+    const onModelNotices = (event) => {
+      for (const notice of event.detail?.notices || []) addLogRef.current('warning', notice);
+    };
+    window.addEventListener(MODEL_NOTICES_EVENT, onModelNotices);
+    return () => window.removeEventListener(MODEL_NOTICES_EVENT, onModelNotices);
+  }, []);
 
   // The Agent Thinking panel belongs to the chat on screen: switching chats has
   // to bring that chat's reasoning with it, or the panel keeps showing another

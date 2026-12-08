@@ -511,7 +511,9 @@ async def execute_snippet_query(
     import agenticblocks.blocks.llm.agent as _agent_mod
     from opalatex.config import (
         get_agent_llm_kwargs,
-        get_agent_model,
+        NO_MODEL_CONFIGURED_HINT,
+        NoModelConfigured,
+        resolve_agent_model,
         normalize_ollama_api_base_for_litellm,
         resolve_model_route,
     )
@@ -532,13 +534,15 @@ async def execute_snippet_query(
     tools = reader.tools() if reader else []
 
     selected_model = route.model
+    if not selected_model:
+        selected_model = resolve_agent_model("orchestrator", purpose="the excerpt look-up")
+    if not selected_model:
+        raise NoModelConfigured("Looking up the excerpt needs a model, and none is set. " + NO_MODEL_CONFIGURED_HINT)
     model_kwargs = get_agent_llm_kwargs(
         "orchestrator",
-        model_override=selected_model or None,
+        model_override=selected_model,
         reasoning_effort_override=SNIPPET_QUERY_REASONING_EFFORT,
     )
-    if not selected_model:
-        selected_model = get_agent_model("orchestrator")
     try:
         model_kwargs["max_tokens"] = max(1, min(65536, int(max_tokens)))
     except (TypeError, ValueError):

@@ -269,12 +269,19 @@ class TestLlmWebSearchEngine(unittest.TestCase):
 
         fake_config_mod = types.ModuleType("opalatex.config")
         fake_config_mod.get_opalatex_home = lambda: "/tmp"
-        fake_config_mod.get_agent_model = lambda role, default=None: "ollama/qwen3:8b"
         fake_config_mod.get_agent_llm_kwargs = lambda role, **kw: {"temperature": 0.2}
         fake_config_mod.resolve_model_route = lambda m, kw: m
         fake_config_mod.normalize_ollama_api_base_for_litellm = lambda m, b: b
+        fake_config_mod.NO_MODEL_CONFIGURED_HINT = "Choose a model."
 
-        with patch.dict(sys.modules, {
+        import opalatex.tools as tools_mod
+        chat_session = SimpleNamespace(model="", active_model="openrouter/some-chat-model")
+        # The chat's model, as config.resolve_agent_model reads it from the session.
+        fake_config_mod.resolve_agent_model = (
+            lambda name, purpose="": tools_mod._PROJECT_SESSION.active_model
+        )
+
+        with patch.object(tools_mod, "_PROJECT_SESSION", chat_session), patch.dict(sys.modules, {
             "agenticblocks": fake_ab_pkg,
             "agenticblocks.core": fake_ab_core,
             "agenticblocks.core.function_block": fake_fb_mod,
@@ -288,7 +295,7 @@ class TestLlmWebSearchEngine(unittest.TestCase):
                 llm_web_search("How does OpalaTex orchestrate agents?", max_results=3, store=store)
             )
 
-        self.assertEqual(captured_agent_kwargs["model"], "ollama/qwen3:8b")
+        self.assertEqual(captured_agent_kwargs["model"], "openrouter/some-chat-model")
         self.assertIn("https://seed.example.org/docs", captured_prompt["prompt"])
         self.assertIn("ttl", captured_prompt["prompt"].lower())
         self.assertIn("https://seed.example.org/docs", result)
@@ -475,6 +482,70 @@ class TestBundledSeedIndex(unittest.TestCase):
         self.assertLessEqual(artifact.stat().st_size, MAX_SEED_INDEX_BYTES)
         data = json.loads(artifact.read_text(encoding="utf-8"))
         self.assertGreaterEqual(len(data.get("entries", [])), 20)
+
+
+class TestWebSearchRunsOnTheChatModel(unittest.TestCase):
+    """The search engine runs on the chat's model, never on a hidden default."""
+
+    def test_uses_the_chat_model_when_the_project_column_is_empty(self):
+        # A project whose model is chosen per chat has projects.model == "".
+        import opalatex.tools as tools_mod
+        from opalatex import llm_web_search as mod
+
+        session = SimpleNamespace(model="", active_model="openai/glm-5.4")
+        seen = {}
+
+        def fake_kwargs(role, model_override=None, **kw):
+            seen["override"] = model_override
+            return {"api_base": "https://example.invalid/v1"}
+
+        with patch.object(tools_mod, "_PROJECT_SESSION", session), \
+                patch("opalatex.config.get_agent_llm_kwargs", fake_kwargs), \
+                patch("opalatex.config.configured_file_model", side_effect=AssertionError("a file's model consulted")):
+            model, kwargs = mod._resolve_project_llm()
+
+        self.assertEqual(model, "openai/glm-5.4")
+        self.assertEqual(seen["override"], "openai/glm-5.4")
+
+    def test_refuses_to_run_without_a_chat_model(self):
+        import opalatex.tools as tools_mod
+        from opalatex import llm_web_search as mod
+
+        # Nothing chosen anywhere and no agents.yaml: no model is invented.
+        for session in (None, SimpleNamespace(model="", active_model="")):
+            with self.subTest(session=session), \
+                    patch.object(tools_mod, "_PROJECT_SESSION", session), \
+                    patch("opalatex.models_store.get_default_model_id", return_value=""), \
+                    patch("opalatex.config.configured_file_model", return_value=("", "")):
+                with self.assertRaises(mod.WebSearchModelUnavailable):
+                    mod._resolve_project_llm()
+
+    def test_follows_chat_then_project_then_global_default(self):
+        import opalatex.tools as tools_mod
+        from opalatex import llm_web_search as mod
+        from opalatex.project import ProjectData
+
+        cases = [
+            (dict(chat_model="chat/m", model="project/m"), "global/m", "chat/m"),
+            (dict(chat_model="", model="project/m"), "global/m", "project/m"),
+            (dict(chat_model="", model=""), "global/m", "global/m"),
+        ]
+        for fields, global_default, expected in cases:
+            session = ProjectData(name="p", **fields)
+            with self.subTest(fields=fields), \
+                    patch.object(tools_mod, "_PROJECT_SESSION", session), \
+                    patch("opalatex.models_store.get_default_model_id", return_value=global_default), \
+                    patch("opalatex.config.get_agent_llm_kwargs", lambda role, model_override=None, **kw: {}), \
+                    patch("opalatex.config.configured_file_model", side_effect=AssertionError("a file's model consulted")):
+                model, _ = mod._resolve_project_llm()
+            self.assertEqual(model, expected)
+
+        session = ProjectData(name="p", chat_model="", model="")
+        with patch.object(tools_mod, "_PROJECT_SESSION", session), \
+                patch("opalatex.models_store.get_default_model_id", return_value=""), \
+                patch("opalatex.config.configured_file_model", return_value=("", "")):
+            with self.assertRaises(mod.WebSearchModelUnavailable):
+                mod._resolve_project_llm()
 
 
 if __name__ == "__main__":

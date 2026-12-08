@@ -384,14 +384,21 @@ async def _execute_prompt_evolution(
     """
     import agenticblocks.blocks.llm.agent as _agent_mod
     from opalatex.litellm_compat import wrap_agent_litellm_compat
-    from opalatex.config import get_agent_model, get_agent_llm_kwargs
+    from opalatex.config import (
+        NO_MODEL_CONFIGURED_HINT,
+        NoModelConfigured,
+        get_agent_llm_kwargs,
+        resolve_agent_model,
+    )
 
     selected_model = str(model or "").strip()
     if not selected_model:
-        selected_model = get_agent_model("orchestrator")
+        selected_model = resolve_agent_model("orchestrator", purpose="prompt refinement")
+    if not selected_model:
+        raise NoModelConfigured("Prompt refinement needs a model, and none is set. " + NO_MODEL_CONFIGURED_HINT)
     model_kwargs = get_agent_llm_kwargs(
         "orchestrator",
-        model_override=selected_model if model else None,
+        model_override=selected_model,
         reasoning_effort_override=PROMPT_EVOLUTION_REASONING_EFFORT,
     )
     try:
@@ -2039,28 +2046,36 @@ class AsyncHTTPServer:
 
             main_file = str(data.get("mainFile") or "").strip()
 
+            from opalatex.config import collect_model_notices
+
+            model_notices: list[str] = []
             try:
                 if not main_file:
                     main_file = _stored_project_main_file(project_path)
-                proposal = await execute_snippet_edit_proposal(
-                    excerpt,
-                    instruction,
-                    source=SnippetEditSource.from_payload(data.get("source")),
-                    project_path=project_path,
-                    model=model,
-                    main_file=main_file,
-                    last_synctex_path=str(getattr(self, "last_synctex_path", "") or ""),
-                )
+                with collect_model_notices() as model_notices:
+                    proposal = await execute_snippet_edit_proposal(
+                        excerpt,
+                        instruction,
+                        source=SnippetEditSource.from_payload(data.get("source")),
+                        project_path=project_path,
+                        model=model,
+                        main_file=main_file,
+                        last_synctex_path=str(getattr(self, "last_synctex_path", "") or ""),
+                    )
                 self.send_response(
                     writer,
                     200,
-                    json.dumps({"success": True, "proposal": proposal.to_dict()}).encode("utf-8"),
+                    json.dumps({
+                        "success": True,
+                        "proposal": proposal.to_dict(),
+                        "model_notices": model_notices,
+                    }).encode("utf-8"),
                     "application/json",
                 )
             except SnippetEditError as e:
-                self.send_response(writer, 400, json.dumps({"error": str(e)}).encode("utf-8"), "application/json")
+                self.send_response(writer, 400, json.dumps({"error": str(e), "model_notices": model_notices}).encode("utf-8"), "application/json")
             except Exception as e:
-                self.send_response(writer, 500, json.dumps({"error": str(e)}).encode("utf-8"), "application/json")
+                self.send_response(writer, 500, json.dumps({"error": str(e), "model_notices": model_notices}).encode("utf-8"), "application/json")
             return
 
         # 0.e Apply a confirmed PDF-excerpt LaTeX edit and recompile with SyncTeX.
@@ -3627,12 +3642,16 @@ class AsyncHTTPServer:
                 )
                 return
             force = bool(data.get("force", False))
+            from opalatex.config import collect_model_notices
+
+            model_notices: list[str] = []
             try:
-                result = await auto_title_chat(store, project_name, chat_id, force=force)
+                with collect_model_notices() as model_notices:
+                    result = await auto_title_chat(store, project_name, chat_id, force=force)
                 self.send_response(
                     writer,
                     200,
-                    json.dumps({"status": "ok", **result}).encode("utf-8"),
+                    json.dumps({"status": "ok", **result, "model_notices": model_notices}).encode("utf-8"),
                     "application/json",
                 )
             except ChatNotFoundError as e:
@@ -3656,6 +3675,7 @@ class AsyncHTTPServer:
                         "name": None,
                         "auto_title_pending": False,
                         "error": str(e),
+                        "model_notices": model_notices,
                     }).encode("utf-8"),
                     "application/json",
                 )
@@ -7225,15 +7245,19 @@ class AsyncHTTPServer:
                 iterations = default_iters
             task = asyncio.current_task()
             self.active_prompt_evolution_task = task
+            from opalatex.config import collect_model_notices
+
+            model_notices: list[str] = []
             try:
                 selected_model = str(data.get("model") or "").strip()
-                evolved = await _execute_prompt_evolution(
-                    prompt_text,
-                    iterations=iterations,
-                    model=selected_model or None,
-                    max_tokens=max(1, min(65536, int(cfg.get("prompt_evolution_max_tokens", 4096)))),
-                )
-                self.send_response(writer, 200, json.dumps({"success": True, "prompt": evolved}).encode('utf-8'), "application/json")
+                with collect_model_notices() as model_notices:
+                    evolved = await _execute_prompt_evolution(
+                        prompt_text,
+                        iterations=iterations,
+                        model=selected_model or None,
+                        max_tokens=max(1, min(65536, int(cfg.get("prompt_evolution_max_tokens", 4096)))),
+                    )
+                self.send_response(writer, 200, json.dumps({"success": True, "prompt": evolved, "model_notices": model_notices}).encode('utf-8'), "application/json")
             except asyncio.CancelledError:
                 try:
                     self.send_response(writer, 499, b'{"error":"Prompt evolution cancelled"}', "application/json")
@@ -7241,7 +7265,7 @@ class AsyncHTTPServer:
                     pass
                 raise
             except Exception as e:
-                self.send_response(writer, 500, json.dumps({"error": str(e)}).encode('utf-8'), "application/json")
+                self.send_response(writer, 500, json.dumps({"error": str(e), "model_notices": model_notices}).encode('utf-8'), "application/json")
             finally:
                 if self.active_prompt_evolution_task is task:
                     self.active_prompt_evolution_task = None
@@ -7359,21 +7383,26 @@ class AsyncHTTPServer:
                 cfg.get("translate_target_lang"),
                 cfg.get("lang"),
             )
+            from opalatex.config import collect_model_notices
+
+            model_notices: list[str] = []
             try:
-                translated_text = await execute_translation(
-                    snippet,
-                    target_language,
-                    model=str(data.get("model") or "").strip() or None,
-                )
+                with collect_model_notices() as model_notices:
+                    translated_text = await execute_translation(
+                        snippet,
+                        target_language,
+                        model=str(data.get("model") or "").strip() or None,
+                    )
                 self.send_response(writer, 200, json.dumps({
                     "success": True,
                     "target_language": target_language,
                     "translated_text": translated_text,
+                    "model_notices": model_notices,
                 }).encode('utf-8'), "application/json")
             except ValueError as e:
-                self.send_response(writer, 400, json.dumps({"error": str(e)}).encode('utf-8'), "application/json")
+                self.send_response(writer, 400, json.dumps({"error": str(e), "model_notices": model_notices}).encode('utf-8'), "application/json")
             except Exception as e:
-                self.send_response(writer, 500, json.dumps({"error": str(e)}).encode('utf-8'), "application/json")
+                self.send_response(writer, 500, json.dumps({"error": str(e), "model_notices": model_notices}).encode('utf-8'), "application/json")
 
         elif path == '/api/snippet-query' and method == 'POST':
             from opalatex.snippet_query import SnippetQuerySource, execute_snippet_query
@@ -7382,25 +7411,30 @@ class AsyncHTTPServer:
             if not excerpt.strip() or not question.strip():
                 self.send_response(writer, 400, b'{"error":"excerpt and question are required"}', "application/json")
                 return
+            from opalatex.config import collect_model_notices
+
+            model_notices: list[str] = []
             try:
-                result = await execute_snippet_query(
-                    excerpt,
-                    question,
-                    source=SnippetQuerySource.from_payload(data.get("source")),
-                    project_path=str(data.get("projectPath") or "").strip() or None,
-                    model=str(data.get("model") or "").strip() or None,
-                )
+                with collect_model_notices() as model_notices:
+                    result = await execute_snippet_query(
+                        excerpt,
+                        question,
+                        source=SnippetQuerySource.from_payload(data.get("source")),
+                        project_path=str(data.get("projectPath") or "").strip() or None,
+                        model=str(data.get("model") or "").strip() or None,
+                    )
                 self.send_response(writer, 200, json.dumps({
                     "success": True,
                     "answer": result.answer,
                     "truncated": result.truncated,
                     "files_read": result.files_read,
                     "model": result.model,
+                    "model_notices": model_notices,
                 }).encode('utf-8'), "application/json")
             except ValueError as e:
-                self.send_response(writer, 400, json.dumps({"error": str(e)}).encode('utf-8'), "application/json")
+                self.send_response(writer, 400, json.dumps({"error": str(e), "model_notices": model_notices}).encode('utf-8'), "application/json")
             except Exception as e:
-                self.send_response(writer, 500, json.dumps({"error": str(e)}).encode('utf-8'), "application/json")
+                self.send_response(writer, 500, json.dumps({"error": str(e), "model_notices": model_notices}).encode('utf-8'), "application/json")
 
         elif path == '/api/speech' and method == 'POST':
             from agenticblocks.blocks.speech import SpeechSynthesisError

@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
+import { reportModelNotices } from '../utils/modelNotices.js';
 import { useTranslation } from 'react-i18next';
 import { useCustomDialog } from '../components/modals/CustomDialogProvider';
 import {
@@ -96,6 +97,7 @@ export function useSnippetQuery({ model = '', projectPath = '' } = {}) {
         }),
       });
       const data = await res.json().catch(() => ({}));
+      reportModelNotices(data);
       if (requestRef.current !== requestId) return;
       if (!res.ok) {
         throw new Error(data.error || res.statusText || 'request failed');

@@ -1216,8 +1216,14 @@ async def _rename_current_chat(state: REPLState, new_name: str) -> None:
         name = new_name
     else:
         from .chat_title import auto_title_chat
+        from .config import collect_model_notices
         try:
-            res = await auto_title_chat(state.store, state.project.name, chat_id, force=True)
+            with collect_model_notices() as model_notices:
+                try:
+                    res = await auto_title_chat(state.store, state.project.name, chat_id, force=True)
+                finally:
+                    for notice in model_notices:
+                        T.warning(notice)
         except Exception as exc:
             T.error(_("cli_chat_rename_failed", error=exc))
             return
@@ -1305,7 +1311,7 @@ async def cmd_effort(state: REPLState, args: list[str]) -> str | None:
 
     # The models and their catalog entries are resolved the way
     # `build_chat_orchestrator`, `run_skill` and `get_agent_llm_kwargs` resolve them.
-    orchestrator = get_agent_model("memgpt", get_agent_model("chat_agent", state.project.active_model or ""))
+    orchestrator = get_agent_model("memgpt", get_agent_model("chat_agent", state.project.active_model or "", purpose="the chat agent"), purpose="the chat agent")
     worker = get_agent_model("worker", state.project.active_worker_model or state.project.active_model or "")
 
     def _entry(model: str) -> dict | None:

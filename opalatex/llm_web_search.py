@@ -520,27 +520,37 @@ class WebSearchSession:
         )
 
 
+class WebSearchModelUnavailable(RuntimeError):
+    """No model is set for the chat, so the search cannot run."""
+
+
 def _resolve_project_llm() -> tuple[str, dict[str, Any]]:
-    """Resolve the active project's LLM model and kwargs via OpalaTex config."""
+    """The model the chat runs on, and its kwargs: the search engine's model.
+
+    `config.resolve_agent_model`: the chat's own model, else the project's
+    default, else the catalog's global default; only then agents.yaml or
+    OPALATEX_MODEL, announced as such. It used to read the bare
+    ``projects.model`` column, empty whenever the model is chosen per chat,
+    and then silently ran on a built-in Ollama model the user never picked.
+    When nothing is set, this raises.
+    """
     from .config import (
+        NO_MODEL_CONFIGURED_HINT,
         get_agent_llm_kwargs,
-        get_agent_model,
         normalize_ollama_api_base_for_litellm,
+        resolve_agent_model,
         resolve_model_route,
     )
 
-    model_override = None
-    try:
-        from . import tools as tools_mod
-        session = getattr(tools_mod, "_PROJECT_SESSION", None)
-        if session and getattr(session, "model", None):
-            model_override = str(session.model).strip() or None
-    except Exception:
-        pass
+    chat_model = resolve_agent_model("orchestrator", purpose="the web search")
+    if not chat_model:
+        raise WebSearchModelUnavailable(
+            "The built-in web search runs on the chat's model, and no model is set. "
+            + NO_MODEL_CONFIGURED_HINT
+        )
 
-    model_kwargs = get_agent_llm_kwargs("orchestrator", model_override=model_override)
-    selected_model = model_override or get_agent_model("orchestrator")
-    selected_model = resolve_model_route(selected_model, model_kwargs)
+    model_kwargs = get_agent_llm_kwargs("orchestrator", model_override=chat_model)
+    selected_model = resolve_model_route(chat_model, model_kwargs)
     if model_kwargs.get("api_base"):
         model_kwargs["api_base"] = normalize_ollama_api_base_for_litellm(
             selected_model,

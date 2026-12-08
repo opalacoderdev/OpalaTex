@@ -27,6 +27,7 @@ import SearchChatsModal from './modals/SearchChatsModal.jsx';
 import ModelSelect from './ModelSelect.jsx';
 import { chatModelChoice, resolveChatModels, withChatModel } from '../utils/chatModels.js';
 import { isDefaultNewChatName } from '../utils/chatAutoTitle.js';
+import { reportModelNotices } from '../utils/modelNotices.js';
 import TutorialMenu from './TutorialMenu.jsx';
 import SlashCommandMenu from './SlashCommandMenu.jsx';
 import AgentActivityPanel from './AgentActivityPanel.jsx';
@@ -682,12 +683,14 @@ export default function ChatPanel({
 
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
+        reportModelNotices(errData);
         throw new Error(errData.error || t('statusBar.networkError', { message: res.statusText }));
       }
 
       const contentType = res.headers.get('content-type') || '';
       if (contentType.includes('application/json')) {
         const data = await res.json();
+        reportModelNotices(data);
         if (data.prompt) {
           setChatInput(data.prompt);
         }

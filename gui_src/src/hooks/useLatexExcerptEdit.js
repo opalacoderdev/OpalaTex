@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
+import { reportModelNotices } from '../utils/modelNotices.js';
 import { useTranslation } from 'react-i18next';
 
 /**
@@ -104,6 +105,7 @@ export function useLatexExcerptEdit({
         }),
       });
       const data = await res.json().catch(() => ({}));
+      reportModelNotices(data);
       if (requestRef.current !== requestId) return;
       if (!res.ok || !data.proposal) {
         throw new Error(data.error || res.statusText || 'Could not prepare LaTeX edit.');

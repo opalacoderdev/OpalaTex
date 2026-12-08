@@ -153,7 +153,12 @@ async def execute_translation(
         )
 
     import agenticblocks.blocks.llm.agent as _agent_mod
-    from opalatex.config import get_agent_model, get_agent_llm_kwargs
+    from opalatex.config import (
+        NO_MODEL_CONFIGURED_HINT,
+        NoModelConfigured,
+        get_agent_llm_kwargs,
+        resolve_agent_model,
+    )
     from opalatex.context_actions import build_claude_code_agent, resolve_route
     from opalatex.litellm_compat import wrap_agent_litellm_compat
 
@@ -170,12 +175,14 @@ async def execute_translation(
         return _translated_text(res.response)
 
     selected_model = route.model
+    if not selected_model:
+        selected_model = resolve_agent_model("orchestrator", purpose="the translation")
+    if not selected_model:
+        raise NoModelConfigured("Translation needs a model, and none is set. " + NO_MODEL_CONFIGURED_HINT)
     model_kwargs = get_agent_llm_kwargs(
         "orchestrator",
-        model_override=selected_model or None,
+        model_override=selected_model,
     )
-    if not selected_model:
-        selected_model = get_agent_model("orchestrator")
     try:
         model_kwargs["max_tokens"] = max(1, min(65536, int(max_tokens)))
     except (TypeError, ValueError):

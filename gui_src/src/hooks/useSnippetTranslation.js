@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
+import { reportModelNotices } from '../utils/modelNotices.js';
 
 /**
  * The request lifecycle behind "Translate selection", shared by every surface
@@ -58,6 +59,7 @@ export function useSnippetTranslation({ model, uiLanguage } = {}) {
         }),
       });
       const data = await res.json().catch(() => ({}));
+      reportModelNotices(data);
       if (requestRef.current !== requestId) return;
       if (!res.ok) {
         throw new Error(data.error || res.statusText || 'request failed');

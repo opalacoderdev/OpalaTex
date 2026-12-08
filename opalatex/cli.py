@@ -500,8 +500,14 @@ async def run_turn(
     ):
         try:
             from .chat_title import auto_title_chat
+            from .config import collect_model_notices
 
-            res = await auto_title_chat(state.store, state.project.name, current_chat_id)
+            with collect_model_notices() as model_notices:
+                try:
+                    res = await auto_title_chat(state.store, state.project.name, current_chat_id)
+                finally:
+                    for notice in model_notices:
+                        T.warning(notice)
             if res.get("renamed"):
                 reloaded = state.store.load(state.project.name, chat_id=current_chat_id)
                 if reloaded is not None:
@@ -512,7 +518,18 @@ async def run_turn(
 
 
 def _has_model(project: ProjectData) -> bool:
-    return bool(str(getattr(project, "model", "") or "").strip())
+    """Whether the chat has a model to run on.
+
+    The chat's model, then the project's default, then the catalog's global
+    default (`session_main_model`, never the bare `projects.model` column);
+    as a last resort agents.yaml / OPALATEX_MODEL, which the turn announces
+    with a warning when it uses it.
+    """
+    from .config import configured_file_model, session_main_model
+
+    if session_main_model(project).strip():
+        return True
+    return bool(configured_file_model("chat_agent")[0] or configured_file_model("memgpt")[0])
 
 
 # ─── REPL ─────────────────────────────────────────────────────────────────────

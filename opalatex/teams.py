@@ -138,10 +138,23 @@ def has_team_to_end() -> bool:
 
 def team_model_for(project) -> str:
     """The catalog model every team agent runs on: the project's team model, else the worker's."""
-    from .config import DEFAULT_MODEL, session_main_model, session_worker_model
+    from .config import (
+        NO_MODEL_CONFIGURED_HINT,
+        NoModelConfigured,
+        get_agent_model,
+        session_main_model,
+        session_worker_model,
+    )
 
     chosen = str(getattr(project, "team_model", "") or "").strip()
-    return chosen or session_worker_model(project) or session_main_model(project) or DEFAULT_MODEL
+    model = get_agent_model(
+        "worker",
+        chosen or session_worker_model(project) or session_main_model(project),
+        purpose="the agent team",
+    )
+    if not model:
+        raise NoModelConfigured("The agent team needs a model, and none is set. " + NO_MODEL_CONFIGURED_HINT)
+    return model
 
 
 def _model_route(project, model: str) -> tuple[str, dict]:

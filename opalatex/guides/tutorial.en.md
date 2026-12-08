@@ -350,6 +350,21 @@ A project uses **two model roles**:
 Skills come in the same two kinds. Most skills are instructions the main agent loads
 (`load_skill`) and carries out itself; a skill marked `role: helper` runs as a helper.
 
+**Which model runs, and where it comes from.** The chat's model is resolved in this
+order: the model chosen for the **chat** (toolbar), else the **project's** default model
+(Project Settings), else the **global default** marked in the model catalog (Edit
+Models). Everything that works for the chat uses that same model: the web search, image
+analysis, translating or looking up a selection, editing an excerpt, refining a prompt,
+chat titles, subagents and teams. Helpers use the worker model, which falls back to the
+chat's.
+
+Only when none of those three names a model does OpalaTex read an `agents.yaml` file
+(the project's, then the one in the OpalaTex data folder) or the `OPALATEX_MODEL`
+environment variable. That is a last resort meant mostly for the terminal, and it is
+never silent: the chat and the terminal show a warning naming the model and the file it
+came from. There is **no built-in model**: if nothing is configured anywhere, the
+feature stops with a message telling you where to choose one.
+
 When you register a model in the catalog you can declare capabilities:
 
 - **`supports_thinking`** — the model accepts a thinking/reasoning parameter. OpalaTex
@@ -712,6 +727,9 @@ Beyond basic LaTeX file editing, OpalaTex includes powerful built-in tools and c
   natively, complete with styled headings, tables, bullet lists, and embedded images.
 - **Live Web Search** — the assistant can search the web in real-time to look up CTAN
   package documentation, LaTeX error solutions, bibtex citations, or library syntax.
+  The built-in search engine (and the fallback used when the metasearch is blocked)
+  runs on the **chat's model**: chat, then project, then the catalog's global default
+  (see *Orchestrator, worker, and model capabilities*).
 - **Human-in-the-Loop Clarifications (`ask_question`)** — when the assistant needs
   clarification, preference choices, or column selections, it triggers an interactive
   modal (`AskModal`) in the UI, letting you pick options or write in responses without

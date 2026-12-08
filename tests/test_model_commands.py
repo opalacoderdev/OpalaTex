@@ -45,7 +45,6 @@ def test_worker_model_resolves_for_skill(tmp_path):
 
 
 def test_worker_model_falls_back_to_global_when_unset(tmp_path):
-    from opalatex.config import DEFAULT_MODEL
     state, _ = _state(tmp_path)
     # No project worker set → resolve_skill_model uses the main project model.
     resolved = resolve_skill_model({"model": "worker"}, state.project.model, "")

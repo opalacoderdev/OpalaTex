@@ -561,7 +561,9 @@ async def execute_snippet_edit_proposal(
     from agenticblocks.core.function_block import as_tool
     from opalatex.config import (
         get_agent_llm_kwargs,
-        get_agent_model,
+        NO_MODEL_CONFIGURED_HINT,
+        NoModelConfigured,
+        resolve_agent_model,
         normalize_ollama_api_base_for_litellm,
         resolve_model_route,
     )
@@ -612,13 +614,15 @@ async def execute_snippet_edit_proposal(
     tools = [*reader.tools(), propose_latex_edit]
 
     selected_model = str(model or "").strip()
+    if not selected_model:
+        selected_model = resolve_agent_model("orchestrator", purpose="the excerpt edit")
+    if not selected_model:
+        raise NoModelConfigured("Editing the excerpt needs a model, and none is set. " + NO_MODEL_CONFIGURED_HINT)
     model_kwargs = get_agent_llm_kwargs(
         "orchestrator",
-        model_override=selected_model or None,
+        model_override=selected_model,
         reasoning_effort_override=SNIPPET_EDIT_REASONING_EFFORT,
     )
-    if not selected_model:
-        selected_model = get_agent_model("orchestrator")
     try:
         model_kwargs["max_tokens"] = max(1, min(65536, int(max_tokens)))
     except (TypeError, ValueError):

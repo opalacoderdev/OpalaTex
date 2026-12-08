@@ -392,7 +392,7 @@ async def test_endpoint_returns_the_answer_and_passes_the_source(monkeypatch, pr
     status, body = responses[0]
     assert status == 200
     assert body == {"success": True, "answer": "Answer.", "truncated": True,
-                    "files_read": ["main.tex"], "model": "ollama/test"}
+                    "files_read": ["main.tex"], "model": "ollama/test", "model_notices": []}
     assert captured["source"].page == 2 and captured["source"].document_path == "main.pdf"
     assert captured["project_path"] == str(project)
     assert captured["model"] == "ollama/test"
@@ -408,4 +408,4 @@ async def test_endpoint_reports_a_failed_query_as_400(monkeypatch):
 
     await _post(server, {"excerpt": "x", "question": "y"})
 
-    assert responses[0] == (400, {"error": "The model returned an empty answer."})
+    assert responses[0] == (400, {"error": "The model returned an empty answer.", "model_notices": []})

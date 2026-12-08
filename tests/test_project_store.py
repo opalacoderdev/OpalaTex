@@ -85,8 +85,9 @@ def test_create_does_not_duplicate_opalatex(store):
 
 
 def test_stale_cloud_project_model_loads_as_default_in_community(store, tmp_path):
-    """Community mode must not surface stale Opala Cloud aliases from old projects."""
-    from opalatex.config import DEFAULT_MODEL
+    """Stale Opala Cloud aliases load as no project model: the chat then
+    resolves its model from the catalog's global default, never a built-in one."""
+    DEFAULT_MODEL = ""
 
     project_dir = tmp_path / "stale_cloud"
     store.create(

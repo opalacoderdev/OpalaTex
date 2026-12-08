@@ -41,11 +41,12 @@ def test_the_path_to_the_window_does_not_import_litellm():
 
 
 def test_config_still_reads_the_working_directory_agents_yaml(tmp_path):
-    """Without importing `tools`, the module-load defaults keep their source.
+    """Without importing `tools`, agents.yaml is still found in the working directory.
 
     No project can be set before `tools` is imported, and its
     get_project_path() would answer the working directory: that is where the
-    local agents.yaml is still read from.
+    local agents.yaml is still read from, and reading it must not import
+    `tools` (and with it agenticblocks and litellm).
     """
     (tmp_path / ".opalatex").mkdir()
     (tmp_path / ".opalatex" / "agents.yaml").write_text("default: local/model-from-cwd\n", encoding="utf-8")
@@ -54,7 +55,7 @@ def test_config_still_reads_the_working_directory_agents_yaml(tmp_path):
     probe = (
         "import os; os.environ['OPALATEX_HOME'] = %r;"
         "import opalatex.config as c, sys;"
-        "print(c.DEFAULT_MODEL, 'opalatex.tools' in sys.modules)" % str(home)
+        "print(c.configured_file_model('chat_agent')[0], 'opalatex.tools' in sys.modules)" % str(home)
     )
     assert _run(probe, cwd=tmp_path) == "local/model-from-cwd False"
 

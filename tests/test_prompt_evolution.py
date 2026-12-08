@@ -139,7 +139,7 @@ async def test_evolve_prompt_endpoint(tmp_path, monkeypatch):
     )
     assert responses[-1] == (
         200,
-        {"success": True, "prompt": "Evolved 2x: Write a report on renewable energy"},
+        {"success": True, "prompt": "Evolved 2x: Write a report on renewable energy", "model_notices": []},
         "application/json",
     )
     assert endpoint_call["model"] == "test-provider/selected-chat-model"

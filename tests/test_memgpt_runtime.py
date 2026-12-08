@@ -25,7 +25,6 @@ from opalatex.memgpt_runtime import (
     _tool_calls_count,
 )
 from opalatex.project import ProjectData
-from opalatex.config import DEFAULT_MODEL, WORKER_MODEL
 
 
 def _enable_helper(project_path, name="staged-reader"):
@@ -44,9 +43,10 @@ def _project(tmp_path):
 
 
 def test_resolve_skill_model():
-    # "default" → the project's main model (falls back to DEFAULT_MODEL when unset).
+    # "default" → the project's main model; "" when unset (no built-in model:
+    # get_agent_model then takes agents.yaml, announced, or nothing).
     assert resolve_skill_model({"model": "default"}, "ollama/x") == "ollama/x"
-    assert resolve_skill_model({"model": "default"}, None) == DEFAULT_MODEL
+    assert resolve_skill_model({"model": "default"}, None) == ""
     # "worker" → the project's worker model, else the main project model.
     assert resolve_skill_model({"model": "worker"}, "ollama/x") == "ollama/x"
     assert resolve_skill_model({"model": "worker"}, "ollama/x", "gemini/proj-worker") == "gemini/proj-worker"
@@ -56,7 +56,7 @@ def test_resolve_skill_model():
     assert resolve_skill_model({"model": "ollama/custom"}, "ollama/x") == "ollama/custom"
     assert resolve_skill_model({"model": ""}, "ollama/proj") == "ollama/proj"
     assert resolve_skill_model({}, "openrouter/qwen/qwen3.7-plus", "ollama/gemma4:26b") == "ollama/gemma4:26b"
-    assert resolve_skill_model({}, None) == DEFAULT_MODEL
+    assert resolve_skill_model({}, None) == ""
 
 
 def test_build_chat_orchestrator_has_run_skill_and_memory_tools(tmp_path):

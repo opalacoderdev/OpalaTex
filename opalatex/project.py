@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from dataclasses import dataclass, field
 from typing import Optional
 
-from .config import DEFAULT_DB_PATH, DEFAULT_MODEL, resolve_display_num_ctx, snap_confinement_hint
+from .config import DEFAULT_DB_PATH, resolve_display_num_ctx, snap_confinement_hint
 from .api_keys import get_env_var_for_model
 from .atomic_file import write_text_atomic
 from .user_memory import normalize_mode as normalize_user_memory_mode
@@ -20,12 +20,13 @@ _LEGACY_CLOUD_MODEL_ALIASES = {"OpalaTexCloud", "OpalaTexCloudGemini35Flash"}
 
 
 def _available_project_model(model: str | None) -> str:
-    """Fall back to the default model for projects that still store a
-    discontinued Opala Cloud model alias from before the Cloud service was
-    removed."""
+    """Treat a discontinued Opala Cloud model alias, stored by projects from
+    before the Cloud service was removed, as no project model: the chat then
+    resolves its model like any project without one (the catalog's global
+    default), never a built-in one."""
     value = str(model or "")
     if value in _LEGACY_CLOUD_MODEL_ALIASES:
-        return DEFAULT_MODEL
+        return ""
     return value
 
 

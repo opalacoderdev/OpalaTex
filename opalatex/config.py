@@ -223,48 +223,51 @@ def _deep_merge(target: dict, source: dict) -> dict:
             result[k] = v
     return result
 
-def _get_agents_config() -> dict:
-    """Dynamically load and merge agents.yaml from User Home and Project Path."""
-    # Start with core defaults
-    cfg = {"agents": _deep_merge({}, _CORE_AGENT_DEFAULTS)}
-    
-    # User global
-    user_yaml = pathlib.Path(get_opalatex_home()) / "agents.yaml"
-    if user_yaml.exists():
-        try:
-            with open(user_yaml, "r", encoding="utf-8") as f:
-                user_cfg = yaml.safe_load(f) or {}
-                cfg = _deep_merge(cfg, user_cfg)
-        except Exception as e:
-            print(f"Warning: Failed to parse {user_yaml}: {e}")
-            
-    # Project local. Read through sys.modules rather than imported: this runs at
-    # module load, and importing `tools` drags in agenticblocks and litellm
-    # (~4 s), which delayed everything that only needs configuration — the
-    # desktop window's splash screen included. Until `tools` has been imported
-    # no project can have been set, and its get_project_path() would return
-    # the working directory, which is what is used then.
+def _agents_yaml_paths() -> list[pathlib.Path]:
+    """The agents.yaml files that may apply, lowest precedence first: the user's, then the project's.
+
+    The project's is read through sys.modules rather than imported: importing
+    `tools` drags in agenticblocks and litellm (~4 s), which delayed everything
+    that only needs configuration — the desktop window's splash screen
+    included. Until `tools` has been imported no project can have been set, and
+    its get_project_path() would return the working directory, which is what is
+    used then.
+    """
+    paths = [pathlib.Path(get_opalatex_home()) / "agents.yaml"]
     try:
         tools = sys.modules.get(f"{__package__}.tools")
         proj_path = tools.get_project_path() if tools is not None else os.getcwd()
         proj_yaml = pathlib.Path(proj_path) / ".opalatex" / "agents.yaml"
         if not proj_yaml.exists():
             proj_yaml = pathlib.Path(proj_path) / "agents.yaml"
-            
-        if proj_yaml.exists():
-            with open(proj_yaml, "r", encoding="utf-8") as f:
-                proj_cfg = yaml.safe_load(f) or {}
-                cfg = _deep_merge(cfg, proj_cfg)
-    except Exception as e:
+        paths.append(proj_yaml)
+    except Exception:
         pass
-        
+    return paths
+
+
+def _agents_yaml_files() -> list[tuple[pathlib.Path, dict]]:
+    """Each agents.yaml that exists and parses, with its content, lowest precedence first."""
+    files = []
+    for path in _agents_yaml_paths():
+        if not path.exists():
+            continue
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                files.append((path, yaml.safe_load(f) or {}))
+        except Exception as e:
+            print(f"Warning: Failed to parse {path}: {e}", file=sys.stderr)
+    return files
+
+
+def _get_agents_config() -> dict:
+    """The core agent defaults, merged with the user's agents.yaml, then the project's."""
+    cfg = {"agents": _deep_merge({}, _CORE_AGENT_DEFAULTS)}
+    for _path, file_cfg in _agents_yaml_files():
+        cfg = _deep_merge(cfg, file_cfg)
     return cfg
 
-# Model used for all agents (can be overridden via CLI --model)
-# Evaluated at module load to serve as CLI defaults (will read ~/.opalatex/agents.yaml if present)
-_initial_cfg = _get_agents_config()
-DEFAULT_MODEL = _initial_cfg.get("default", os.getenv("OPALATEX_MODEL", "ollama/gemma4:12b"))
-WORKER_MODEL = _initial_cfg.get("worker", _initial_cfg.get("alternative", "gemini/gemini-3.5-flash-lite"))
+
 DEFAULT_LITELLM_TIMEOUT_SECONDS = 600.0
 
 
@@ -701,15 +704,118 @@ def get_agent_debug(agent_name: str, default: bool = False) -> bool:
     return bool(_get_agent_overrides().get(agent_name, {}).get("debug", default))
 
 
-def get_agent_model(agent_name: str, default: str | None = None) -> str:
-    """Return the model configured for *agent_name* in agents.yaml, or *default*."""
-    override = _get_agent_overrides().get(agent_name, {}).get("model")
-    if override:
-        return override
+class NoModelConfigured(RuntimeError):
+    """No model is set anywhere a feature may take one from."""
 
-    cfg = _get_agents_config()
-    dyn_default = cfg.get("default", DEFAULT_MODEL)
-    model = default if default is not None else dyn_default
+
+NO_MODEL_CONFIGURED_HINT = (
+    "Choose a model for the chat, a default model for the project, "
+    "or a global default in the model catalog."
+)
+
+
+def configured_file_model(agent_name: str) -> tuple[str, str]:
+    """(model, where it is set) from agents.yaml or OPALATEX_MODEL, or ("", "").
+
+    The role's own `agents.<name>.model` wins over the file's `default`, and a
+    project's agents.yaml over the user's. These files are the last place a
+    model is taken from (see `get_agent_model`).
+    """
+    files = list(reversed(_agents_yaml_files()))  # highest precedence first
+    for path, cfg in files:
+        role_model = str(((cfg.get("agents") or {}).get(agent_name) or {}).get("model") or "").strip()
+        if role_model:
+            return role_model, f"{path} (agents.{agent_name}.model)"
+    for path, cfg in files:
+        file_default = str(cfg.get("default") or "").strip()
+        if file_default:
+            return file_default, f"{path} (default)"
+    env_model = str(os.getenv("OPALATEX_MODEL") or "").strip()
+    if env_model:
+        return env_model, "the OPALATEX_MODEL environment variable"
+    return "", ""
+
+
+import contextlib as _contextlib
+import contextvars as _contextvars
+import threading as _threading
+
+_model_notice_lock = _threading.Lock()
+_model_notices: list[str] = []
+_announced_model_notices: set[str] = set()
+_model_notice_sink: _contextvars.ContextVar[list[str] | None] = _contextvars.ContextVar(
+    "opalatex_model_notice_sink", default=None
+)
+
+
+def _note_file_model(agent_name: str, model: str, where: str, purpose: str) -> None:
+    """Say, clearly, that a model came from a file rather than from the user's choices.
+
+    Printed to stderr once per process. The message itself goes to the
+    operation that resolved the model: the list of an enclosing
+    `collect_model_notices` block (an HTTP endpoint that answers on its own),
+    otherwise the queue the running agent turn shows as warnings
+    (`drain_model_notices`).
+    """
+    what = purpose or f"the '{agent_name}' agent"
+    message = (
+        "No model is set for the chat, the project or the model catalog's global default, "
+        f"so {what} uses '{model}' from {where}."
+    )
+    sink = _model_notice_sink.get()
+    with _model_notice_lock:
+        target = sink if sink is not None else _model_notices
+        if message not in target:
+            target.append(message)
+        first = message not in _announced_model_notices
+        _announced_model_notices.add(message)
+    if first:
+        print(f"Warning: {message}", file=sys.stderr)
+
+
+@_contextlib.contextmanager
+def collect_model_notices():
+    """Collect, into the yielded list, the file-model notices raised inside the block.
+
+    For an operation that is not an agent turn (a translation, an excerpt
+    look-up or edit, a chat title, a prompt refinement): its notices must reach
+    the user with its own answer, not surface later in some unrelated turn's
+    event stream. The list follows the block's context, so it covers the
+    coroutines it awaits; a worker thread started without copying the context
+    still reports to the turn queue.
+    """
+    notices: list[str] = []
+    token = _model_notice_sink.set(notices)
+    try:
+        yield notices
+    finally:
+        _model_notice_sink.reset(token)
+
+
+def drain_model_notices() -> list[str]:
+    """Take the file-model notices queued for the running agent turn since the last call."""
+    with _model_notice_lock:
+        notices = list(_model_notices)
+        _model_notices.clear()
+    return notices
+
+
+def get_agent_model(agent_name: str, default: str | None = None, *, purpose: str = "") -> str:
+    """The model *agent_name* runs on: *default* when given, else a file's, else "".
+
+    *default* is the model the user chose (the chat's, the project's or the
+    catalog's global default, as the caller resolved it) and always wins. Only
+    when it is empty is agents.yaml (or OPALATEX_MODEL) consulted, and that
+    choice is announced (`_note_file_model`). There is no built-in model: ""
+    means nothing is configured, and the caller must fail with a clear message
+    (`NO_MODEL_CONFIGURED_HINT`).
+    """
+    chosen = str(default or "").strip()
+    if chosen:
+        return chosen
+    model, where = configured_file_model(agent_name)
+    if model:
+        _note_file_model(agent_name, model, where, purpose)
     return model
 
 
@@ -734,30 +840,35 @@ def session_worker_model(session) -> str:
     return str(value or "")
 
 
-def resolve_agent_model(agent_name: str) -> str:
-    """Return the model *agent_name* actually runs on.
+def resolve_agent_model(agent_name: str, *, purpose: str = "") -> str:
+    """Return the model *agent_name* actually runs on ("" when none is set).
 
-    Session first (a project's `worker_model` for the worker role, otherwise its
-    main model), then the agents.yaml override/default. This is the resolution
-    `get_agent_llm_kwargs` performs internally to pick provider credentials, and
-    every ephemeral agent needs the same answer for the model itself.
-
-    Callers must reach for this instead of `get_agent_model(name, "")`: an empty
-    string is not None, so it beats the whole default chain in `get_agent_model`
-    and resolves to a model of `""` — which reaches litellm as
-    "LLM Provider NOT provided", a long way from the actual mistake.
+    In order: the session's model (a project's worker model for the worker
+    role, otherwise its main model: the chat's, then the project's, then the
+    catalog's global default); without a session, the catalog's global
+    default; only then agents.yaml / OPALATEX_MODEL, announced as such. This is
+    the resolution `get_agent_llm_kwargs` performs internally to pick provider
+    credentials, and every ephemeral agent needs the same answer for the model
+    itself.
     """
-    session_model = None
+    session_model = ""
+    session = None
     try:
-        from .tools import _PROJECT_SESSION
-        if _PROJECT_SESSION:
-            if agent_name == "worker" and session_worker_model(_PROJECT_SESSION):
-                session_model = session_worker_model(_PROJECT_SESSION)
-            elif session_main_model(_PROJECT_SESSION):
-                session_model = session_main_model(_PROJECT_SESSION)
+        from .tools import _PROJECT_SESSION as session
     except Exception:
-        pass
-    return get_agent_model(agent_name, default=session_model)
+        session = None
+    if session:
+        if agent_name == "worker" and session_worker_model(session):
+            session_model = session_worker_model(session)
+        else:
+            session_model = session_main_model(session)
+    if not session_model:
+        try:
+            from .models_store import get_default_model_id
+            session_model = str(get_default_model_id() or "").strip()
+        except Exception:
+            session_model = ""
+    return get_agent_model(agent_name, default=session_model, purpose=purpose)
 
 
 def get_agent_llm_kwargs(

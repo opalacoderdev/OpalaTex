@@ -361,6 +361,21 @@ As skills seguem os mesmos dois tipos. A maioria é um conjunto de instruções 
 principal carrega (`load_skill`) e executa ele mesmo; uma skill marcada com `role: helper`
 roda como helper.
 
+**Qual modelo roda, e de onde ele vem.** O modelo do chat é resolvido nesta ordem: o
+modelo escolhido para o **chat** (barra do chat), senão o modelo padrão do **projeto**
+(Configurações do Projeto), senão o **padrão global** marcado no catálogo de modelos
+(Editar Modelos). Tudo o que trabalha para o chat usa esse mesmo modelo: a busca na web,
+a análise de imagens, traduzir ou consultar um trecho selecionado, editar um trecho,
+refinar um prompt, os títulos dos chats, os subagentes e os times. Os helpers usam o
+modelo worker, que, se não definido, é o do chat.
+
+Só quando nenhum desses três indica um modelo o OpalaTex lê um arquivo `agents.yaml` (o
+do projeto, depois o da pasta de dados do OpalaTex) ou a variável de ambiente
+`OPALATEX_MODEL`. Esse é um último recurso, pensado sobretudo para o terminal, e nunca é
+silencioso: o chat e o terminal mostram um aviso com o modelo e o arquivo de onde ele
+veio. **Não existe modelo embutido**: se nada estiver configurado em lugar nenhum, o
+recurso para com uma mensagem dizendo onde escolher um.
+
 Ao cadastrar um modelo no catálogo você pode declarar capacidades:
 
 - **`supports_thinking`** — o modelo aceita um parâmetro de raciocínio (thinking). O
@@ -741,7 +756,10 @@ avançadas:
   PowerPoint (`.pptx`) com cabeçalhos estruturados, tabelas, tópicos e imagens embutidas.
 - **Pesquisa na Web ao Vivo** — o assistente pode pesquisar na web em tempo real para
   consultar documentação de pacotes no CTAN, soluções para erros de compilação, citações
-  BibTeX e sintaxes de bibliotecas.
+  BibTeX e sintaxes de bibliotecas. O mecanismo de busca embutido (e o substituto usado
+  quando a metabusca é bloqueada) roda no **modelo do chat**: chat, depois projeto,
+  depois o padrão global do catálogo (veja *Orquestrador, worker e capacidades do
+  modelo*).
 - **Perguntas Interativas ao Usuário (`ask_question`)** — quando o assistente precisa de
   esclarecimentos, escolhas de formato ou confirmação de opções, ele abre uma janela
   interativa (`AskModal`) na interface, permitindo que você responda sem quebrar o fluxo.

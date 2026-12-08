@@ -1081,7 +1081,7 @@ def analyze_image(file_path: str, prompt: str = "Describe this image in detail")
         import base64
         import mimetypes
         import litellm
-        from .config import get_agent_llm_kwargs, get_agent_model, sanitize_litellm_kwargs_for_model
+        from .config import get_agent_llm_kwargs, sanitize_litellm_kwargs_for_model
         
         attachment = _RECENT_FILE_ATTACHMENTS.get(file_path) or _RECENT_FILE_ATTACHMENTS.get(os.path.basename(file_path))
         if attachment:
@@ -1110,16 +1110,13 @@ def analyze_image(file_path: str, prompt: str = "Describe this image in detail")
             kwargs = get_agent_llm_kwargs("worker")
             model = _caller_model()
         else:
-            kwargs = get_agent_llm_kwargs("memgpt")
-
             # The main agent's model, since it is the one using the tool.
-            model = get_agent_model("memgpt")
-            if _PROJECT_SESSION:
-                from .config import session_main_model
-                project_override = session_main_model(_PROJECT_SESSION)
-                if project_override:
-                    model = project_override
-                
+            from .config import NO_MODEL_CONFIGURED_HINT, resolve_agent_model
+            model = resolve_agent_model("memgpt", purpose="image analysis")
+            if not model:
+                return "[analyze_image] No model is set. " + NO_MODEL_CONFIGURED_HINT
+            kwargs = get_agent_llm_kwargs("memgpt", model_override=model)
+
         kwargs.pop("stream", None)
         
         if kwargs.get("api_base"):
@@ -4224,7 +4221,12 @@ def _truncate_to_context_budget(text: str, reserve_pct: int = 50) -> str:
     )
 
 
-_WEB_SEARCH_TIMEOUT_S = 60.0
+# A guard against a hung search, sized for the slowest backend. The built-in
+# LLM engine (llm_web_search.py, provider "llm_rag", and the fallback when ddgs
+# fails) may fetch DEFAULT_MAX_PAGES pages at up to _FETCH_TIMEOUT_S each (50 s
+# of fetching alone) between up to max_pages + 5 model calls; one search took
+# 44 s on a free OpenRouter model, and 60 s cut real turns short.
+_WEB_SEARCH_TIMEOUT_S = 180.0
 
 
 @opalatex_tool(

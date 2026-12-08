@@ -1474,8 +1474,30 @@ def _provider_wait_payload(wait, agent: str) -> dict:
     }
 
 
+def _configured_file_chat_model() -> str:
+    """The chat agent's model from agents.yaml / OPALATEX_MODEL, or "" (no notice)."""
+    from opalatex.config import configured_file_model
+
+    return configured_file_model("chat_agent")[0] or configured_file_model("memgpt")[0]
+
+
+def _emit_model_notices() -> None:
+    """Show, as warnings, every model taken from agents.yaml since the last event.
+
+    `config.get_agent_model` queues one whenever nothing the user chose (chat,
+    project, catalog default) names a model and a file's model is used instead:
+    the user must see that, in the window and in the terminal alike.
+    """
+    from opalatex.config import drain_model_notices
+
+    for notice in drain_model_notices():
+        print_event("warning", {"message": notice})
+
+
 def print_event(event: str, data: dict):
     global _LAST_INTERMEDIATE_AGENT_RESPONSE
+    if event != "warning":
+        _emit_model_notices()
     if event != "thought":
         # Any other event ends the reasoning before it (a tool call, a provider
         # wait, a step), so a long tool run never leaves it unstored.
@@ -1862,7 +1884,7 @@ def _prepare_turn_attachments(
 
     return prompt, final_attachments, attachment_aliases
 
-from opalatex.config import DEFAULT_MODEL, DEFAULT_DB_PATH, sanitize_model_params
+from opalatex.config import DEFAULT_DB_PATH, sanitize_model_params
 from opalatex.config import session_main_model as _session_main_model
 from opalatex.project import ProjectStore, ProjectData
 from opalatex.memgpt_runtime import build_chat_orchestrator
@@ -2647,13 +2669,15 @@ async def _handle_run(data: dict):
         ))
 
     # The chat's model resolves from the chat, then the project's default, then
-    # the catalog's global default. When none names a model, fail fast with a
-    # clear diagnostic instead of silently substituting DEFAULT_MODEL.
+    # the catalog's global default; only then from agents.yaml / OPALATEX_MODEL,
+    # announced as a warning (config.get_agent_model). When none names a model,
+    # fail fast with a clear diagnostic: there is no built-in model.
     if (
         agent_type in ("orchestrator", "chat_orchestrator")
         and not model
         and current_project is not None
         and not _session_main_model(current_project).strip()
+        and not _configured_file_chat_model()
     ):
         from opalatex.i18n import _ as _translate
         print_event("error", {"agent": agent_type, "message": _translate("no_model_configured")})
@@ -2893,20 +2917,29 @@ async def _handle_run(data: dict):
                 agent_kwargs["max_tool_calls"] = int(model_params["max_tool_calls"])
 
             from opalatex.config import (
+                NO_MODEL_CONFIGURED_HINT,
+                NoModelConfigured,
                 resolve_model_route,
-                get_agent_model,
+                resolve_agent_model,
                 get_agent_llm_kwargs,
                 normalize_ollama_api_base_for_litellm,
                 sanitize_litellm_kwargs_for_model,
             )
-        
-            _model = model or DEFAULT_MODEL
+
             _agent_name = agent_type or "custom_agent"
             if context_route is not None and not context_route.follows_chat:
-                # Chosen explicitly in Settings: no agents.yaml role override.
+                # Chosen explicitly in Settings.
                 _model = context_route.model
             else:
-                _model = get_agent_model(_agent_name, _model)
+                # The chat's model; agents.yaml only when none is set, announced.
+                _model = str(model or "").strip() or resolve_agent_model(
+                    _agent_name, purpose=f"the '{_agent_name}' agent"
+                )
+            if not _model:
+                raise NoModelConfigured(
+                    f"The '{_agent_name}' agent needs a model, and none is set. "
+                    + NO_MODEL_CONFIGURED_HINT
+                )
         
             # Merge global kwargs so we get the cloud API base and keys
             # The model that will actually run is `_model`, so its own catalog entry

@@ -269,12 +269,50 @@ async def test_translate_endpoint_returns_the_translation_and_target_language(tm
         "success": True,
         "target_language": "Brazilian Portuguese",
         "translated_text": "Uma amostra de texto.",
+        "model_notices": [],
     }
     assert captured == {
         "text": "A sample of text.",
         "target_language": "Brazilian Portuguese",
         "model": "ollama/llama3",
     }
+
+
+@pytest.mark.asyncio
+async def test_translate_endpoint_returns_the_notice_of_a_model_taken_from_agents_yaml(tmp_path, monkeypatch):
+    """A translation that ran on agents.yaml's model says so in its own answer.
+
+    The notice belongs to this request: it must not wait in the agent turn's
+    queue and surface later in some unrelated chat turn.
+    """
+    from opalatex import config
+
+    monkeypatch.setattr("opalatex.ui_settings._SETTINGS_PATH", tmp_path / "ui_settings.json")
+    monkeypatch.setattr(config, "_agents_yaml_files", lambda: [(tmp_path / "agents.yaml", {"default": "file/model"})])
+    monkeypatch.setattr("opalatex.models_store.get_default_model_id", lambda: "")
+    monkeypatch.setattr("opalatex.tools._PROJECT_SESSION", None)
+    monkeypatch.delenv("OPALATEX_MODEL", raising=False)
+    config.drain_model_notices()
+
+    async def fake_execute(text, target_language, model=None):
+        assert config.resolve_agent_model("orchestrator", purpose="the translation") == "file/model"
+        return "Traduzido."
+
+    monkeypatch.setattr("opalatex.translation.execute_translation", fake_execute)
+
+    server, responses = _server_with_capture()
+    await server.route_api(
+        "POST", "/api/translate", {}, {},
+        json.dumps({"text": "Text.", "target_lang": "pt-BR", "model": ""}).encode("utf-8"),
+        AsyncMock(),
+    )
+
+    status, body, _ = responses[-1]
+    assert status == 200
+    assert len(body["model_notices"]) == 1
+    assert "the translation" in body["model_notices"][0]
+    assert "file/model" in body["model_notices"][0]
+    assert config.drain_model_notices() == []
 
 
 @pytest.mark.asyncio

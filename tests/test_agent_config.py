@@ -31,6 +31,19 @@ PLANNING_AGENTS = [
 from unittest.mock import patch
 
 
+@pytest.fixture(autouse=True)
+def _a_global_default_ollama_model(monkeypatch):
+    """Run every role on an Ollama model the catalog names as its global default.
+
+    These tests resolve a role's kwargs with no project session, so the model
+    is the catalog's global default (`config.resolve_agent_model`). They used
+    to lean on a built-in Ollama default, which no longer exists: no model is
+    ever invented. Naming one here also keeps them off the developer's real
+    catalog, whose default would otherwise decide the outcome.
+    """
+    monkeypatch.setattr("opalatex.models_store.get_default_model_id", lambda: "ollama/gemma4:12b")
+
+
 @pytest.mark.parametrize("agent", PLANNING_AGENTS + ["memgpt"])
 def test_orchestrator_agents_enable_thinking_when_model_supports_it(agent):
     """Orchestrator and memgpt may think, but only for models that declare support."""

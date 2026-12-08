@@ -182,22 +182,25 @@ async def generate_chat_title(
     import agenticblocks.blocks.llm.agent as _agent_mod
     from opalatex.config import (
         get_agent_llm_kwargs,
+        NO_MODEL_CONFIGURED_HINT,
+        NoModelConfigured,
         get_agent_model,
         normalize_ollama_api_base_for_litellm,
         resolve_model_route,
     )
     from opalatex.litellm_compat import wrap_agent_litellm_compat
 
-    selected_model = str(model or "").strip()
+    # The caller resolved the chat's model (chat, project, catalog default:
+    # `auto_title_chat`); only when that is empty is a file consulted. Never
+    # the open session's model: it may belong to another project.
+    selected_model = get_agent_model("orchestrator", model, purpose="chat title generation")
+    if not selected_model:
+        raise NoModelConfigured("Chat title generation needs a model, and none is set. " + NO_MODEL_CONFIGURED_HINT)
     model_kwargs = get_agent_llm_kwargs(
         "orchestrator",
-        model_override=selected_model or None,
+        model_override=selected_model,
         reasoning_effort_override=CHAT_TITLE_REASONING_EFFORT,
     )
-    if not selected_model:
-        selected_model = get_agent_model("orchestrator")
-    if not str(selected_model or "").strip():
-        raise ValueError("No model is configured for chat title generation.")
 
     if api_base and not model_kwargs.get("api_base"):
         model_kwargs["api_base"] = api_base

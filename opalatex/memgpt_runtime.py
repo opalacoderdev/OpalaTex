@@ -52,8 +52,6 @@ from .tools import (
     set_project_context,
 )
 from .config import (
-    DEFAULT_MODEL,
-    WORKER_MODEL,
     get_agent_llm_kwargs,
     get_agent_max_heartbeats,
     get_agent_model,
@@ -408,11 +406,11 @@ def resolve_skill_model(skill_meta: dict, project_model: str | None,
     """
     raw = (skill_meta.get("model") or "").strip()
     if not raw:
-        return project_worker or project_model or DEFAULT_MODEL
+        return project_worker or project_model or ""
     if raw == "default":
-        return project_model or DEFAULT_MODEL
+        return project_model or ""
     if raw in ("alternative", "worker"):
-        return project_worker or project_model or DEFAULT_MODEL
+        return project_worker or project_model or ""
     return raw
 
 
@@ -440,7 +438,11 @@ def _helper_model_for(skill_meta: dict, project_model: str | None,
     One resolution for the catalog the main agent reads and for `run_skill`,
     so the model -- and the vision -- it is told about is the one that runs.
     """
-    return get_agent_model("worker", resolve_skill_model(skill_meta, project_model, project_worker))
+    return get_agent_model(
+        "worker",
+        resolve_skill_model(skill_meta, project_model, project_worker),
+        purpose="the helper agent",
+    )
 
 
 def _skill_catalog(skills: list[dict], project_model: str | None,
@@ -1456,7 +1458,7 @@ def derive_context_usage_from_state(project, store) -> dict | None:
         return None
 
     project_model = _session_main_model(project)
-    model = get_agent_model("memgpt", get_agent_model("chat_agent", project_model))
+    model = get_agent_model("memgpt", get_agent_model("chat_agent", project_model, purpose="the chat agent"), purpose="the chat agent")
     try:
         probe = MemGPTAgentBlock(
             name="chat_orchestrator",
@@ -1659,7 +1661,7 @@ def chat_orchestrator_system_prompt(project, store=None) -> str:
     project_model = _session_main_model(project)
     project_worker = _session_worker_model(project) or project_model
 
-    model = get_agent_model("memgpt", get_agent_model("chat_agent", project_model))
+    model = get_agent_model("memgpt", get_agent_model("chat_agent", project_model, purpose="the chat agent"), purpose="the chat agent")
     from .config import model_prompt_profile, model_prompt_features, model_orchestrator_policy
     from .prompt_profiles import DETAILED_PROFILE, get_profile
     profile = model_prompt_profile(model)
@@ -1924,7 +1926,7 @@ def build_chat_orchestrator(project, store=None) -> MemGPTAgentBlock:
     # The chat's resolved model (chat, project default, global default). When none
     # resolves it stays empty: the orchestrator is still built (so the project can
     # be opened and configured), but handle_run refuses to run it instead of
-    # silently substituting DEFAULT_MODEL for the user's choice.
+    # silently substituting a model the user did not choose.
     project_model = _session_main_model(project)
     project_worker = _session_worker_model(project) or project_model
 
@@ -1936,7 +1938,7 @@ def build_chat_orchestrator(project, store=None) -> MemGPTAgentBlock:
     system_prompt = chat_orchestrator_system_prompt(project, store)
     # Resolved again here (cheap and pure) because the LiteLLM kwargs and the
     # thinking route below need the model, not just the prompt.
-    model = get_agent_model("memgpt", get_agent_model("chat_agent", project_model))
+    model = get_agent_model("memgpt", get_agent_model("chat_agent", project_model, purpose="the chat agent"), purpose="the chat agent")
     # The main agent holds only the feature groups chosen for the model
     # (prompt_profiles.PROMPT_FEATURES); with none it is a plain chat. Resolved
     # before the route rewrite below, since the catalog is keyed by the runtime id.
