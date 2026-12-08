@@ -19,6 +19,8 @@ from agenticblocks.utils.parsers import split_inline_reasoning
 from agenticblocks.utils.tool_calls import (
     OLLAMA_TOOL_CALL_JSON_ALERT,
     is_ollama_tool_call_json_error,
+    malformed_tool_call_alert,
+    tool_arguments_json_error,
     unknown_tool_message,
 )
 from agenticblocks.utils.messages import build_user_content, history_accepts_user_message
@@ -911,6 +913,40 @@ class LLMAgentBlock(AgentBlock[AgentInput, AgentOutput]):
             #    if "{" in content and ("tool_name" in content or "tool_calls" in content or "run_command" in content or "read_file" in content):
             #        print(f"  [!] DIAGNOSTIC WARNING: Model emitted JSON tool call format inside plain text content!")
 
+            # The calls this step runs; the response itself is left as received.
+            tool_calls = list(message.tool_calls or [])
+
+            # A call whose arguments are not valid JSON was never issued in full
+            # (typically: cut off at the output-token limit). It is not run, and
+            # it does not enter the history as a native call -- a strict endpoint
+            # rejects every later request that replays it. The model is told why
+            # instead, after this batch's results.
+            malformed_calls = [
+                (tc, error) for tc in tool_calls
+                if (error := tool_arguments_json_error(tc.function.arguments))
+            ]
+            malformed_alerts: List[str] = []
+            if malformed_calls:
+                cut_off = _stopped_at_length(response)
+                for tc, error in malformed_calls:
+                    tool_call_count += 1
+                    tool_usage[tc.function.name] += 1
+                    alert = malformed_tool_call_alert(tc.function.name, error, truncated=cut_off)
+                    malformed_alerts.append(alert)
+                    tool_records.append(ToolCallRecord(
+                        index=tool_call_count, tool=tc.function.name, ok=False, error=alert,
+                    ))
+                    event = dict(
+                        call_id=str(tc.id), index=tool_call_count, tool=tc.function.name,
+                        arguments=_raw_arguments(tc.function.arguments),
+                    )
+                    await invoke_hook(self.on_tool_start, ToolCallEvent(**event, phase="start"))
+                    await invoke_hook(self.on_tool_end, ToolCallEvent(
+                        **event, phase="end", ok=False, error=alert,
+                    ))
+                refused_ids = {id(tc) for tc, _ in malformed_calls}
+                tool_calls = [tc for tc in tool_calls if id(tc) not in refused_ids]
+
             # Track the last text produced by the LLM (used by on_max_iterations="return_last").
             if content:
                 last_response = content
@@ -919,25 +955,29 @@ class LLMAgentBlock(AgentBlock[AgentInput, AgentOutput]):
             # tool call and then says "report delivered above" used to hand the
             # orchestrator the pointer and drop the report: the same discard the
             # chat loop was rewritten to remove, on the delegation path.
-            if message.tool_calls and content and content.strip():
+            if (tool_calls or malformed_alerts) and content and content.strip():
                 visible_texts.append(content)
 
             # Build the assistant message dict manually: model_dump() deserialises
             # `arguments` into a dict, corrupting the history (the API requires
             # arguments to be a JSON string).
             assistant_message: Dict[str, Any] = {"role": "assistant", "content": content}
-            if message.tool_calls:
+            if tool_calls:
                 assistant_message["tool_calls"] = [
                     {"id": tc.id, "type": "function",
                      "function": {"name": tc.function.name, "arguments": tc.function.arguments}}
-                    for tc in message.tool_calls
+                    for tc in tool_calls
                 ]
             if reasoning:
                 assistant_message["reasoning_content"] = reasoning
-            messages.append(assistant_message)
+            if tool_calls or content.strip() or not malformed_alerts:
+                messages.append(assistant_message)
 
             # If no tool call was requested, the agent has finished reasoning.
-            if not message.tool_calls:
+            # Refused malformed calls are no answer: their alert is recorded
+            # below, and the loop goes on, bounded by max_tool_calls, which
+            # they count toward.
+            if not tool_calls and not malformed_alerts:
                 termination_reason = "model returned a final text response (no tool calls)"
 
                 content = content
@@ -1014,7 +1054,7 @@ class LLMAgentBlock(AgentBlock[AgentInput, AgentOutput]):
                 return output
 
             # Transparent Execution (A2A and MCP).
-            for tool_call in message.tool_calls:
+            for tool_call in tool_calls:
                 tool_call_count += 1
                 self._current_tool_call_count = tool_call_count
                 function_name = tool_call.function.name
@@ -1143,6 +1183,10 @@ class LLMAgentBlock(AgentBlock[AgentInput, AgentOutput]):
                         narration=list(visible_texts),
                         final_text=tool_result_content,
                     )
+
+            if malformed_alerts:
+                # After the results, so the batch's tool block stays contiguous.
+                messages.append({"role": "system", "content": "\n\n".join(malformed_alerts)})
 
             # If the tool-call limit was reached, force a final response without tools.
             # This is necessary because some models (e.g. Ollama) ignore

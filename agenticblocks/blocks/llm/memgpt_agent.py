@@ -12,7 +12,7 @@ from agenticblocks.core.agent import AgentBlock
 from agenticblocks.blocks.llm.agent import (
     AgentInput, AgentOutput, _get_shared_router, _print_debug_report,
     _tool_call_signature, _loop_block_message, compose_visible_response,
-    ToolCallEvent, invoke_hook, _raw_arguments,
+    ToolCallEvent, invoke_hook, _raw_arguments, _stopped_at_length,
 )
 from agenticblocks.blocks.llm.inbox import InboxItem, MessageInbox
 from agenticblocks.blocks.llm.agent import _await_reporting_cancellation
@@ -39,6 +39,8 @@ from agenticblocks.utils.parsers import split_inline_reasoning
 from agenticblocks.utils.tool_calls import (
     OLLAMA_TOOL_CALL_JSON_ALERT,
     is_ollama_tool_call_json_error,
+    malformed_tool_call_alert,
+    tool_arguments_json_error,
     unknown_tool_message,
 )
 
@@ -1216,12 +1218,62 @@ You are running on an OS-like MemGPT architecture. You have a limited Main Conte
             if not kwargs.get("stream", False):
                 await self._invoke_on_thinking(reasoning or "")
 
+            # The calls this step runs; the response itself is left as received.
+            tool_calls = list(message.tool_calls or [])
+
+            # A call whose arguments are not valid JSON was never issued in full
+            # (typically: cut off at the output-token limit). It is not run, and
+            # it does not enter the history as a native call -- a strict endpoint
+            # rejects every later request that replays it. The model is told why
+            # instead, after this batch's results.
+            malformed_calls = [
+                (tc, error) for tc in tool_calls
+                if (error := tool_arguments_json_error(tc.function.arguments))
+            ]
+            malformed_alerts: list[str] = []
+            if malformed_calls:
+                cut_off = _stopped_at_length(response)
+                for tc, error in malformed_calls:
+                    alert = malformed_tool_call_alert(tc.function.name, error, truncated=cut_off)
+                    malformed_alerts.append(alert)
+                    event = dict(
+                        call_id=str(tc.id), index=0, tool=tc.function.name,
+                        arguments=_raw_arguments(tc.function.arguments),
+                    )
+                    await invoke_hook(self.on_tool_start, ToolCallEvent(**event, phase="start"))
+                    await invoke_hook(self.on_tool_end, ToolCallEvent(
+                        **event, phase="end", ok=False, error=alert,
+                    ))
+                refused_ids = {id(tc) for tc, _ in malformed_calls}
+                tool_calls = [tc for tc in tool_calls if id(tc) not in refused_ids]
+
+            if malformed_alerts and not tool_calls:
+                # Nothing left to run, and this is no final answer either.
+                if content.strip() and not is_empty_response_placeholder(content):
+                    turn = {"role": "assistant", "content": content}
+                    if reasoning:
+                        turn["reasoning_content"] = reasoning
+                    self.internal_history.append(turn)
+                    visible_texts.append(content)
+                    narration_texts.append(content)
+                self.internal_history.append(
+                    {"role": "system", "content": "\n\n".join(malformed_alerts)}
+                )
+                if heartbeats_left <= 0 or self.max_heartbeats <= 0:
+                    termination_reason = (
+                        "the last request returned only tool calls with invalid JSON "
+                        "arguments, and no heartbeats remained"
+                    )
+                    break
+                heartbeats_used += 1
+                continue
+
             assistant_msg_raw = {"role": "assistant", "content": content}
-            if message.tool_calls:
+            if tool_calls:
                 assistant_msg_raw["tool_calls"] = [
                     {"id": tc.id, "type": "function",
                      "function": {"name": tc.function.name, "arguments": tc.function.arguments}}
-                    for tc in message.tool_calls
+                    for tc in tool_calls
                 ]
             if reasoning:
                 assistant_msg_raw["reasoning_content"] = reasoning
@@ -1232,12 +1284,12 @@ You are running on an OS-like MemGPT architecture. You have a limited Main Conte
             # One text channel: text the model wrote beside a tool call is the
             # same user-facing text as any other, and dropping it here is how a
             # whole answer used to disappear while the run reported success.
-            if message.tool_calls and content.strip() and not is_empty_response_placeholder(content):
+            if tool_calls and content.strip() and not is_empty_response_placeholder(content):
                 visible_texts.append(content)
                 # Spoken while still working: progress, not the answer.
                 narration_texts.append(content)
 
-            if not message.tool_calls:
+            if not tool_calls:
                 visible_text = content.strip()
                 if is_empty_response_placeholder(visible_text):
                     # The model echoed this runtime's own marker back at it, which it
@@ -1323,7 +1375,7 @@ You are running on an OS-like MemGPT architecture. You have a limited Main Conte
                 # close, so they are refused, each with a result -- a call left
                 # without one breaks the next request built from this history --
                 # and the run ends. Any text beside them was already kept above.
-                for tool_call in message.tool_calls:
+                for tool_call in tool_calls:
                     refused = {
                         "role": "tool",
                         "tool_call_id": tool_call.id,
@@ -1358,7 +1410,7 @@ You are running on an OS-like MemGPT architecture. You have a limited Main Conte
             # history in the order the model issued the calls, so a batch with
             # no concurrency-safe tool behaves exactly as before.
             planned: list[tuple] = []
-            for tool_call in message.tool_calls:
+            for tool_call in tool_calls:
                 tool_call_count += 1
                 function_name = tool_call.function.name
                 tool_usage[function_name] += 1
@@ -1461,6 +1513,10 @@ You are running on an OS-like MemGPT architecture. You have a limited Main Conte
                 for tool_message in results:
                     _record(tool_message)
                 index += len(group)
+
+            if malformed_alerts:
+                # After the results, so the batch's tool block stays contiguous.
+                _record({"role": "system", "content": "\n\n".join(malformed_alerts)})
 
             # A batch that did real work clears the idle count: narrate-act-
             # narrate-act is ordinary work, not a model going in circles. A batch

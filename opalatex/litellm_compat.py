@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from typing import Any, Callable
 
+from agenticblocks.utils.tool_calls import tool_arguments_json_error
 from opalatex.config import model_requires_single_system_message, sanitize_litellm_kwargs_for_model
 
 
@@ -45,6 +46,20 @@ def sanitize_tool_call_messages(messages: list[dict[str, Any]]) -> list[dict[str
             tc for tc in msg.get("tool_calls") or []
             if isinstance(tc, dict) and tc.get("id")
         ]
+        # A call whose arguments are not valid JSON was never issued in full,
+        # and a strict endpoint refuses the whole request that replays it
+        # ("function arguments must contain valid JSON"). Histories saved
+        # before AgenticBlocks stopped recording such calls still hold them, and
+        # every later turn of that chat failed. The call becomes text; its
+        # result has no call left to answer and is re-roled below as an orphan.
+        malformed = [
+            tc for tc in tool_calls
+            if tool_arguments_json_error((tc.get("function") or {}).get("arguments"))
+        ]
+        if malformed:
+            tool_calls = [tc for tc in tool_calls if tc not in malformed]
+            msg["content"] = _with_invalid_tool_calls_as_text(msg.get("content"), malformed)
+            msg["tool_calls"] = tool_calls
         if not tool_calls:
             msg.pop("tool_calls", None)
             cleaned.append(msg)
@@ -363,6 +378,26 @@ def _assistant_tool_calls_as_text(
     if content:
         recovered = f"{content}\n\n{recovered}"
     return {"role": "assistant", "content": recovered}
+
+
+_INVALID_ARGUMENTS_PREVIEW_CHARS = 1000
+
+
+def _with_invalid_tool_calls_as_text(content: Any, tool_calls: list[dict[str, Any]]) -> str:
+    """Append a note recording tool calls removed for invalid JSON arguments."""
+    lines = []
+    for tool_call in tool_calls:
+        fn = tool_call.get("function") or {}
+        args = str(fn.get("arguments") or "")
+        if len(args) > _INVALID_ARGUMENTS_PREVIEW_CHARS:
+            args = args[:_INVALID_ARGUMENTS_PREVIEW_CHARS] + f" [... {len(args)} characters in all]"
+        lines.append(f"- {fn.get('name') or 'unknown'}: {args}")
+    note = (
+        "[Tool call with invalid JSON arguments; it was not executed and was removed "
+        "before provider request]\n" + "\n".join(lines)
+    )
+    text = str(content or "")
+    return f"{text}\n\n{note}" if text.strip() else note
 
 
 def split_concatenated_json(s: str) -> list[dict]:

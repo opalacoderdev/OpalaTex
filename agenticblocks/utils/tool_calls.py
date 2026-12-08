@@ -131,3 +131,46 @@ OLLAMA_TOOL_CALL_JSON_ALERT = (
     "\\n and a backslash as \\\\, never as a raw character."
 )
 """Corrective feedback after ``is_ollama_tool_call_json_error``; sent as ``system``."""
+
+
+def tool_arguments_json_error(arguments: Any) -> Optional[str]:
+    """Return why a native tool call's arguments are not valid JSON, else ``None``.
+
+    Only arguments that arrive as non-empty text which does not decode are
+    reported. A call like that was never issued in full -- the usual cause is a
+    completion cut off at the output-token limit while it was still writing
+    them -- so it can neither run nor stay in a history as a native call: a
+    strict endpoint refuses every later request that carries it ("function
+    arguments must contain valid JSON"). An already-decoded dict and empty text
+    are left to the tool's own validation, as before.
+    """
+    if not isinstance(arguments, str) or not arguments.strip():
+        return None
+    try:
+        json.loads(arguments)
+    except ValueError as exc:
+        return str(exc)
+    return None
+
+
+def malformed_tool_call_alert(function_name: str, error: str, *, truncated: bool) -> str:
+    """Corrective feedback for a call ``tool_arguments_json_error`` refused; sent as ``system``.
+
+    ``truncated`` says the completion stopped at the output-token limit. The
+    model is then told the arguments did not fit in one response, since
+    issuing the same call again only reaches the same limit.
+    """
+    if truncated:
+        return (
+            f"SYSTEM ALERT: Your call to '{function_name}' was cut off at the "
+            "output-token limit before its arguments were complete, so it was not "
+            "executed. Arguments that long do not fit in one response: split the "
+            "work into several smaller calls (for example, write a long file in "
+            "sections), each with short arguments."
+        )
+    return (
+        f"SYSTEM ALERT: Your call to '{function_name}' was not executed because "
+        f"its arguments are not valid JSON ({error}). Issue the call again "
+        "through the native tool-calling API with a complete, valid JSON object "
+        "as its arguments."
+    )
