@@ -1,6 +1,6 @@
 import React, { useRef, useLayoutEffect } from 'react';
 import { readUiScale, viewportPxToApp } from '../utils/uiScale';
-import { Plus, FolderPlus, Upload, Edit2, Trash2, Copy, ClipboardPaste, ExternalLink, FolderInput, Columns2 } from 'lucide-react';
+import { Plus, FolderPlus, Upload, Edit2, Trash2, Copy, ClipboardPaste, ExternalLink, FolderInput, Columns2, Link2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 // Floating right-click context menu for the file explorer.
@@ -13,6 +13,7 @@ export default function ContextMenu({
   handleRenameNode,
   handleDeleteNode,
   handleCopyNode,
+  handleCopyNodePath,
   handlePasteNode,
   handleOpenInSystem,
   handleOpenToSide,
@@ -110,6 +111,15 @@ export default function ContextMenu({
             <Copy size={13} style={{ color: 'var(--vscode-text-muted)' }} />
             <span>{t('contextMenu.copy', 'Copiar')}</span>
           </div>
+          {handleCopyNodePath && (
+            <div
+              className="vscode-context-menu-item"
+              onClick={() => handleCopyNodePath(rightClickedNode)}
+            >
+              <Link2 size={13} style={{ color: 'var(--vscode-text-muted)' }} />
+              <span>{t('contextMenu.copyPath', 'Copy Path')}</span>
+            </div>
+          )}
           <div
             className="vscode-context-menu-item"
             onClick={() => handleRenameNode(rightClickedNode)}

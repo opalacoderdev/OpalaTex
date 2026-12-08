@@ -7,6 +7,8 @@ import i18n from './i18n/index.js';
 // Utils
 import { getPreference, setPreference } from './utils/preferences';
 import { UI_SCALE_DEFAULT, UI_SCALE_KEY_STEP, clampUiScale, readUiScale, roundUiScale, viewportPointToApp, viewportPxToApp } from './utils/uiScale';
+import { writeClipboard } from './utils/clipboard';
+import { absoluteNodePath } from './utils/projectPaths';
 import { enterLayout, layoutAfterOpeningFile, layoutAllowsChatToggle, layoutAllowsEditorToggle, layoutAllowsTerminalRight, layoutAllowsTerminalToggle, layoutHasChatSidebar, layoutHasDockedSidebar, layoutPinsTerminal, layoutShowsEditor } from './utils/layoutModes';
 import { ideArrangement, normalizeTerminalPosition, readTerminalPosition, resolveRightSlot, writeTerminalPosition } from './utils/ideArrangement';
 import { compactChatLayoutFor } from './utils/chatCompact';
@@ -3992,6 +3994,16 @@ export default function App() {
     setContextMenu(null);
   };
 
+  // Copies the node's absolute path (file or directory) to the system clipboard.
+  const handleCopyNodePath = async (node) => {
+    setContextMenu(null);
+    if (!activeProject || !node) return;
+    const absolutePath = absoluteNodePath(activeProject.project_path, node.path);
+    if (!(await writeClipboard(absolutePath))) {
+      addLog('error', t('app.copyPathError', { path: absolutePath }));
+    }
+  };
+
   const handlePasteNode = async (parentPath) => {
     setContextMenu(null);
     if (!clipboardNode || !activeProject) return;
@@ -6789,6 +6801,7 @@ export default function App() {
         handleRenameNode={handleRenameNode}
         handleDeleteNode={handleDeleteNode}
         handleCopyNode={handleCopyNode}
+        handleCopyNodePath={handleCopyNodePath}
         handlePasteNode={handlePasteNode}
         handleOpenInSystem={handleOpenInSystem}
         handleOpenToSide={(node) => { setContextMenu(null); openFileToSide(node.path); }}
