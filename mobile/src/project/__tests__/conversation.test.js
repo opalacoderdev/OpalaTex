@@ -54,3 +54,21 @@ test('leftover reasoning goes to the last assistant message', () => {
   );
   assert.equal(out[1].thoughts, 'late');
 });
+
+test('agent conversations join the list as read-only chats', async () => {
+  const doc = {
+    version: 1, agent: 'antigravity', agent_label: 'Antigravity CLI', session: 'c9', title: '',
+    started_at: '2026-10-19T12:00:00.000000+00:00', truncated: true,
+    messages: [
+      { id: 'step-0', role: 'user', content: 'Check it', created_at: '2026-10-19T12:00:00.000000+00:00', tools: [] },
+      { id: 'step-1', role: 'assistant', content: 'Fine.', created_at: '2026-10-19T12:00:02.000000+00:00', tools: ['read_file a.tex'] },
+      { id: 'x', role: 'system', content: 'ignored', created_at: '', tools: [] },
+    ],
+  };
+  const { chats } = await buildConversation({ exportDoc, externals: [doc] });
+  assert.deepEqual(chats.map((c) => c.id), ['external:antigravity-c9', 'c1']);
+  const [agent] = chats;
+  assert.equal(agent.name, 'Antigravity CLI'); // no title: the agent's name
+  assert.equal(agent.external.truncated, true);
+  assert.deepEqual(agent.messages.map((m) => m.role), ['user', 'assistant']);
+});

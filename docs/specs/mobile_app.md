@@ -1,6 +1,6 @@
 # OpalaTex Mobile (Android) — decisions and current state
 
-Status: implemented in [`mobile/`](../../mobile/); 0.3.1 carries over the desktop's provider fixes (OpenCode Go among them), 0.3.0 adds OpalaTex's own web search and a faster sync with progress, 0.2.0 web search through an API and one tool set for every model (0.1.0 was the first version).
+Status: implemented in [`mobile/`](../../mobile/); 0.4.0 shows external coding agents' conversations read-only, 0.3.1 carries over the desktop's provider fixes (OpenCode Go among them), 0.3.0 adds OpalaTex's own web search and a faster sync with progress, 0.2.0 web search through an API and one tool set for every model (0.1.0 was the first version).
 Verified by unit tests, a browser end-to-end check and a debug/release Gradle
 build. **Not yet verified on a device against a real Google account** — see
 *Open items*.
@@ -25,6 +25,7 @@ file contract with the desktop is [chats_export.md](chats_export.md).
 | Trying again | A question left without an answer (the turn failed, was stopped, or the app closed) is answered again in place: only the new answer is written, as the desktop's *Try again* reuses the stored question. |
 | Retrying an answered turn, editing a question | Continue in a **branch**: a new chat holding a copy of the conversation up to that point, then the turn. A journal cannot supersede a row (chats_export.md §4.2), so the answer already shared with the desktop stays; the action says so. The desktop's own *Branch from here* and *edit an earlier message* work the same way. |
 | Message options | Each message's ⋯ menu: Copy, Try again in a new chat, Edit and send (questions), Branch from here. |
+| External agents' conversations | Claude Code and Antigravity CLI sessions the desktop copied into `.opalatex/session/external/` (chats_export.md §7; off on the desktop by default) are listed with the agent's name and opened **read-only**: the user's messages, the answers and the tool lines under each answer, no input box, because the phone cannot drive a CLI on the computer. Their ⋯ menu offers Copy and *Continue from here*; the footer offers *Continue in a new chat*. Both branch into a phone chat holding a copy (tool lines folded into the text) answered by the phone's model; nothing reaches the CLI. A newer format or an unreadable file is reported, never guessed at. |
 | Tablets | At 720 px and wider, a project shows its chat list or file list beside the open chat or file; below that, screens stack as on a phone. The list is locked while a turn runs, as the full-screen chat is on a phone. Sheets become centred dialogs from 600 px, and conversations, settings and the project list keep a readable column width. Ctrl/⌘+Enter sends from a hardware keyboard. |
 | Stack | React 18 + Vite + Capacitor 8, JavaScript like `gui_src/`, the same Markdown/KaTeX libraries and versions. |
 | Location | `mobile/` in this repository, with its own CI workflow and `mobile-v*` tags. |

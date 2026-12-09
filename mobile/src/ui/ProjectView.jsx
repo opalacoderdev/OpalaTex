@@ -165,7 +165,9 @@ export default function ProjectView({ services, settings, project, session, onBa
     ? conversation?.chats.find((candidate) => candidate.id === openChatId) || null
     : null;
 
-  const problem = status.problems?.find((p) => p.code === 'no-export' || p.code === 'export-newer-format');
+  // Without chats.json, a project may still hold agents' conversations: no notice then.
+  const problem = status.problems?.find((p) => (p.code === 'no-export' && !conversation?.chats.length)
+    || p.code === 'export-newer-format' || p.code === 'external-newer-format');
 
   const chatView = openChatId && (
     <ChatView
@@ -211,7 +213,7 @@ export default function ProjectView({ services, settings, project, session, onBa
       </header>
       <SyncStatus status={status} />
       {problem && (
-        <p className="notice">{t(problem.code === 'no-export' ? 'project.noExport' : 'project.exportNewer')}</p>
+        <p className="notice">{t({ 'no-export': 'project.noExport', 'export-newer-format': 'project.exportNewer', 'external-newer-format': 'project.externalNewer' }[problem.code])}</p>
       )}
       <main className="scroll" hidden={tab !== 'chats'}>
         <ChatList

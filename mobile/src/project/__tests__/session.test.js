@@ -276,3 +276,62 @@ test('a branch carries the reasoning of the answers it copies', async () => {
   const copied = (await session.conversation()).chats.find((c) => c.id === branch.id);
   assert.deepEqual(copied.messages.map((m) => m.thoughts), ['', '', '', 'think hard']);
 });
+
+function externalDoc(extra = {}) {
+  return {
+    version: 1,
+    agent: 'claude',
+    agent_label: 'Claude Code',
+    session: 's-1',
+    title: 'Fix the introduction',
+    started_at: '2026-12-09T14:00:00.000000+00:00',
+    updated_at: '2026-12-09T14:00:09.000000+00:00',
+    source_format: 'claude-code-jsonl',
+    skipped_records: 0,
+    truncated: false,
+    messages: [
+      { id: 'u1', role: 'user', content: 'Fix the introduction', created_at: '2026-12-09T14:00:00.000000+00:00', tools: [] },
+      { id: 'm1', role: 'assistant', content: 'Done.', created_at: '2026-12-09T14:00:03.000000+00:00', tools: ['Edit main.tex'] },
+    ],
+    ...extra,
+  };
+}
+
+test('an agent conversation from the computer is shown read-only and can be continued on the phone', async () => {
+  const { fake, root, session } = setup();
+  fake.write('.opalatex/session/external/claude-s-1.json', JSON.stringify(externalDoc()), root);
+  const { chats } = await session.pull();
+  const agent = chats.find((chat) => chat.external);
+  assert.equal(agent.id, 'external:claude-s-1');
+  assert.equal(agent.name, 'Fix the introduction');
+  assert.deepEqual(agent.external, { agent: 'claude', label: 'Claude Code', truncated: false, skipped: 0 });
+  assert.deepEqual(agent.messages.map((m) => [m.role, m.content, m.origin]), [
+    ['user', 'Fix the introduction', 'external'], ['assistant', 'Done.', 'external'],
+  ]);
+  assert.deepEqual(agent.messages[1].tools, ['Edit main.tex']);
+  // The newest conversation comes first.
+  assert.equal(chats[0].id, 'external:claude-s-1');
+
+  // Continuing copies it into a chat of the phone's own journal; the file is never written.
+  const before = fake.read('.opalatex/session/external/claude-s-1.json', root);
+  const copy = await branchChat({ session, messages: agent.messages, name: 'Continued', device });
+  const after = await session.conversation();
+  const continued = after.chats.find((chat) => chat.id === copy.id);
+  assert.equal(continued.origin, 'this-device');
+  assert.deepEqual(continued.messages.map((m) => m.content), ['Fix the introduction', 'Done.']);
+  assert.equal(fake.read('.opalatex/session/external/claude-s-1.json', root), before);
+});
+
+test('an agent conversation the app cannot read is reported, not shown', async () => {
+  const { fake, root, session } = setup();
+  fake.write('.opalatex/session/external/claude-new.json', JSON.stringify(externalDoc({ version: 2, session: 'new' })), root);
+  fake.write('.opalatex/session/external/claude-bad.json', '{broken', root);
+  fake.write('.opalatex/session/external/claude-odd.json', JSON.stringify({ version: 1 }), root);
+  const { chats } = await session.pull();
+  assert.equal(chats.some((chat) => chat.external), false);
+  assert.deepEqual(session.problems.filter((p) => p.code.startsWith('external')).map((p) => [p.code, p.path]).sort(), [
+    ['external-newer-format', '.opalatex/session/external/claude-new.json'],
+    ['external-unreadable', '.opalatex/session/external/claude-bad.json'],
+    ['external-unreadable', '.opalatex/session/external/claude-odd.json'],
+  ]);
+});

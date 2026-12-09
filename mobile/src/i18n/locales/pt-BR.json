@@ -48,7 +48,8 @@
     "syncChanges": "Verificando mudanças no Google Drive…",
     "syncIndex": "Listando os arquivos do projeto… {{folders}} pastas, {{files}} arquivos",
     "syncDownload": "Baixando {{name}}… {{done}} de {{total}} MB",
-    "syncDownloadUnknown": "Baixando {{name}}… {{done}} MB"
+    "syncDownloadUnknown": "Baixando {{name}}… {{done}} MB",
+    "externalNewer": "A conversa de um agente de programação foi gravada por um OpalaTex mais novo. Atualize o app para lê-la."
   },
   "chats": {
     "new": "Novo chat",
@@ -87,7 +88,15 @@
     "editing": "Editando — ao enviar, começa um novo chat com a conversa anterior a esta mensagem.",
     "cancelEdit": "Cancelar edição",
     "branch": "Criar ramificação a partir daqui",
-    "branchName": "{{name}} (ramificação)"
+    "branchName": "{{name}} (ramificação)",
+    "toolsUsed": "Ferramentas usadas:",
+    "toolsCount_one": "{{count}} ferramenta",
+    "toolsCount_other": "{{count}} ferramentas",
+    "externalReadOnly": "O {{agent}} conduziu esta conversa no seu computador. Aqui você só pode lê-la; para continuar, comece um novo chat neste celular.",
+    "continueInNewChat": "Continuar em um novo chat",
+    "continueFromHere": "Continuar daqui em um novo chat",
+    "externalBranchHint": "O novo chat roda no modelo deste celular, não no agente: nada chega ao computador.",
+    "externalTruncated": "Algumas mensagens longas desta conversa foram cortadas pelo próprio registro do agente."
   },
   "approval": {
     "editTitle": "Editar {{path}}?",

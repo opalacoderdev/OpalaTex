@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, ChevronDown, Copy, GitBranch, MoreHorizontal, Pencil, RotateCcw, Send, Square, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Copy, GitBranch, MoreHorizontal, Pencil, RotateCcw, Send, Square, TerminalSquare, X } from 'lucide-react';
 import Markdown from './Markdown.jsx';
 import ApprovalSheet from './ApprovalSheet.jsx';
 import ModelPicker, { connectionLabel } from './ModelPicker.jsx';
@@ -10,6 +10,7 @@ import { createCompletion, portableParams, resolveChoice, resolveModel } from '.
 import { createAgentTools } from '../agent/toolset.js';
 import { effectiveModel, getApiKey, webSearchOf, withModelChoice } from '../project/settings.js';
 import { branchChat, runChatTurn } from '../project/turn.js';
+import { withToolLines } from '../project/external.js';
 import i18n from '../i18n';
 
 const TOAST_MS = 2000;
@@ -70,11 +71,14 @@ export default function ChatView({
     if (resolved.ok) onSettingsChange(withModelChoice(settings, project.root, chatId, { connectionId: resolved.connection.id, model: resolved.model }));
   };
 
+  // A conversation of a coding agent that ran on a computer (external.js):
+  // read here, continued only in a new chat of the phone.
+  const external = chat?.external || null;
   const messages = chat?.messages || [];
   const shown = editing ? messages.slice(0, editing.index) : messages;
   const running = Boolean(live?.running);
   const last = shown[shown.length - 1];
-  const unanswered = !running && !editing && last?.role === 'user';
+  const unanswered = !external && !running && !editing && last?.role === 'user';
   const failureHere = failure && failure.chatId === (chat?.id || null) ? failure.message : '';
 
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [shown.length, live?.text, live?.reasoning, unanswered]);
@@ -172,7 +176,9 @@ export default function ChatView({
   };
 
   const branchOnly = async (copied) => {
-    const created = await branchChat({ session, messages: copied, name: branchName(), device: settings.device });
+    // An agent's tool lines exist only in its conversation: the copy keeps them as text.
+    const messagesToCopy = external ? copied.map((message) => withToolLines(message, t('chat.toolsUsed'))) : copied;
+    const created = await branchChat({ session, messages: messagesToCopy, name: branchName(), device: settings.device });
     keepModel(created.id);
     await onChanged();
     onChatCreated(created);
@@ -206,6 +212,7 @@ export default function ChatView({
     retryInBranch: (through) => run({ retry: true, branchFrom: messages.slice(0, through + 1) }),
     branch: (through) => branchOnly(messages.slice(0, through + 1)),
     canRun: resolved.ok,
+    external: Boolean(external),
   });
 
   return (
@@ -214,9 +221,13 @@ export default function ChatView({
         {showBack && <button type="button" className="icon" onClick={onBack} aria-label={t('app.back')} disabled={running}><ArrowLeft size={20} /></button>}
         <div className="bar-title">
           <h1 className="ellipsis">{chat?.name || t('chats.new')}</h1>
-          <button type="button" className="model-chip" onClick={() => setPicking(true)} disabled={running} aria-label={t('chat.chooseModel')}>
-            <span className="ellipsis">{modelLabel}</span><ChevronDown size={14} />
-          </button>
+          {external ? (
+            <span className="model-chip external-chip"><TerminalSquare size={14} /> <span className="ellipsis">{external.label}</span></span>
+          ) : (
+            <button type="button" className="model-chip" onClick={() => setPicking(true)} disabled={running} aria-label={t('chat.chooseModel')}>
+              <span className="ellipsis">{modelLabel}</span><ChevronDown size={14} />
+            </button>
+          )}
         </div>
       </header>
       <SyncStatus status={status} />
@@ -225,6 +236,7 @@ export default function ChatView({
           <MessageBubble
             key={message.key || message.client_message_id || index}
             message={message}
+            agentLabel={external?.label}
             onActions={running || editing ? null : () => setActionsFor(index)}
           />
         ))}
@@ -255,7 +267,8 @@ export default function ChatView({
         )}
         {failureHere && !unanswered && <p className="error banner" role="alert">{t('chat.failed', { message: failureHere })}</p>}
         {notice && <p className="notice">{notice}</p>}
-        {modelProblem && (
+        {external?.truncated && <p className="notice">{t('chat.externalTruncated')}</p>}
+        {modelProblem && !external && (
           <div className="notice notice-action">
             <span>{modelProblem}</span>
             <button type="button" className="primary" onClick={() => setPicking(true)}>{t('chat.chooseModel')}</button>
@@ -270,6 +283,14 @@ export default function ChatView({
           <button type="button" className="icon tiny" onClick={() => { setEditing(null); setText(''); }} aria-label={t('chat.cancelEdit')}><X size={18} /></button>
         </div>
       )}
+      {external ? (
+        <footer className="composer external-footer">
+          <p className="small muted grow">{t('chat.externalReadOnly', { agent: external.label })}</p>
+          <button type="button" className="primary" onClick={() => branchOnly(messages)} disabled={!messages.length}>
+            <GitBranch size={18} /> {t('chat.continueInNewChat')}
+          </button>
+        </footer>
+      ) : (
       <footer className="composer">
         <textarea
           ref={inputRef}
@@ -286,6 +307,7 @@ export default function ChatView({
           <button type="button" className="icon primary" onClick={send} disabled={!text.trim() || !resolved.ok} aria-label={t('chat.send')}><Send size={20} /></button>
         )}
       </footer>
+      )}
       {toast && <div className="toast" role="status">{toast}</div>}
       {actions.length > 0 && (
         <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-label={t('chat.actions')} onClick={() => setActionsFor(null)}>
@@ -329,9 +351,16 @@ export default function ChatView({
  * conversation continues in a new chat: the shared history only grows, so the
  * answer that is there stays there.
  */
-function messageActions({ index, messages, t, copy, edit, retryInBranch, branch, canRun }) {
+function messageActions({ index, messages, t, copy, edit, retryInBranch, branch, canRun, external = false }) {
   const message = messages[index];
   if (!message) return [];
+  if (external) {
+    // An agent's conversation is only read here: copied, or continued in a chat of the phone.
+    return [
+      { id: 'copy', Icon: Copy, label: t('chat.copy'), run: () => copy(message.content) },
+      { id: 'branch', Icon: GitBranch, label: t('chat.continueFromHere'), hint: t('chat.externalBranchHint'), run: () => branch(index) },
+    ];
+  }
   const isLast = index === messages.length - 1;
   let question = -1;
   if (message.role === 'user') question = index;
@@ -352,9 +381,11 @@ function messageActions({ index, messages, t, copy, edit, retryInBranch, branch,
   return list;
 }
 
-function MessageBubble({ message, onActions = null }) {
+function MessageBubble({ message, agentLabel = '', onActions = null }) {
   const { t } = useTranslation();
-  const origin = { export: '', 'this-device': t('chats.fromPhone'), 'other-device': t('chats.fromOther') }[message.origin] || '';
+  const origin = {
+    export: '', 'this-device': t('chats.fromPhone'), 'other-device': t('chats.fromOther'), external: agentLabel,
+  }[message.origin] || '';
   return (
     <div className={`bubble ${message.role}`}>
       {message.thoughts && (
@@ -364,6 +395,12 @@ function MessageBubble({ message, onActions = null }) {
         </details>
       )}
       {message.role === 'assistant' ? <Markdown>{message.content}</Markdown> : <p className="user-text">{message.content}</p>}
+      {message.tools?.length > 0 && (
+        <details className="tool-lines">
+          <summary>{t('chat.toolsCount', { count: message.tools.length })}</summary>
+          <ul>{message.tools.map((tool, index) => <li key={index}><code>{tool}</code></li>)}</ul>
+        </details>
+      )}
       {(message.timestamp || origin || onActions) && (
         <div className="bubble-foot">
           <span className="bubble-meta">

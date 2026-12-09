@@ -1,9 +1,10 @@
 /**
  * One open project on the phone: its files, its conversations, its journal.
  *
- * pull()  refreshes the file index, the desktops' `chats.json` and the other
- *         devices' journals, and drops from this device's journal what the
- *         export already holds.
+ * pull()  refreshes the file index, the desktops' `chats.json`, the other
+ *         devices' journals and the conversations of coding agents that ran
+ *         on a computer (external.js), and drops from this device's journal
+ *         what the export already holds.
  * push()  uploads this device's journal when it changed. It is the only file
  *         this device writes besides approved edits, and it has one writer, so
  *         there is nothing to reconcile.
@@ -26,6 +27,7 @@ import {
   validateJournal,
 } from './journal.js';
 import { createWorkspace } from './workspace.js';
+import { isExternalTranscriptPath, validateExternal } from './external.js';
 
 export function createProjectSession({ drive, kv, device, project }) {
   const workspace = createWorkspace({ drive, kv, root: project.root });
@@ -33,6 +35,7 @@ export function createProjectSession({ drive, kv, device, project }) {
   const ownPath = journalPath(device.id);
   let exportDoc = null;
   let others = [];
+  let externals = [];
   let state = null;
   const problems = [];
 
@@ -98,8 +101,22 @@ export function createProjectSession({ drive, kv, device, project }) {
         found.push({ code: 'journal-unreadable', path });
       }
     }
+    const nextExternals = [];
+    for (const path of paths) {
+      if (!isExternalTranscriptPath(path)) continue;
+      try {
+        const value = await read(path);
+        if (value === undefined) continue; // not cached yet
+        const checked = validateExternal(value);
+        if (checked.ok) nextExternals.push(value);
+        else found.push({ code: checked.reason === 'newer-format' ? 'external-newer-format' : 'external-unreadable', path });
+      } catch (error) {
+        found.push({ code: 'external-unreadable', path, detail: error.message });
+      }
+    }
     exportDoc = nextExport;
     others = nextOthers;
+    externals = nextExternals;
     problems.length = 0;
     problems.push(...found);
   }
@@ -110,7 +127,7 @@ export function createProjectSession({ drive, kv, device, project }) {
    * state in memory as well means re-entering a project shows it instantly.
    */
   async function restore() {
-    if (!exportDoc && !others.length) {
+    if (!exportDoc && !others.length && !externals.length) {
       if (!(await workspace.loadCachedIndex())) return null;
       await loadDocuments({ cachedOnly: true });
     }
@@ -173,6 +190,7 @@ export function createProjectSession({ drive, kv, device, project }) {
     return buildConversation({
       exportDoc,
       journals: [{ journal: own.journal, own: true }, ...others.map((journal) => ({ journal, own: false }))],
+      externals,
     });
   }
 

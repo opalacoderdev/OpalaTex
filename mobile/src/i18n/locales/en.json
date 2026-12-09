@@ -48,7 +48,8 @@
     "syncChanges": "Checking Google Drive for changes…",
     "syncIndex": "Listing the project's files… {{folders}} folders, {{files}} files",
     "syncDownload": "Downloading {{name}}… {{done}} of {{total}} MB",
-    "syncDownloadUnknown": "Downloading {{name}}… {{done}} MB"
+    "syncDownloadUnknown": "Downloading {{name}}… {{done}} MB",
+    "externalNewer": "A coding agent's conversation was written by a newer OpalaTex. Update the app to read it."
   },
   "chats": {
     "new": "New chat",
@@ -87,7 +88,15 @@
     "editing": "Editing — sending starts a new chat with the conversation before this message.",
     "cancelEdit": "Cancel editing",
     "branch": "Branch from here",
-    "branchName": "{{name}} (branch)"
+    "branchName": "{{name}} (branch)",
+    "toolsUsed": "Tools used:",
+    "toolsCount_one": "{{count}} tool",
+    "toolsCount_other": "{{count}} tools",
+    "externalReadOnly": "{{agent}} ran this conversation on your computer. Here you can only read it; to continue, start a new chat on this phone.",
+    "continueInNewChat": "Continue in a new chat",
+    "continueFromHere": "Continue from here in a new chat",
+    "externalBranchHint": "The new chat runs on this phone's model, not on the agent: nothing reaches the computer.",
+    "externalTruncated": "Some long messages of this conversation were cut short by the agent's own log."
   },
   "approval": {
     "editTitle": "Edit {{path}}?",

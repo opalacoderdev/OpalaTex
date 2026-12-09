@@ -5,9 +5,14 @@
  * union), this device's journal, and the journals of other devices. Rows the
  * journal shares with the export are the same row (see keys.js), so the view is
  * a union by key — the same rule the desktop merge applies.
+ *
+ * The conversations of coding agents that ran on a computer (external.js) are
+ * a fourth source, of whole chats that nobody else writes: they are added as
+ * they are, read-only.
  */
 
 import { activityKey, messageKey } from './keys.js';
+import { externalChats } from './external.js';
 
 const PROGRESS_FENCE = /^\s*```opalatex-progress\n[\s\S]*?\n```\s*/;
 
@@ -21,9 +26,9 @@ function isVisible(message) {
 }
 
 /**
- * @param {{exportDoc?: object, journals?: Array<{journal: object, own?: boolean}>}} sources
+ * @param {{exportDoc?: object, journals?: Array<{journal: object, own?: boolean}>, externals?: object[]}} sources
  */
-export async function buildConversation({ exportDoc = null, journals = [] }) {
+export async function buildConversation({ exportDoc = null, journals = [], externals = [] }) {
   const chats = new Map();
   const messages = new Map();
   const activity = new Map();
@@ -85,6 +90,7 @@ export async function buildConversation({ exportDoc = null, journals = [] }) {
     const updated = [last?.timestamp || '', chat.created_at].reduce((a, b) => (String(b) > String(a) ? b : a));
     result.push({ ...chat, messages: withThoughts, updated_at: updated });
   }
+  result.push(...externalChats(externals));
   result.sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
   return { chats: result, settings: exportDoc?.settings || {}, projectName: exportDoc?.project || '' };
 }

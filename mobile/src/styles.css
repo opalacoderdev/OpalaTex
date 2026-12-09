@@ -142,6 +142,10 @@ button.bubble-more { margin: -12px -8px -12px 0; color: var(--muted); }
 }
 .thoughts { margin-bottom: 6px; font-size: 0.85rem; color: var(--muted); }
 .thoughts pre { white-space: pre-wrap; font-family: inherit; max-height: 40vh; overflow-y: auto; margin: 6px 0 0; }
+/* The tool lines of an external agent's answer (external.js). */
+.tool-lines { margin-top: 6px; font-size: 0.8rem; color: var(--muted); }
+.tool-lines ul { margin: 4px 0 0; padding-left: 18px; }
+.tool-lines code { font-family: ui-monospace, 'JetBrains Mono', Menlo, monospace; overflow-wrap: anywhere; }
 
 .markdown { line-height: 1.5; }
 .markdown > :first-child { margin-top: 0; }
@@ -196,6 +200,10 @@ button.bubble-more { margin: -12px -8px -12px 0; color: var(--muted); }
   min-height: 28px; padding: 0 8px; margin-top: 2px; gap: 4px; max-width: 100%;
   border-radius: 14px; font-size: 0.8rem; color: var(--muted); justify-content: flex-start; align-self: flex-start;
 }
+.external-chip { display: inline-flex; align-items: center; min-height: 28px; }
+.external-footer { align-items: center; }
+.external-footer p { margin: 0; }
+.row-title .badge { margin-left: 6px; vertical-align: middle; }
 .notice-action { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .picker .picker-row { min-height: 52px; padding: 6px 4px; }
 .picker-group h3 { margin: 16px 0 4px; }
