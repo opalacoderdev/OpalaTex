@@ -4,8 +4,9 @@
  * Bounded twice, so a model that will not stop cannot run up a bill: a step
  * limit for the whole turn, and a breaker that ends the turn when the same
  * failing call is repeated. A call to an unknown tool, or with arguments that
- * do not parse, is answered with that error as the tool result — never
- * rewritten into some other call.
+ * are not a JSON object, is answered with that error as the tool result —
+ * never rewritten into some other call. Arguments that are not JSON at all
+ * are handled below.
  *
  * Three failures the desktop learned to correct are corrected here the same
  * way (opalatex/agent_stdin.py), each at most twice before the turn fails with
@@ -18,6 +19,15 @@
  *   not delivered as the answer — it would look like work nobody did;
  * - Ollama refusing the model's own tool call as invalid JSON: the model is
  *   asked to re-issue it with valid JSON.
+ *
+ * A native call whose arguments are not valid JSON was never issued in full:
+ * typically the response was cut off at the output-token limit while writing
+ * them (agenticblocks/utils/tool_calls.py). It is not run and does not enter
+ * the history as a call, because a strict endpoint refuses every later request
+ * that carries it ("function arguments must contain valid JSON"). The model
+ * gets a `system` alert instead, telling it to split the work when the cause
+ * was the limit; repeats of the same call stop the turn like any repeated
+ * failure.
  */
 
 import { AgentLimitError } from './errors.js';
@@ -56,6 +66,35 @@ export function isOllamaToolCallJsonError(error) {
   return message.includes('error parsing tool call')
     || message.includes('tool-call json was invalid')
     || message.includes('returned invalid tool call arguments');
+}
+
+/** Why a call's arguments are not valid JSON, or '' (empty text is left to the tool). */
+export function toolArgumentsJsonError(argumentsText) {
+  if (typeof argumentsText !== 'string' || !argumentsText.trim()) return '';
+  try {
+    JSON.parse(argumentsText);
+    return '';
+  } catch (error) {
+    return error?.message || 'invalid JSON';
+  }
+}
+
+/** Whether a response stopped at the output-token limit (OpenAI `length`, Anthropic `max_tokens`). */
+export function stoppedAtLength(response) {
+  return response?.finishReason === 'length' || response?.finishReason === 'max_tokens';
+}
+
+/** The desktop's alert for a refused call (agenticblocks malformed_tool_call_alert). */
+export function malformedToolCallAlert(name, error, truncated) {
+  if (truncated) {
+    return `SYSTEM ALERT: Your call to '${name}' was cut off at the output-token limit before `
+      + 'its arguments were complete, so it was not executed. Arguments that long do not fit '
+      + 'in one response: split the work into several smaller calls (for example, write a '
+      + 'long file in sections), each with short arguments.';
+  }
+  return `SYSTEM ALERT: Your call to '${name}' was not executed because its arguments are not `
+    + `valid JSON (${error}). Issue the call again through the native tool-calling API with a `
+    + 'complete, valid JSON object as its arguments.';
 }
 
 export async function runAgentTurn({ complete, messages, tools, approve, onEvent = () => {}, signal, maxSteps = MAX_STEPS }) {
@@ -119,32 +158,57 @@ export async function runAgentTurn({ complete, messages, tools, approve, onEvent
       return { content, reasoning, progress, messages: history };
     }
 
-    history.push({ role: 'assistant', content: response.content || '', tool_calls: response.toolCalls });
+    const truncated = stoppedAtLength(response);
+    const alerts = [];
+    const calls = [];
+    for (const call of response.toolCalls) {
+      const error = toolArgumentsJsonError(call.arguments);
+      if (!error) {
+        calls.push(call);
+        continue;
+      }
+      const alert = malformedToolCallAlert(call.name, error, truncated);
+      alerts.push(alert);
+      onEvent({ type: 'tool_call', call });
+      onEvent({ type: 'tool_result', call, result: alert, failed: true });
+      progress.push(`${call.name}: ${truncated ? 'cut off at the output-token limit' : 'arguments not valid JSON'}; not executed`);
+      countFailure(failures, call);
+    }
+
+    if (calls.length || response.content) {
+      const turn = { role: 'assistant', content: response.content || '' };
+      if (calls.length) turn.tool_calls = calls;
+      history.push(turn);
+    }
     if (response.content) {
       // Text that accompanies a tool call is narration, not the answer.
       progress.push(response.content);
       onEvent({ type: 'narration', text: response.content });
     }
-    for (const call of response.toolCalls) {
+    for (const call of calls) {
       signal?.throwIfAborted?.();
       onEvent({ type: 'tool_call', call });
       const { result, failed } = await executeCall(call, byName, approve, onEvent, signal);
       progress.push(`${call.name}: ${failed ? 'failed' : 'done'}`);
       onEvent({ type: 'tool_result', call, result, failed });
       history.push({ role: 'tool', tool_call_id: call.id, content: result });
-      if (failed) {
-        const signature = `${call.name}\u0000${call.arguments}`;
-        const count = (failures.get(signature) || 0) + 1;
-        failures.set(signature, count);
-        if (count >= MAX_REPEATED_FAILURES) {
-          throw new AgentLimitError(
-            `The model repeated the same failing call to ${call.name} ${count} times; the turn was stopped.`,
-          );
-        }
-      }
+      if (failed) countFailure(failures, call);
     }
+    // After the results, so the batch's tool block stays contiguous.
+    if (alerts.length) history.push({ role: 'system', content: alerts.join('\n\n') });
   }
   throw new AgentLimitError(`The model did not finish within ${maxSteps} steps; the turn was stopped.`);
+}
+
+function countFailure(failures, call) {
+  const signature = `${call.name}\u0000${call.arguments}`;
+  const count = (failures.get(signature) || 0) + 1;
+  failures.set(signature, count);
+  if (count >= MAX_REPEATED_FAILURES) {
+    throw new AgentLimitError(
+      `The model repeated the same failing call to ${call.name} ${count} times; the turn was stopped.`,
+    );
+  }
 }
 
 async function executeCall(call, byName, approve, onEvent, signal) {
