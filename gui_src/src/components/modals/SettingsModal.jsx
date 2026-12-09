@@ -21,6 +21,7 @@ import {
   EXTERNAL_ACCESS_SETTINGS_PATH,
   agentRegistrationCommands,
 } from '../../utils/windowCommandChannel.js';
+import ExternalAgentsPanel from './ExternalAgentsPanel.jsx';
 import { snapWarning } from '../../utils/agentLauncher.js';
 
 // Target languages offered by the "Translate to" setting. The values are the
@@ -75,7 +76,7 @@ export default function SettingsModal({
   thoughtContextTokens,
   chatThoughtPreviewTokens,
   onChatThoughtPreviewTokensChange,
-  onThoughtContextTokensChange, onSpeechSettingsChange, onShowStartupTips, }) {
+  onThoughtContextTokensChange, onSpeechSettingsChange, onShowStartupTips, activeProjectPath = '', }) {
   const { t } = useTranslation();
   const [showStartupTips, setShowStartupTips] = React.useState(
     () => startupTipsEnabled(getPreference(SHOW_TIPS_PREF, 'true')),
@@ -1307,7 +1308,7 @@ export default function SettingsModal({
                   return (
                     <div className="flex flex-col" style={{ gap: '4px' }}>
                       <span style={{ fontSize: '11px', color: 'var(--vscode-text-subtle)' }}>
-                        {t('settingsModal.externalAgentsRegister', 'Register the server once in your agent (run in a terminal):')}
+                        {t('settingsModal.externalAgentsRegister', 'Or register only the server, without checkpoints (run once in a terminal):')}
                       </span>
                       {[['Claude Code', commands.claude], ['Antigravity CLI', commands.antigravity]].map(([label, line]) => (
                         <div key={label} className="flex flex-col" style={{ gap: '2px' }}>
@@ -1325,6 +1326,9 @@ export default function SettingsModal({
                     </div>
                   );
                 })()}
+                {externalAccess.enabled && (
+                  <ExternalAgentsPanel t={t} showConfirm={showConfirm} showAlert={showAlert} projectPath={activeProjectPath} />
+                )}
               </div>
 
               {/* Docker Sandbox */}

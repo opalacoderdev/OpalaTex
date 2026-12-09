@@ -39,6 +39,23 @@ CHATS_EXPORT_REL_PATH = ".opalatex/session/chats.json"
 DEVICE_JOURNALS_REL_DIR = ".opalatex/session/devices"
 
 
+# Conversations of coding agents that run outside OpalaTex (Claude Code,
+# Antigravity CLI), one file per session, `<agent>-<session>.json`, written by
+# the machine the agent ran on when the user shares them with the mobile app.
+# They are conversations: they sync under the same setting as `chats.json`.
+# See opalatex/external_transcripts.py and docs/specs/chats_export.md §7.
+EXTERNAL_TRANSCRIPTS_REL_DIR = ".opalatex/session/external"
+
+
+def is_external_transcript(rel_path: str) -> bool:
+    """True for a project-relative path that names an external agent's conversation."""
+    prefix = EXTERNAL_TRANSCRIPTS_REL_DIR + "/"
+    if not rel_path.startswith(prefix):
+        return False
+    name = rel_path[len(prefix):]
+    return bool(name) and "/" not in name and name.endswith(".json") and not name.startswith(".")
+
+
 def is_device_journal(rel_path: str) -> bool:
     """True for a project-relative path that names a device journal."""
     prefix = DEVICE_JOURNALS_REL_DIR + "/"

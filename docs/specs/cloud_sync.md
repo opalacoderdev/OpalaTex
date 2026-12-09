@@ -23,6 +23,7 @@ re-litigated. The architecture itself is described in §2.16 of
 | Progress feedback | Per-file badges in the explorer, plus the file in flight and a counter in the status bar. |
 | Default state | Off. A project transfers nothing until the user enables it. |
 | Other devices (the mobile app) | Write their own journal under `.opalatex/session/devices/`, never `chats.json`; a pass merges the journals it downloads. Turns merged into a chat with saved orchestrator state are queued for that orchestrator. See [chats_export.md](chats_export.md) and [mobile_app.md](mobile_app.md). |
+| External agents' conversations | `.opalatex/session/external/*.json`, written only by the desktop the agent ran on and only when the user shares them ([external_agents.md](external_agents.md)). Plain files to the engine: no merge, the same `include_chats` switch as the export and the journals (skip reason `chats`), and a local deletion deletes the remote copy. |
 
 ## Why `.env` is the one exception to "sync everything"
 

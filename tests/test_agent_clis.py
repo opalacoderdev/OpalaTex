@@ -95,38 +95,6 @@ def test_antigravity_registration_states(home):
     assert agent_clis.antigravity_registration(COMMAND)["state"] == "different"
 
 
-def _fake_agy(home, *, writes=True, exit_code=0):
-    """An `agy` that records its arguments and, like the real one, writes the entry."""
-    record = home / "agy-calls.txt"
-    config = home / ".gemini" / "config" / "mcp_config.json"
-    body = f'echo "$@" >> "{record}"\n'
-    if writes:
-        body += (
-            f'mkdir -p "{config.parent}"\n'
-            f"cat > \"{config}\" <<'JSON'\n"
-            + json.dumps({"mcpServers": {"opalatex": {"command": COMMAND[0], "args": COMMAND[1:], "disabled": False}}})
-            + "\nJSON\n"
-        )
-    body += f"exit {exit_code}\n"
-    return _script(home / "bin" / "agy", body), record
-
-
-def test_registration_runs_agys_own_command_and_checks_the_result(home):
-    agy, record = _fake_agy(home)
-    agent_clis.register_antigravity(str(agy), COMMAND)
-    assert record.read_text(encoding="utf-8").split() == ["mcp", "add", "opalatex", "--", *COMMAND]
-    assert agent_clis.antigravity_registration(COMMAND)["state"] == "registered"
-
-
-def test_registration_failures_are_reported(home):
-    agy, _ = _fake_agy(home, writes=False, exit_code=3)
-    with pytest.raises(AgentCliError, match="`agy mcp add` failed"):
-        agent_clis.register_antigravity(str(agy), COMMAND)
-    agy, _ = _fake_agy(home, writes=False, exit_code=0)
-    with pytest.raises(AgentCliError, match="does not start OpalaTex's server"):
-        agent_clis.register_antigravity(str(agy), COMMAND)
-
-
 def test_shell_lines_for_bash_and_powershell():
     assert agent_clis.shell_line(["/a b/claude", "--mcp-config", "/x/it's.json"], windows=False) == (
         "'/a b/claude' --mcp-config '/x/it'\"'\"'s.json'")
@@ -186,6 +154,7 @@ def test_launching_claude_types_its_session_command_into_a_new_tab(home, tmp_pat
     project.mkdir()
     claude = _script(home / "bin" / "claude", 'echo "FAKE-CLAUDE $@ in $(pwd)"\n')
     monkeypatch.setattr(agent_clis, "find_cli", lambda agent, search_path=None: str(claude) if agent.id == "claude" else None)
+    monkeypatch.setattr(agent_clis, "plugin_state", lambda *args, **kwargs: {"state": "missing"})
     external_access.save_config({"enabled": True})
 
     async def scenario():
@@ -214,27 +183,47 @@ def test_launching_claude_types_its_session_command_into_a_new_tab(home, tmp_pat
     assert stop["args"][-4:] == ["agent-hook", "turn-end", "--agent", "claude"]
 
 
-def test_launching_antigravity_asks_before_registering(home, tmp_path, monkeypatch):
+def test_launching_claude_with_the_plugin_installed_types_the_bare_command(home, tmp_path, monkeypatch):
+    project = tmp_path / "proj"
+    project.mkdir()
+    claude = _script(home / "bin" / "claude", 'echo "FAKE-CLAUDE $@ in $(pwd)"\n')
+    monkeypatch.setattr(agent_clis, "find_cli", lambda agent, search_path=None: str(claude) if agent.id == "claude" else None)
+    monkeypatch.setattr(agent_clis, "plugin_state", lambda *args, **kwargs: {"state": "installed"})
+    external_access.save_config({"enabled": True})
+
+    async def scenario():
+        server, responses = _server()
+        await _launch(server, {"agent": "claude", "projectPath": str(project), "term_id": "main-2"})
+        server.temp_terminals["main-2"].close()
+        return responses
+
+    [(status, body)] = asyncio.run(scenario())
+    assert status == 200 and body["plugin"] == "installed"
+    assert body["command_line"] == agent_clis.shell_line([str(claude)])
+
+
+def test_launching_antigravity_asks_before_installing_the_plugin(home, tmp_path, monkeypatch):
     project = tmp_path / "proj"
     project.mkdir()
     monkeypatch.setattr(external_access, "mcp_command", lambda: list(COMMAND))
-    agy, record = _fake_agy(home)
-    # The stand-in also answers the launch itself (no `mcp add` arguments then).
+    agy = _script(home / "bin" / "agy", "exit 0\n")
     monkeypatch.setattr(agent_clis, "find_cli", lambda agent, search_path=None: str(agy) if agent.id == "antigravity" else None)
+    monkeypatch.setattr(agent_clis, "plugin_state", lambda *args, **kwargs: {"state": "missing"})
+    installs = []
+    monkeypatch.setattr(agent_clis, "install_plugin", lambda agent, executable, command, hook: installs.append(executable))
     external_access.save_config({"enabled": True})
 
     async def scenario():
         server, responses = _server()
         await _launch(server, {"agent": "antigravity", "projectPath": str(project), "term_id": "main-3"})
-        assert server.temp_terminals == {} and not record.exists()
-        await _launch(server, {"agent": "antigravity", "projectPath": str(project), "term_id": "main-3", "register": True})
-        term = server.temp_terminals["main-3"]
-        term.close()
+        assert server.temp_terminals == {} and installs == []
+        await _launch(server, {"agent": "antigravity", "projectPath": str(project), "term_id": "main-3", "install": True})
+        server.temp_terminals["main-3"].close()
         return responses
 
     (first_status, first), (second_status, second) = asyncio.run(scenario())
-    assert (first_status, first["code"], first["registration"]) == (409, "needs_registration", "missing")
-    assert first["command_line"] == agent_clis.shell_line([str(agy), "mcp", "add", "opalatex", "--", *COMMAND])
-    assert first["config_path"] == str(home / ".gemini" / "config" / "mcp_config.json")
+    assert (first_status, first["code"], first["plugin"]) == (409, "needs_plugin", "missing")
+    assert first["command_lines"] == [agent_clis.shell_line(
+        [str(agy), "plugin", "install", str(agent_clis.plugin_dir("antigravity"))])]
+    assert installs == [str(agy)]
     assert second_status == 200 and second["command_line"] == agent_clis.shell_line([str(agy)])
-    assert record.read_text(encoding="utf-8").splitlines()[0].split() == ["mcp", "add", "opalatex", "--", *COMMAND]

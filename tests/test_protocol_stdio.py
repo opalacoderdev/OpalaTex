@@ -13,9 +13,17 @@ from types import SimpleNamespace
 
 import pytest
 
-from opalatex.protocol_stdio import ensure_protocol_stdio, mcp_argv, recover_std_stream
+from opalatex.protocol_stdio import agent_hook_argv, ensure_protocol_stdio, mcp_argv, recover_std_stream
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def test_agent_hook_argv_recognises_the_command_and_skips_the_snap_flag():
+    """An agent's hook writes its JSON to the command's stdin, and Antigravity
+    reads its stdout: the windowed build gets them back as for `mcp`."""
+    assert agent_hook_argv(["agent-hook", "turn-end", "--agent", "claude"]) == ["turn-end", "--agent", "claude"]
+    assert agent_hook_argv(["--gui", "agent-hook"]) == []
+    assert agent_hook_argv(["mcp"]) is None
 
 
 def test_mcp_argv_recognises_the_command_and_skips_the_snap_flag():

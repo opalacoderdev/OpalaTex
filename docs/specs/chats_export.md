@@ -1,17 +1,18 @@
 # Conversation files in a mirrored project — normative specification
 
 Status: implemented. Export format version **1**, device journal format
-version **1**.
+version **1**, external agent conversation format version **1**.
 
 A mirrored project carries its conversations as files, because the database
 that holds them (`~/.opalatex/sessions.db`) is shared by every project on a
-machine and cannot be mirrored (see [cloud_sync.md](cloud_sync.md)). Two kinds
+machine and cannot be mirrored (see [cloud_sync.md](cloud_sync.md)). Three kinds
 of file exist, and they have different writers:
 
 | File | Written by | Read by |
 | --- | --- | --- |
 | `.opalatex/session/chats.json` — the **export** | every desktop, after merging | desktops, the mobile app |
 | `.opalatex/session/devices/<device id>.json` — a **device journal** | exactly one device (the mobile app) | desktops, other devices |
+| `.opalatex/session/external/<agent>-<session>.json` — an **external agent's conversation** (§7) | the desktop the agent ran on | the mobile app |
 
 This document is the contract between those writers. The normative sources are
 [`opalatex/cloud/chats.py`](../../opalatex/cloud/chats.py) for the desktop and
@@ -196,3 +197,59 @@ desktops before there was a phone.
 | A device writing `chats.json` | §1. |
 | Attachments from a device | The app sends text only; `attachments` is always `"[]"`. Adding them needs the attachment cache (`attachment_cache`) to travel, which it does not. |
 | Renaming a chat from a device | An existing chat keeps each machine's row; a rename would need a last-writer-wins field. |
+
+## 7. External agents' conversations — `external/<agent>-<session>.json`
+
+A copy of one session of a coding agent that runs in a terminal (Claude Code,
+Antigravity CLI), made by the desktop where it ran when the user shares those
+conversations with the mobile app ([external_agents.md](external_agents.md)).
+Normative sources: [`opalatex/external_transcripts.py`](../../opalatex/external_transcripts.py)
+and [`mobile/src/project/external.js`](../../mobile/src/project/external.js).
+
+### 7.1 Path and writer
+
+`.opalatex/session/external/<agent>-<session>.json`, where `<agent>` is
+`claude` or `antigravity` and `<session>` is the agent's session id, which
+MUST match `^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$` (anything else is refused, so
+an id cannot name a path). Exactly one writer: the desktop the agent ran on,
+which rewrites the whole file atomically at the end of each turn. No other
+desktop or device writes it, and nothing merges it: it never enters
+`sessions.db`, the export or a journal. It travels with the export and the
+journals under the same `include_chats` switch, and a local deletion
+propagates as any file's does.
+
+### 7.2 Format
+
+```json
+{
+  "version": 1,
+  "agent": "claude",
+  "agent_label": "Claude Code",
+  "session": "47807a2b-…",
+  "title": "First line of the first user message, at most 80 characters",
+  "started_at": "2026-12-09T15:08:20.123456+00:00",
+  "updated_at": "2026-12-09T15:08:27.765213+00:00",
+  "source_format": "claude-code-jsonl",
+  "skipped_records": 0,
+  "truncated": false,
+  "messages": [
+    {"id": "…", "role": "user", "content": "…", "created_at": "…", "tools": []},
+    {"id": "…", "role": "assistant", "content": "…", "created_at": "…",
+     "tools": ["Read main.tex", "Edit main.tex"]}
+  ]
+}
+```
+
+- Timestamps follow §2.1. `source_format` is `claude-code-jsonl` or
+  `antigravity-transcript-jsonl`.
+- `role` is `user` or `assistant`; consecutive assistant messages are merged.
+  `tools` lists one line per tool call of that answer: the tool's name and, when
+  an argument is a path, the path relative to the project (`.../<name>` outside
+  it).
+- The file MUST NOT contain tool output, reasoning, command lines or file
+  contents.
+- `skipped_records` counts source records the reader did not recognise;
+  `truncated` is true when only a source with truncated fields was available.
+- A reader MUST refuse a `version` greater than it knows and say so, and MUST
+  treat the conversation as read-only. Continuing it is a new chat of the
+  reader's own (on the phone, a journal chat branched from a copy).

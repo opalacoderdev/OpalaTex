@@ -960,7 +960,7 @@
     "externalAgents": "Agentes externos (MCP)",
     "externalAgentsEnabled": "Permitir que agentes de programação deste computador controlem esta janela",
     "externalAgentsHint": "Agentes como Claude Code e Antigravity CLI se conectam pelo servidor MCP \"opalatex mcp\", iniciado na pasta do projeto. Eles podem abrir e fechar abas, mudar o layout, mostrar uma linha LaTeX no PDF, e ler as abas abertas, o cursor e a seleção (e, quando pedirem, o texto da aba em foco), o painel Problemas e o terminal principal. Compilar o documento, que grava o PDF, só acontece depois que você aprova nesta janela. Fora isso, não podem alterar arquivos pelo OpalaTex. Desligado por padrão.",
-    "externalAgentsRegister": "Registre o servidor uma vez no seu agente (execute em um terminal):",
+    "externalAgentsRegister": "Ou registre só o servidor, sem checkpoints (execute uma vez num terminal):",
     "sandboxTitle": "Docker Sandbox",
     "sandboxStatusReady": "Pronto",
     "sandboxStatusIssue": "Requer Atenção",
@@ -2288,16 +2288,16 @@
     "enableAccessTitle": "Acesso de agentes externos",
     "turnOn": "Ligar",
     "enableFailed": "Não foi possível ligar o acesso de agentes externos.",
-    "register": "O {{agent}} não tem configuração MCP por sessão, então o OpalaTex precisa registrar seu servidor uma vez na configuração de usuário do {{agent}} ({{path}}), executando:\n\n{{command}}\n\nO registro passa a valer para todas as sessões do {{agent}}; numa pasta que não seja um projeto aberto no OpalaTex, o servidor não inicia e informa o motivo. Registrar?",
-    "replaces": "Isso substitui a entrada \"opalatex\" existente.",
-    "registerTitle": "Registrar o OpalaTex no {{agent}}",
-    "registerOk": "Registrar",
     "tooManyTerminals": "Feche um terminal antes: o painel comporta no máximo 3.",
     "failedTitle": "Não foi possível abrir o {{agent}}",
     "buttonTitle": "Abrir um agente de programação em um novo terminal, conectado ao OpalaTex",
     "looking": "Procurando agentes instalados…",
     "notFoundHint": "{{command}} não foi encontrado no PATH do terminal",
-    "notInstalled": "não encontrado"
+    "notInstalled": "não encontrado",
+    "plugin": "O OpalaTex se conecta ao {{agent}} por um plugin instalado no {{agent}}. Ele traz o servidor MCP do OpalaTex e os hooks que tiram um checkpoint de cada turno do {{agent}}, para o Review mostrá-los e poder desfazê-los. Vale para toda sessão do {{agent}}, aberta pelo OpalaTex ou por qualquer terminal; onde nenhuma janela do OpalaTex tem a pasta aberta, ele não faz nada. O OpalaTex o instala rodando:\n\n{{commands}}\n\nVocê pode removê-lo em Configurações > Agentes externos. Instalar?",
+    "pluginReplaces": "Isso substitui o plugin do OpalaTex que o {{agent}} tem agora, que está desativado ou desatualizado.",
+    "pluginTitle": "Instalar o plugin do OpalaTex no {{agent}}",
+    "pluginOk": "Instalar"
   },
   "externalApproval": {
     "prompt": "Um agente externo (pelo servidor MCP do OpalaTex) quer executar {{tool}} neste projeto.{{details}}\n\nPermitir? \"Sempre Permitir\" vale para {{tool}} neste projeto até o acesso de agentes externos ser desligado ou o OpalaTex reiniciar."
@@ -2485,5 +2485,30 @@
         "body": "O botão Tutorial (o capelo) na barra lateral abre uma conversa que já conhece o OpalaTex, com um menu de perguntas prontas. As respostas do menu funcionam mesmo antes de você configurar um modelo."
       }
     }
+  },
+  "agentPlugins": {
+    "title": "Plugin do OpalaTex em cada agente: o servidor e um checkpoint do Review a cada turno, em toda sessão do agente, aberta pelo OpalaTex ou por qualquer terminal.",
+    "installed": "Plugin instalado: checkpoints em toda sessão.",
+    "missing": "Plugin não instalado.",
+    "disabled": "Plugin instalado, mas desativado no {{agent}}.",
+    "outdated": "Plugin desatualizado (o OpalaTex mudou de lugar ou foi atualizado): instale de novo.",
+    "notFound": "O {{agent}} não foi encontrado no PATH do terminal.",
+    "unknown": "Não foi possível ler os plugins do {{agent}}.",
+    "install": "Instalar plugin",
+    "reinstall": "Instalar de novo",
+    "remove": "Remover",
+    "working": "Trabalhando…",
+    "failedTitle": "Agentes externos",
+    "removeQuestion": "Remover o plugin do OpalaTex do {{agent}}? O OpalaTex roda:\n\n{{commands}}\n\nDepois disso, os turnos do {{agent}} deixam de ter checkpoints, e as sessões não abertas pelo OpalaTex deixam de se conectar a ele.",
+    "removeTitle": "Remover o plugin do OpalaTex do {{agent}}",
+    "share": "Compartilhar as conversas dos agentes externos com o app mobile",
+    "shareHint": "Copia seus pedidos, as respostas e uma linha por ferramenta para dentro do projeto, que a sincronização envia ao seu Google Drive. Nunca a saída das ferramentas, o raciocínio, linhas de comando ou conteúdo de arquivos. Desligado por padrão.",
+    "shareQuestion": "Quando um agente externo termina um turno num projeto aberto no OpalaTex, o OpalaTex copia a conversa daquela sessão para dentro do projeto (.opalatex/session/external/), e a sincronização na nuvem a envia ao seu Google Drive para o app mobile mostrá-la.\n\nO que vai: seus pedidos, as respostas do agente e uma linha por ferramenta usada, com o arquivo em que ela trabalhou.\nO que não vai: o que as ferramentas devolveram, o raciocínio do agente, linhas de comando e conteúdo de arquivos.\n\nExige a sincronização com \"Conversas e histórico\" ligada. Só as conversas daqui em diante são copiadas. Desligar interrompe novas cópias; não apaga as que já subiram (use \"Remover conversas compartilhadas\" para isso). Ligar?",
+    "shareTitle": "Compartilhar as conversas dos agentes com o app mobile",
+    "shareOk": "Ligar",
+    "shareError": "A última conversa não foi copiada: {{error}}",
+    "removeSharedQuestion": "Apagar deste projeto as cópias das conversas dos agentes externos (.opalatex/session/external/)? A próxima sincronização as apaga também do Google Drive, e o app mobile deixa de mostrá-las. Os registros dos próprios agentes neste computador não são tocados.",
+    "removeSharedTitle": "Remover conversas compartilhadas",
+    "removedShared": "{{count}} conversas compartilhadas removidas deste projeto."
   }
 }

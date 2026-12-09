@@ -960,7 +960,7 @@
     "externalAgents": "External agents (MCP)",
     "externalAgentsEnabled": "Let coding agents on this computer control this window",
     "externalAgentsHint": "Agents such as Claude Code and Antigravity CLI connect through the MCP server \"opalatex mcp\", started from the project folder. They can open and close tabs, change the layout, show a LaTeX line in the PDF, and read the open tabs, the cursor and selection (and, when they ask, the text of the focused tab), the Problems panel and the main terminal. Compiling the document, which writes the PDF, runs only after you approve it in this window. They cannot otherwise change files through OpalaTex. Off by default.",
-    "externalAgentsRegister": "Register the server once in your agent (run in a terminal):",
+    "externalAgentsRegister": "Or register only the server, without checkpoints (run once in a terminal):",
     "sandboxTitle": "Docker Sandbox",
     "sandboxStatusReady": "Ready",
     "sandboxStatusIssue": "Needs Attention",
@@ -2235,16 +2235,16 @@
     "enableAccessTitle": "External agent access",
     "turnOn": "Turn on",
     "enableFailed": "Could not turn on external agent access.",
-    "register": "{{agent}} has no per-session MCP setting, so OpalaTex must register its server once in {{agent}}'s user configuration ({{path}}), by running:\n\n{{command}}\n\nIt then applies to every {{agent}} session; in a folder that is not a project open in OpalaTex, the server does not start and says why. Register it?",
-    "replaces": "This replaces the existing \"opalatex\" entry.",
-    "registerTitle": "Register OpalaTex in {{agent}}",
-    "registerOk": "Register",
     "tooManyTerminals": "Close a terminal first: the panel holds at most 3.",
     "failedTitle": "Could not open {{agent}}",
     "buttonTitle": "Open a coding agent in a new terminal, connected to OpalaTex",
     "looking": "Looking for installed agents…",
     "notFoundHint": "{{command}} was not found on the terminal's PATH",
-    "notInstalled": "not found"
+    "notInstalled": "not found",
+    "plugin": "OpalaTex connects to {{agent}} through a plugin installed in {{agent}}. It holds OpalaTex's MCP server and the hooks that take a checkpoint of each of {{agent}}'s turns, so Review shows them and can undo them. It applies to every {{agent}} session, started from OpalaTex or from any terminal; where no OpalaTex window has the folder open, it does nothing. OpalaTex installs it by running:\n\n{{commands}}\n\nYou can remove it in Settings > External agents. Install it?",
+    "pluginReplaces": "This replaces the OpalaTex plugin {{agent}} has now, which is disabled or out of date.",
+    "pluginTitle": "Install the OpalaTex plugin in {{agent}}",
+    "pluginOk": "Install"
   },
   "externalApproval": {
     "prompt": "An external agent (through OpalaTex's MCP server) wants to run {{tool}} on this project.{{details}}\n\nAllow it? \"Always Allow\" applies to {{tool}} in this project until external agent access is turned off or OpalaTex restarts."
@@ -2432,5 +2432,30 @@
         "body": "The Tutorial button (the graduation cap) in the side bar opens a conversation that already knows OpalaTex, with a menu of ready questions. The menu answers work even before you set up a model."
       }
     }
+  },
+  "agentPlugins": {
+    "title": "OpalaTex plugin in each agent: the server and a Review checkpoint of every turn, in every session of the agent, started from OpalaTex or from any terminal.",
+    "installed": "Plugin installed: checkpoints in every session.",
+    "missing": "Plugin not installed.",
+    "disabled": "Plugin installed but disabled in {{agent}}.",
+    "outdated": "Plugin out of date (OpalaTex moved or was updated): install it again.",
+    "notFound": "{{agent}} was not found on the terminal's PATH.",
+    "unknown": "Could not read {{agent}}'s plugins.",
+    "install": "Install plugin",
+    "reinstall": "Install again",
+    "remove": "Remove",
+    "working": "Working…",
+    "failedTitle": "External agents",
+    "removeQuestion": "Remove the OpalaTex plugin from {{agent}}? OpalaTex runs:\n\n{{commands}}\n\nAfter that, {{agent}}'s turns are no longer checkpointed, and sessions not opened from OpalaTex no longer connect to it.",
+    "removeTitle": "Remove the OpalaTex plugin from {{agent}}",
+    "share": "Share external agents' conversations with the mobile app",
+    "shareHint": "Copies your messages, the answers and one line per tool into the project, which the cloud sync uploads to your Google Drive. Never tool output, reasoning, command lines or file contents. Off by default.",
+    "shareQuestion": "When an external agent ends a turn in a project open in OpalaTex, OpalaTex copies that session's conversation into the project (.opalatex/session/external/), and the cloud sync uploads it to your Google Drive so the mobile app can show it.\n\nCopied: your messages, the agent's answers, and one line per tool it used, with the file it worked on.\nNot copied: what the tools returned, the agent's reasoning, command lines and file contents.\n\nIt needs the cloud sync with \"Conversations and history\" on. Only conversations from now on are copied. Turning this off stops new copies; it does not delete the ones already uploaded (use \"Remove shared conversations\" for that). Turn it on?",
+    "shareTitle": "Share agents' conversations with the mobile app",
+    "shareOk": "Turn on",
+    "shareError": "The last conversation was not copied: {{error}}",
+    "removeSharedQuestion": "Delete the copies of external agents' conversations from this project (.opalatex/session/external/)? The next cloud sync deletes them from Google Drive too, and the mobile app stops showing them. The agents' own records on this computer are not touched.",
+    "removeSharedTitle": "Remove shared conversations",
+    "removedShared": "{{count}} shared conversations removed from this project."
   }
 }

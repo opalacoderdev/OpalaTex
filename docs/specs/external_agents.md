@@ -1,22 +1,30 @@
 # External agents over MCP — decisions and current state
 
-Status: **phases 1–3 implemented, phase 4 in part**: window command
-channel, discovery file and token, the stdio MCP server `opalatex mcp`, the
-token-authenticated external endpoints, the settings section, the "open in
-terminal" button, the live `get_window_state`, and the approval of external
-calls with `compile_latex` as the first tool that needs it. Verified by
-`tests/test_external_access.py`, `tests/test_external_agents_mcp.py` (end to
-end with the MCP SDK's own client starting `opalatex mcp` over stdio,
-including an approved compile), `tests/test_agent_clis.py`,
-`tests/test_agenticblocks_mcp_server.py`, and **by hand with Claude Code in
-the desktop window on Ubuntu (2026-11-24)**: `claude --mcp-config` /
-`claude mcp add`, tools listed, a file opened and the layout changed; then the
-"open in terminal" button. Since 2026-11-25, also checkpoints of Claude
-Code's turns (`opalatex/external_turns.py`, `opalatex agent-hook`,
-`tests/test_external_turns.py`, end to end with the real command against a
-running server). **Not yet verified**: the approval dialog in the window,
-Claude Code actually running the hooks of the button's `--settings` file,
-`agy` as a client, Windows, macOS -- see *Open items*. The snap is not
+Status: **phases 1–3 implemented, phase 4 in part, phase 5 implemented**:
+window command channel, discovery file and token, the stdio MCP server
+`opalatex mcp`, the token-authenticated external endpoints, the settings
+section, the "open in terminal" button, the live `get_window_state`, and the
+approval of external calls with `compile_latex` as the first tool that needs
+it. Verified by `tests/test_external_access.py`,
+`tests/test_external_agents_mcp.py` (end to end with the MCP SDK's own client
+starting `opalatex mcp` over stdio, including an approved compile),
+`tests/test_agent_clis.py`, `tests/test_agenticblocks_mcp_server.py`, and **by
+hand with Claude Code in the desktop window on Ubuntu (2026-11-24)**:
+`claude --mcp-config` / `claude mcp add`, tools listed, a file opened and the
+layout changed; then the "open in terminal" button. Since 2026-11-25, also
+checkpoints of Claude Code's turns (`opalatex/external_turns.py`,
+`opalatex agent-hook`, `tests/test_external_turns.py`). Since 2026-12-09
+(phase 5), **OpalaTex's plugin in Claude Code and in Antigravity CLI**, which
+checkpoints the turns of every session of either agent, and the **agents'
+conversations on the phone** (off by default). Phase 5 was checked end to end
+on Windows on 2026-12-09 with Claude Code 2.1.340 and `agy` 1.5.27: both
+plugins installed with the agents' own commands into an isolated OpalaTex
+home, one `-p` session of each started outside OpalaTex in a project open in
+a (simulated) window, one Review row per agent ("Claude Code", "Antigravity
+CLI"), both conversations exported with tool lines and nothing else, both
+plugins removed. **Not yet verified**: the approval dialog in the window,
+interactive sessions (Esc in `agy`, folder trust), the frozen Windows
+executable run by `agy`'s wrapper, macOS -- see *Open items*. The snap is not
 supported (see *Open items*).
 The architecture section is §2.34 of [PROJECT_DESIGN.md](../../PROJECT_DESIGN.md).
 
@@ -48,22 +56,30 @@ IDE's terminal already connected to that server is a convenience on top
 | `get_editor_state` | **Not exposed.** It reads what the window staged at the start of the built-in agent's turn, which says nothing current to a caller outside any turn. External agents get **`get_window_state`** instead: a live window command (`get_editor_state` in `ideCommands.js`) answering tabs, focused file, unsaved flag, Monaco cursor and selection, and the live buffer on request (each capped at 100,000 characters). It is not in the built-in agent's tool list, which is unchanged. |
 | Opening an agent from the window | A bot button beside the terminal panel's "+" lists Claude Code and Antigravity CLI, each found or not. Choosing one opens a new tab (`main-N`, counted in the panel's limit of 3) in the project and types the CLI's command there; the tab is added only once the shell exists, so its stream attaches to that shell. With the access off, the user is asked to turn it on first; declining changes nothing. Closing an agent's tab ends its session (`/api/terminal/temp/kill`); plain shell tabs keep their existing behaviour. |
 | Finding the CLI | On the `PATH` of the terminal's own shell (an interactive `/bin/bash`, asked for its `PATH`; the process's `PATH` on Windows), not the window process's, which a desktop launch lacks `~/.local/bin` and the like on. Not found: the button says so and that the command must run in a new terminal; inside a snap it adds that the confinement may hide hidden home folders. |
-| Claude Code's configuration | Per session: `claude --mcp-config <opalatex home>/external_access/claude-mcp.json`, a file OpalaTex writes (the command only, no secret). Nothing is written into Claude Code's configuration. If the user also registered `opalatex` there from Settings, both name the same command. |
-| Antigravity's configuration | `agy --settings` rejects `mcpServers` (verified), so the server is registered once in agy's user configuration, by running `agy mcp add opalatex -- <command>` -- agy's own command, never an edit of its file -- **only after the user agreed** in a dialog that names the file and the command, and says that it replaces an existing `opalatex` entry when there is one. The registration is checked against the file afterwards. An entry that is disabled or names another command counts as not registered. |
+| Claude Code's configuration | With OpalaTex's plugin installed (below), nothing per session: the plugin brings the server and the hooks, so `claude` started anywhere -- from the bot button or by hand -- connects and is checkpointed. Without it, a session opened from the bot button gets `--mcp-config <opalatex home>/external_access/claude-mcp.json` and `--settings <opalatex home>/external_access/claude-settings.json` (the command only, no secret), for that session only. |
+| Antigravity's configuration | `agy --settings` rejects both `mcpServers` and `hooks` (verified), so Antigravity CLI is connected only through OpalaTex's plugin. The bot button's first launch answers `needs_plugin` with the exact commands, and the plugin is installed **only after the user agreed**. An older `agy mcp add opalatex` entry is removed in the same step (`agy mcp remove opalatex`, said in the question), so the server is not configured twice. |
 | Which project a call acts on | The call's own (`tools.project_path_for_call`, a context variable read by `get_project_path`), never the module globals a running turn has bound. The project must be open in a window that listens for external commands; otherwise the call is refused before any tool runs. |
 | Where `opalatex mcp` sends a call | To the instance whose window has the innermost project containing the CLI's working directory (or `--project`). Resolved at start; with no instance or no such project, the server exits with what to do on stderr. An instance that stops answering mid-session is looked up again once (same project, same request); otherwise the call is a tool error. |
-| How the user registers the server | Settings > External agents shows, once the access is on, the exact `claude mcp add opalatex -- <command>` and `agy mcp add opalatex <command>` lines for this installation (`external_access.mcp_command`: the frozen executable, `main.py` of a checkout, `-m opalatex.cli`, or `/snap/bin/<snap>`; never `pythonw.exe`, which may have no stdio). The user runs them; OpalaTex writes nothing into an agent's configuration. |
+| How the user registers the server | Settings > External agents shows, once the access is on, the exact `claude mcp add opalatex -- <command>` and `agy mcp add opalatex <command>` lines for this installation (`external_access.mcp_command`: the frozen executable, `main.py` of a checkout, `-m opalatex.cli`, or `/snap/bin/<snap>`; never `pythonw.exe`, which may have no stdio). The user runs them; OpalaTex writes nothing into an agent's configuration. Those lines register the server only, without checkpoints; the plugin is the way to get both. |
 | Commands that do not need the window | Not in phase 1/2. The external agent already edits files itself; the value is what only OpalaTex has (the window, Tectonic + SyncTeX, Problems, chats). |
 | Approval of an external call | A tool that is not safe (`tools.TOOL_SAFETY`, from each `opalatex_tool`'s `is_safe`) runs for an external agent only after the user approved it **in the OpalaTex window**, whatever the external agent's own permission settings (OpalaTex cannot see them; `--dangerously-skip-permissions` exists). The dialog is the built-in agent's `ConfirmModal` (Yes / No / Always Allow), in a state of its own so it never replaces a question of the built-in agent, naming the tool and its arguments and saying it comes from an external agent. Arguments are validated first, so an invalid call is never put to the user. |
 | What the chat's mode means for an external call | Nothing. Plan/edit/auto and the remembered answers (`_DENIED_TOOLS`, `allowed_tools`) belong to the built-in agent's turn; an external call neither reads nor changes them (`tools.external_call_approved`, a context variable the permission wrapper reads first; unset for the built-in agent). |
 | "Always Allow" | Per tool and project, in memory, until external access is turned off or the application restarts. "No" is not remembered: the next call asks again. |
 | An unanswered approval | A refusal. The dialog closes itself after 5 minutes (`APPROVAL_TIMEOUT`) and the call fails with "did not approve"; requests wait one at a time, in order. `opalatex mcp` waits up to 30 minutes for a call (an approval and a first compile). |
 | An external compile | `compile_latex` itself (Tectonic, the same messages); its `latex_compiled` event goes to the window's own stream (`ide_control.publish_ide_event`, through the call's channel, from the tool's worker thread), so the PDF pane reloads and Problems fills as for the built-in agent. The main file is the one stored for the call's project (`project.stored_main_file`, what the Compile button reads), not the built-in agent's last session's. |
-| Checkpoints of an external agent's turns | Only where the agent runs a command at each turn boundary and OpalaTex starts the session: **Claude Code opened from the bot button**. Its `--settings` file (`<opalatex home>/external_access/claude-settings.json`, `agent_clis.claude_hook_settings`, for that session only, merged by Claude Code with the user's own hooks) runs, in exec form (`command` plus `args`, no shell), `opalatex agent-hook turn-start` on `UserPromptSubmit`, `turn-end` on `Stop` and `session-end` on `SessionEnd`. The command reads the hook's JSON (`session_id`, `cwd`; `CLAUDE_PROJECT_DIR` first), finds the instance as `opalatex mcp` does and posts `POST /api/external/turn` with the token. `external_turns.ExternalTurns` keeps one `vcs.AsyncAgentTurnCheckpoint` open per (project, session), labelled "Claude Code", and on its end publishes `checkpoint_finalized` to the window's stream (Review refreshes, open tabs of the changed files reload). Review shows the label next to "Agent checkpoint". |
-| An interrupted external turn | Claude Code runs no `Stop` hook when the user interrupts; the next `turn-start` of the session closes the open turn first, so its changes keep a row of their own. `SessionEnd`, turning the access off and the server stopping close open turns too. |
-| The hook never blocks the agent | Nothing on stdout (a `UserPromptSubmit` hook's stdout is added to the prompt); a failure is a line on stderr and exit code 1, a non-blocking hook error; never exit code 2, which blocks the prompt. Timeouts: 30 s (`UserPromptSubmit`'s own limit), 60 s, and 30 s for `SessionEnd`, whose hooks otherwise share 1.5 s. |
-| Which turns are taken | Only on a project open in a window that listens for external agents (409 otherwise), and none under the `none` Git strategy, as for the built-in agent. Agents other than Claude Code (`external_turns.AGENT_LABELS`) are refused. |
+| Checkpoints of an external agent's turns | Through each agent's hooks, which come from OpalaTex's plugin (or, for a Claude Code session opened from the bot button without the plugin, from its `--settings` file, `agent_clis.claude_hook_settings`). Claude Code runs, in exec form (`command` plus `args`, no shell), `opalatex agent-hook turn-start` on `UserPromptSubmit`, `turn-end` on `Stop` and `session-end` on `SessionEnd`; Antigravity CLI runs `turn-start` on `PreInvocation` and `turn-end` on `Stop`, through the plugin's wrapper. The command reads the hook's JSON (Claude Code: `session_id`, `cwd`, `transcript_path`, `CLAUDE_PROJECT_DIR` first; `agy`: `rootConversationId` or `conversationId`, `cwd` or `workspacePaths[0]`, `transcriptPath`), finds the instance as `opalatex mcp` does and posts `POST /api/external/turn` with the token. `external_turns.ExternalTurns` keeps one `vcs.AsyncAgentTurnCheckpoint` open per (project, session), labelled with the agent (`AGENT_LABELS`), and on its end publishes `checkpoint_finalized` to the window's stream (Review refreshes, open tabs of the changed files reload). Review shows the label next to "Agent checkpoint". |
+| An interrupted external turn | Claude Code runs no `Stop` hook when the user interrupts; the next `turn-start` of the session closes the open turn first, so its changes keep a row of their own. `SessionEnd`, turning the access off and the server stopping close open turns too. Antigravity CLI runs `Stop` with `terminationReason: USER_CANCELED` (from its embedded documentation; not yet seen interactively) and has no session end. |
+| The hook never blocks the agent | Nothing on stdout (a `UserPromptSubmit` hook's stdout is added to the prompt); a failure is a line on stderr and exit code 1, a non-blocking hook error; never exit code 2, which blocks the prompt. Timeouts: 30 s (`UserPromptSubmit`'s own limit), 60 s, and 30 s for `SessionEnd`, whose hooks otherwise share 1.5 s. For `agy`, whose hooks must print JSON, the command always prints `{}` and nothing else. |
+| Which turns are taken | Only on a project open in a window that listens for external agents, and none under the `none` Git strategy, as for the built-in agent. `agy` runs `PreInvocation` before every model call: only `invocationNum == 0` starts a turn, and events of subagents (`conversationId` other than `rootConversationId`) are skipped before anything is imported. Agents other than those in `external_turns.AGENT_LABELS` are refused. |
 | An external turn while another agent works | Not prevented. The checkpoints are snapshots of the whole project, so a turn's diff (and its undo) also holds the built-in agent's or another session's concurrent changes; the guide says to let one agent work at a time. Refusing the prompt would block the agent, which a hook must not do. |
+| Installing the plugin | With the agent's own commands, never by editing its files, only after the user saw them (the bot button's question for `agy`, Settings > External agents for both; the endpoints require `consent: true`): `claude plugin install opalatex --marketplace <opalatex home>/external_access/plugins/claude --scope user` and `agy plugin install <opalatex home>/external_access/plugins/antigravity/opalatex`. The files are generated on every use and hold no secret; the state is read back from the agent's `plugin list --json` afterwards, and a failure says which command failed and why. Removing it runs `plugin uninstall` (and, for Claude Code, `plugin marketplace remove`). |
+| A plugin that no longer matches | `different`: disabled in the agent, loaded from another folder, or out of date (OpalaTex moved, or the generated files changed). Settings offers to install it again; the launch of `agy` asks again. |
+| The hook where OpalaTex is not | The plugin runs in every session of the agent, so it must be harmless elsewhere: no running OpalaTex with a window on the project (`external_mcp.NotOpen`) or a 409 from the window check ends the command with 0 and no output. Any other failure (checkpoint not taken, instance unreachable) is still a line on stderr and exit code 1. |
+| The agents' conversations on the phone | **Off by default** (`share_transcripts` in `external_access.json`; `GET|POST /api/settings/external-transcripts`), and turned on only after a question that says what is copied, where it goes (the user's Google Drive, through the cloud sync with "Conversations and history" on) and what is not. On, the end of each turn whose hook named the transcript rewrites `.opalatex/session/external/<agent>-<session>.json` ([chats_export.md](chats_export.md) §7), in a task that does not hold the hook's answer. Off stops new copies and deletes nothing; "Remove shared conversations" deletes the project's folder (`POST /api/settings/external-transcripts/remove`) and the sync deletes the remote copies. No backfill: a session appears from its next turn. |
+| What is copied of a conversation | The user's messages, the answers' text and one line per tool (its name and a project-relative file when an argument is a path; `server.tool` for `agy`'s MCP calls). Never tool output, reasoning (`thinking`), command lines or file contents. Claude Code: `user`/`assistant` records, skipping sidechains, meta, compact summaries and `tool_result`; segments of one answer merge by `message.id`. `agy`: `USER_INPUT` (the `<USER_REQUEST>`) and `PLANNER_RESPONSE`, from `transcript_full.jsonl` (the `transcript.jsonl` beside it truncates fields; read only when the full one is missing, and then marked `truncated`). |
+| Which files are read | Only a `.jsonl` under the agent's own transcript root once resolved (`~/.claude/projects/`, `~/.gemini/antigravity-cli/brain/`; `external_transcripts.checked_transcript_path`), so the token's endpoint cannot be used to copy an arbitrary file to the cloud. |
+| Formats that are not contracts | Neither transcript format is documented as stable. Unknown records are counted (`skipped_records`); a file with nothing recognisable fails with a diagnostic, kept for Settings (`last_transcript_error`) and logged, never exported empty. |
+| When the copy is made | At the end of a turn only: Claude Code writes its transcript after the first `UserPromptSubmit` hook (seen 2026-12-09: the file did not exist at the first turn's start), and an interrupted turn is in the next end's copy. |
 | Concurrent built-in and external control | Allowed for the safe window tools (each command is a short round trip). The window logs which party sent each command. |
 
 ## Phases
@@ -87,9 +103,16 @@ IDE's terminal already connected to that server is a convenience on top
    Checkpoints of Claude Code's turns through its hooks (done:
    `opalatex/external_turns.py`, `opalatex/agent_hook.py`,
    `POST /api/external/turn`, `agent_clis.claude_hook_settings`).
-   Not built: more tools that need approval (chats, checkpoint review),
-   more safe ones (SyncTeX inverse navigation, panels), and checkpoints of
-   Antigravity CLI's turns.
+   Not built: more tools that need approval (chats, checkpoint review) and
+   more safe ones (SyncTeX inverse navigation, panels).
+5. **Plugins, Antigravity CLI's turns, conversations on the phone** (done,
+   2026-12-09): `agent_clis.plugin_files` / `plugin_state` /
+   `install_plugin` / `uninstall_plugin`, `GET /api/external-agents/plugins`,
+   `POST /api/external-agents/plugins/install|uninstall`, `needs_plugin` in
+   the launch, the silent hook, `agy`'s hook input and `{}` output,
+   `opalatex/external_transcripts.py`, the settings endpoints and switch,
+   `cloud/state.is_external_transcript` and the scanner's `chats` gate, the
+   mobile app's read-only external chats (0.4.0).
 
 ## Verified facts this design rests on
 
@@ -118,6 +141,32 @@ IDE's terminal already connected to that server is a convenience on top
   stated on the page; verified 2026-11-29 with Claude Code 2.1.332 on Linux
   (`claude -p --settings`, an exec-form `UserPromptSubmit` hook under a path
   with a space received `a\b c` and `$HOME` literally).
+- `agy` 1.5.27 (Windows, 2026-12-09; its embedded documentation and a
+  spike plugin that logged its input): `agy --settings '{"hooks": ...}'`
+  fails with `unknown setting "hooks"`. A plugin is a folder with
+  `plugin.json`, `mcp_config.json` and `hooks.json` (named hooks at the top
+  level), installed by `agy plugin install <folder>`, which copies it.
+  `UserPromptSubmit` is not accepted; `PreInvocation` runs before every model
+  call with `invocationNum` (0 for a turn's first), `Stop` carries
+  `terminationReason`. The input has `conversationId`, `rootConversationId`
+  (subagents fire hooks too), `cwd`, `workspacePaths` and `transcriptPath`;
+  `PLUGIN_ROOT` and `PLUGIN_DATA` are in the environment. The command runs
+  through `cmd /c` on Windows (`sh -c` elsewhere); a plugin's command must be
+  a bare name or a path inside the plugin, and on Windows `./x.cmd` and
+  `x.cmd` fail (`NoDefaultCurrentDirectoryInExePath`) while
+  `"%PLUGIN_ROOT%\x.cmd"` runs. Stdout must be JSON. The conversation is in
+  `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/`:
+  `transcript.jsonl` truncates fields, `transcript_full.jsonl` does not.
+- Claude Code 2.1.340 (Windows, 2026-12-09): a local marketplace
+  (`.claude-plugin/marketplace.json`) installed with
+  `claude plugin install <name> --marketplace <folder> --scope user` is
+  loaded in place (`readFromFolder` in `plugin list --json`); its
+  `hooks/hooks.json` in exec form and `.mcp.json` work in a session started
+  by hand (`claude -p` outside OpalaTex took both checkpoints). The
+  transcript (`~/.claude/projects/<folder>/<session>.jsonl`, named by the
+  hook's `transcript_path`) does not exist yet at the first
+  `UserPromptSubmit` and is complete at `Stop`.
+
 - Closing a terminal tab's session (`TerminalSession.close`) also ends a
   foreground program started in it (verified with `sleep`).
 
@@ -147,11 +196,21 @@ IDE's terminal already connected to that server is a convenience on top
   `main.py` gives the window. Covered by tests on Linux (the reopening with a
   stand-in handle; the diagnostic end to end); not yet run on Windows with a
   real client.
-- **Antigravity CLI's turns**: the `agy` binary carries hook event names
-  (`PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `SessionStart`) and
-  `agy --settings` takes per-session settings, but whether it accepts hooks
-  there, in which shape, and which event ends a response is unverified; its
-  turns are not checkpointed.
+- **Antigravity CLI's turns, interactively**: checkpoints verified with
+  `agy -p`. Not yet seen in an interactive session: Esc producing `Stop`
+  with `USER_CANCELED`, and whether hooks run in a folder `agy` has not been
+  told to trust. The hooks are synchronous, so a turn's start waits for the
+  checkpoint of a large project.
+- **The frozen Windows executable from `agy`'s wrapper**: the `.cmd` wrapper
+  runs `OpalaTex.exe agent-hook` through `cmd /c`; verified with a checkout
+  (`python main.py`), not with the installed release. `agent-hook` reopens
+  stdin and stdout like `opalatex mcp` (`protocol_stdio.agent_hook_argv`).
+- **The MCP server from `agy`'s plugin**: `mcp_config.json` is generated like
+  the one `agy mcp add` wrote, but no session has listed its tools yet.
+- **`claude plugin install` without a network**: not tried; a failure is
+  reported with Claude Code's own message.
+- **Transcript formats**: unofficial; an agent update may stop the copy
+  (Settings shows the last failure).
 - **Claude Code's hooks from the button's `--settings`**: they were shell
   lines, and on Windows Git Bash dropped the backslashes of the unquoted
   executable path (`C:UsersPichauAppDataLocalOpalaTexOpalaTex.exe: command

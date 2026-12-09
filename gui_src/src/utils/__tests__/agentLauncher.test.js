@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { launchAgentInTerminal, snapWarning } from '../agentLauncher.js';
+import { launchAgentInTerminal, pluginQuestion, snapWarning } from '../agentLauncher.js';
 
 const t = (key, fallback, values = {}) => fallback.replace(/{{(\w+)}}/g, (_, name) => String(values[name] ?? ''));
 const claude = { id: 'claude', label: 'Claude Code' };
@@ -87,8 +87,8 @@ test('outside the snap, the question has no snap warning', async () => {
   assert.ok(!ui.shown[0].includes(snapWarning(t)));
 });
 
-test('Antigravity is registered only after the user agrees to it', async () => {
-  const needs = { code: 'needs_registration', registration: 'missing', config_path: '/h/.gemini/config/mcp_config.json', command_line: 'agy mcp add opalatex -- x mcp' };
+test('Antigravity gets the plugin only after the user agrees to it', async () => {
+  const needs = { code: 'needs_plugin', plugin: 'missing', command_lines: ['agy plugin install /h/.opalatex/external_access/plugins/antigravity/opalatex'] };
   const declined = fakeBackend({
     'GET /api/settings/external-access': [[200, { enabled: true }]],
     'POST /api/external-agents/launch': [[409, needs]],
@@ -98,7 +98,7 @@ test('Antigravity is registered only after the user agrees to it', async () => {
     await launchAgentInTerminal({ agent: agy, ...target }, { fetchImpl: declined.fetchImpl, confirm: no.confirm, t }),
     { ok: false, cancelled: true },
   );
-  assert.deepEqual(no.asked, ['Register OpalaTex in Antigravity CLI']);
+  assert.deepEqual(no.asked, ['Install the OpalaTex plugin in Antigravity CLI']);
   assert.equal(declined.requests.length, 2);
 
   const agreed = fakeBackend({
@@ -107,7 +107,16 @@ test('Antigravity is registered only after the user agrees to it', async () => {
   });
   const result = await launchAgentInTerminal({ agent: agy, ...target }, { fetchImpl: agreed.fetchImpl, confirm: dialogs([true]).confirm, t });
   assert.equal(result.ok, true);
-  assert.deepEqual(agreed.requests[2][2], { agent: 'antigravity', projectPath: '/p/thesis', term_id: 'main-2', register: true });
+  assert.deepEqual(agreed.requests[2][2], { agent: 'antigravity', projectPath: '/p/thesis', term_id: 'main-2', install: true });
+});
+
+test('the plugin question shows the agent\'s own commands and says when it replaces one', () => {
+  const lines = ['agy plugin install /x/opalatex', 'agy mcp remove opalatex'];
+  const question = pluginQuestion(t, 'Antigravity CLI', lines, 'missing');
+  assert.ok(question.includes('agy plugin install /x/opalatex\nagy mcp remove opalatex'));
+  assert.ok(question.includes('every Antigravity CLI session'));
+  assert.ok(!question.includes('replaces'));
+  assert.ok(pluginQuestion(t, 'Antigravity CLI', lines, 'different').includes('This replaces the OpalaTex plugin'));
 });
 
 test('a refusal comes back with the backend\'s reason', async () => {

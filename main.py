@@ -41,9 +41,18 @@ def _ensure_utf8_stream(stream, fallback_name="devnull"):
 # protocol, so its streams are first reopened from the process's standard
 # handles, and the command stops with a diagnostic if there are none
 # (opalatex/protocol_stdio.py).
-from opalatex.protocol_stdio import mcp_argv as _mcp_argv, require_protocol_stdio as _require_protocol_stdio
+from opalatex.protocol_stdio import (
+    agent_hook_argv as _agent_hook_argv,
+    ensure_protocol_stdio as _ensure_protocol_stdio,
+    mcp_argv as _mcp_argv,
+    require_protocol_stdio as _require_protocol_stdio,
+)
 if _mcp_argv(sys.argv[1:]) is not None:
     _require_protocol_stdio("opalatex mcp")
+elif _agent_hook_argv(sys.argv[1:]) is not None:
+    # An agent's hook writes its JSON to stdin and may read stdout; without
+    # them the command reports the missing input itself (opalatex/agent_hook.py).
+    _ensure_protocol_stdio()
 
 sys.stdout = _ensure_utf8_stream(sys.stdout)
 sys.stderr = _ensure_utf8_stream(sys.stderr)

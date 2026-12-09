@@ -1087,15 +1087,34 @@ nothing changes: the feature is **off by default**.
 **Turning it on.** Settings (gear icon) → **External agents (MCP)** → *Let coding agents
 on this computer control this window*. Turn it off there at any time.
 
-**The best way to start an agent: from OpalaTex.** In the terminal panel, the robot
-button next to **+** lists Claude Code and Antigravity CLI, and says which ones are
-installed. Choosing one opens a new terminal tab in the project folder with the agent
-already connected to this window, nothing to configure. Start your external agents this
-way: only then does OpalaTex also take **checkpoints of Claude Code's turns**, so Review
-can show and undo them (see below). If the access is off, OpalaTex asks to turn it on
-first. Antigravity CLI has no per-session setting, so the first time OpalaTex asks to
-register its server once in Antigravity's configuration, and runs `agy mcp add` only if
-you agree.
+**OpalaTex's plugin.** What connects an agent to OpalaTex is a small **plugin** OpalaTex
+installs in the agent itself: it brings OpalaTex's MCP server and the *hooks* that take a
+**checkpoint of each of the agent's turns**, so Review can show and undo it (see below).
+With the plugin installed, this holds for **every** session of the agent, started from
+OpalaTex or by you in any terminal. Install it in Settings → **External agents (MCP)**,
+which shows the plugin's state in each agent with **Install plugin**, **Install again**
+and **Remove** buttons. Before changing anything, OpalaTex shows the exact command it
+will run, and runs it only if you agree. They are the agent's own commands; OpalaTex does
+not edit the agent's files:
+
+- Claude Code: `claude plugin install opalatex --marketplace … --scope user`
+- Antigravity CLI: `agy plugin install …` (and `agy mcp remove opalatex`, if you had
+  registered the server before with `agy mcp add`, so it is not there twice)
+
+To remove it, use the **Remove** button (it runs `claude plugin uninstall
+opalatex@opalatex-local` or `agy plugin uninstall opalatex`). If OpalaTex is reinstalled
+somewhere else or updated, Settings shows the plugin as out of date: click **Install
+again**.
+
+**Starting an agent from OpalaTex.** In the terminal panel, the robot button next to
+**+** lists Claude Code and Antigravity CLI, and says which ones are installed. Choosing
+one opens a new terminal tab in the project folder with the agent already connected to
+this window. If the access is off, OpalaTex asks to turn it on first. Antigravity CLI
+takes neither a server nor hooks per session, so without the plugin the button first
+asks whether it may install it, showing the command. Claude Code opens even without the
+plugin: the button passes the server and the hooks for that session only
+(`--mcp-config` and `--settings`), and a `claude` you type in another terminal gets no
+checkpoints until you install the plugin.
 
 **The Study layout.** Choose **Study** in the layout selector to turn the window into a
 PDF reader. It shows the open tab when that is a PDF, or a LaTeX source (as its compiled
@@ -1114,25 +1133,11 @@ the right; the activity bar's Explorer, Source Control and chat buttons do the s
 file switches to the IDE layout, since the CLI layout has no editor; pick another layout
 in the same selector to leave it.
 
-**From another terminal.** It works too, without checkpoints. Once the access is on,
-Settings shows the exact command to register the server in each agent
-(`claude mcp add opalatex -- …`, `agy mcp add opalatex …`). Run it once; then start the
-agent inside the project folder. The server finds the OpalaTex window that has that
-project open, so keep the project open in OpalaTex.
-
-**Claude Code and Antigravity CLI connect differently.**
-
-- **Claude Code**: the button gives the connection to that session only
-  (`--mcp-config`, plus `--settings` for the checkpoints); nothing is written into Claude
-  Code's configuration. Typing `claude` yourself, in any terminal, loads OpalaTex only if
-  you registered the server with `claude mcp add`, and without checkpoints.
-- **Antigravity CLI**: it has no per-session option, so the registration the button asks
-  for the first time (`agy mcp add`, in `~/.gemini/config/mcp_config.json`) applies to
-  **every** `agy` session, also one you start in any other terminal. In a folder that is
-  not a project open in OpalaTex, or with OpalaTex closed, the server stops with a message
-  and `agy` goes on without it. If that entry later points to another command (OpalaTex
-  reinstalled elsewhere) or is disabled, the button asks again before replacing it. Its
-  turns get no checkpoints.
+**From another terminal.** With the plugin installed, just start `claude` or `agy` inside
+the folder of a project that is open in OpalaTex. The agent finds the OpalaTex window that
+has that project open, so keep the project open. If you prefer the server alone, without
+checkpoints, Settings also shows the command to register it by hand in each agent
+(`claude mcp add opalatex -- …`, `agy mcp add opalatex …`).
 
 **Your approval.** Reading the window and changing what it shows run directly. Anything
 that writes, such as compiling (which writes the PDF), first shows a dialog in the
@@ -1140,19 +1145,26 @@ OpalaTex window, whatever the agent's own permission settings: **Yes**, **No**, 
 **Always Allow** (for that tool in that project, until you turn the access off or
 restart OpalaTex). A request you do not answer within 5 minutes counts as a refusal.
 
-**Checkpoints and Review of Claude Code's turns.** When Claude Code was opened with the
-robot button, every request you send it is wrapped in OpalaTex checkpoints, like a turn
-of the built-in assistant: **Review** shows it as one row, *Agent checkpoint — Claude
-Code*, with the whole diff of that turn and the option to undo it. A turn that changed
-nothing leaves no row. If you interrupt a response, what it changed gets a row of its own
-when you send the next request or leave Claude Code. Claude Code runs these hooks only in
-a folder you trusted (it asks the first time). Good to know:
+**Checkpoints and Review of the agents' turns.** With the plugin (or with Claude Code
+opened from the robot button), each request you make to the agent sits between OpalaTex
+checkpoints, like a turn of the built-in assistant: **Review** shows it as one row,
+*Agent checkpoint — Claude Code* or *Agent checkpoint — Antigravity CLI*, with that
+turn's whole diff and the option to undo it. A turn that changed nothing leaves no row.
+If you interrupt a response, what it changed gets a row of its own, at the latest when
+you make the next request (in Claude Code, also when you quit it). Caveats:
 
+- **OpalaTex must be open on that project**, with the access on. With OpalaTex closed, in
+  a folder that is not a project open in it, or under the `none` Git strategy, the turn
+  passes **silently, without a checkpoint**: the plugin shows no error in the agent, so
+  it does not get in the way of your work outside OpalaTex.
+- The agents run hooks only in a **folder you trusted** (Claude Code asks the first
+  time). Disabling the plugin, or hooks, in the agent turns the checkpoints off; Settings
+  shows a disabled plugin.
 - The checkpoints are snapshots of the whole project. If the built-in assistant, or
   another agent session, works on the same project at the same time, the row also holds
   their changes, and undoing it undoes theirs too. Let one agent work at a time.
-- For **Antigravity CLI**, and for any agent started outside OpalaTex, OpalaTex takes no
-  checkpoints yet.
+- Antigravity CLI waits for the hook to finish: in a large project, the start of each
+  request may take a moment while OpalaTex takes the checkpoint.
 
 **What you give up.** Apart from those checkpoints, OpalaTex's safeguards cover its own
 assistant's turns, not the work an external agent does with its own tools:
@@ -1165,10 +1177,41 @@ assistant's turns, not the work an external agent does with its own tools:
 - **None of the built-in assistant's context**: its chats and memory, skills, connectors,
   monitors and the models you registered stay with the built-in assistant.
 
-Where OpalaTex takes no checkpoints, whether you can review and undo what an external
-agent did, and how, is up to **that agent**: some keep checkpoints of their own or offer
+Where OpalaTex takes no checkpoints (without the plugin, or with OpalaTex closed), whether
+you can review and undo what an external agent did, and how, is up to **that agent**: some keep checkpoints of their own or offer
 an undo command; see its documentation. If the project is a Git repository, the
 **Source Control** sidebar still shows every change on disk, whoever made it.
+
+**The agents' conversations on your phone.** The OpalaTex mobile app can show the
+conversations you had with Claude Code and Antigravity CLI. This is **off by default**:
+turn it on in Settings → **External agents (MCP)** → *Share external agents'
+conversations with the mobile app*. When it is on, at the end of each of an agent's turns
+in a project open in OpalaTex, that session's conversation is copied into the project
+(`.opalatex/session/external/`), and the cloud sync takes it to the phone.
+
+- **What goes**: your requests, the agent's answers and one line per tool it used, with
+  the file it worked on (for example, *Edit main.tex*).
+- **What does not**: OpalaTex **does not send tool output**, nor the agent's reasoning,
+  nor command lines or file contents.
+- On the phone, the conversation appears in the chat list with the agent's name and is
+  **read-only**: the phone does not drive the agent on the computer. **Continue in a new
+  chat** (or *Continue from here*, in a message's menu) makes a phone chat with a copy of
+  the conversation, answered by the model chosen on the phone; none of it reaches the
+  agent. To drive the agent that runs on the computer from your phone, use the agent's
+  own remote control, if it has one.
+
+Caveats:
+
+- The conversations go to **your Google Drive**: they are uploaded only with the
+  project's cloud sync on and **Conversations and history** checked in it.
+- Only conversations from now on are copied: older sessions are not imported. A session
+  appears from its next turn.
+- Turning the option off stops new copies but **does not delete** what was uploaded. For
+  that, use **Remove shared conversations**, which deletes the copies of the open
+  project; the next sync deletes them from Drive too. The agent's own records on your
+  computer are not touched.
+- The agents' conversation files have no official format. An agent update may stop the
+  copy; Settings then shows the last attempt's error.
 
 **Snap.** If you installed OpalaTex as a **snap**, external agents may not work: the
 snap's confinement hides the hidden folders of your home (`~/.local/bin`, `~/.claude`,

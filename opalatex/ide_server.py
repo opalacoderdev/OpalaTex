@@ -1735,7 +1735,13 @@ class AsyncHTTPServer:
             if not isinstance(data, dict) or not all(isinstance(data.get(f), str) for f in fields):
                 reply(400, {"error": "Expected a JSON object with string 'event', 'agent', 'session' and 'project_path'."})
                 return
-            status, payload = await EXTERNAL_TURNS.handle(data["event"], data["agent"], data["session"], data["project_path"])
+            transcript = data.get("transcript_path", "")
+            if not isinstance(transcript, str):
+                reply(400, {"error": "'transcript_path' must be a string."})
+                return
+            status, payload = await EXTERNAL_TURNS.handle(
+                data["event"], data["agent"], data["session"], data["project_path"], transcript,
+            )
             reply(status, payload)
             return
         reply(404, {"error": f"No external endpoint {method} {path}."})
@@ -4530,27 +4536,35 @@ class AsyncHTTPServer:
             if not executable:
                 refuse(404, "not_found", agent_clis.not_found_message(agent))
                 return
-            if agent.id == "antigravity":
-                registration = agent_clis.antigravity_registration(command)
-                if registration["state"] != "registered":
-                    if data.get("register") is not True:
-                        refuse(409, "needs_registration",
-                               "Antigravity CLI has no per-session MCP setting, so OpalaTex's server must be "
-                               "registered in its user configuration once.",
-                               registration=registration["state"], current=registration["current"],
-                               config_path=str(agent_clis.antigravity_config_path()),
-                               command_line=agent_clis.shell_line(
-                                   [executable, "mcp", "add", agent_clis.SERVER_NAME, "--", *command]))
-                        return
-                    try:
-                        await asyncio.to_thread(agent_clis.register_antigravity, executable, command)
-                    except agent_clis.AgentCliError as e:
-                        refuse(500, e.code, str(e))
-                        return
+            hook_command = external_access.agent_hook_command
+            try:
+                plugin = await asyncio.to_thread(agent_clis.plugin_state, agent, executable, command, hook_command)
+            except agent_clis.AgentCliError as e:
+                refuse(500, e.code, str(e))
+                return
+            if agent.id == "antigravity" and plugin["state"] != "installed":
+                # Antigravity takes neither MCP servers nor hooks per session:
+                # only the plugin connects it, once the user agreed.
+                if data.get("install") is not True:
+                    refuse(409, "needs_plugin",
+                           "Antigravity CLI has no per-session settings for MCP servers or hooks, so OpalaTex's "
+                           "plugin must be installed in it once.",
+                           plugin=plugin["state"], reason=plugin.get("reason"),
+                           plugin_path=str(agent_clis.plugin_dir(agent.id)),
+                           command_lines=[agent_clis.shell_line(argv) for argv in
+                                          agent_clis.plugin_commands(agent, executable, command)])
+                    return
+                try:
+                    await asyncio.to_thread(agent_clis.install_plugin, agent, executable, command, hook_command)
+                except agent_clis.AgentCliError as e:
+                    refuse(500, e.code, str(e))
+                    return
+                plugin = {"state": "installed"}
             try:
                 line = agent_clis.shell_line(agent_clis.launch_argv(
                     agent, executable, command,
                     hook_command=lambda event: external_access.agent_hook_command(event, agent.id),
+                    plugin_installed=plugin["state"] == "installed",
                 ))
                 from opalatex.terminal_manager import TerminalSession
                 term = TerminalSession(project_path)
@@ -4563,8 +4577,101 @@ class AsyncHTTPServer:
             if previous is not None:
                 previous.close()
             term.write(line + "\r")
-            payload = {"ok": True, "term_id": term_id, "command_line": line, "label": agent.label}
+            payload = {"ok": True, "term_id": term_id, "command_line": line, "label": agent.label,
+                       "plugin": plugin["state"]}
             self.send_response(writer, 200, json.dumps(payload).encode('utf-8'), "application/json")
+            return
+
+        # The OpalaTex plugin of each agent (opalatex/agent_clis.py): MCP
+        # server and turn checkpoints in every session of the agent.
+        elif path == '/api/external-agents/plugins' and method == 'GET':
+            from opalatex import agent_clis, external_access
+
+            def survey():
+                command = external_access.mcp_command()
+                search_path = agent_clis.terminal_search_path()
+                found = []
+                for agent in agent_clis.AGENT_CLIS.values():
+                    executable = agent_clis.find_cli(agent, search_path)
+                    item = {"id": agent.id, "label": agent.label, "path": executable or "",
+                            "plugin_path": str(agent_clis.plugin_dir(agent.id))}
+                    if executable:
+                        try:
+                            item.update(agent_clis.plugin_state(
+                                agent, executable, command, external_access.agent_hook_command))
+                        except agent_clis.AgentCliError as e:
+                            item.update({"state": "unknown", "error": str(e)})
+                        item["command_lines"] = [agent_clis.shell_line(argv) for argv in
+                                                 agent_clis.plugin_commands(agent, executable, command)]
+                        item["remove_command_lines"] = [agent_clis.shell_line(argv) for argv in
+                                                        agent_clis.uninstall_commands(agent, executable)]
+                    else:
+                        item.update({"state": "not_found", "error": agent_clis.not_found_message(agent)})
+                    found.append(item)
+                return found
+
+            agents = await asyncio.to_thread(survey)
+            self.send_response(writer, 200, json.dumps({"agents": agents}).encode('utf-8'), "application/json")
+            return
+
+        elif path in ('/api/external-agents/plugins/install', '/api/external-agents/plugins/uninstall') \
+                and method == 'POST':
+            from opalatex import agent_clis, external_access
+            agent = agent_clis.AGENT_CLIS.get(str(data.get("agent") or ""))
+            if agent is None:
+                self.send_response(writer, 400, json.dumps({"error": f"Unknown agent {data.get('agent')!r}."}).encode('utf-8'), "application/json")
+                return
+            if data.get("consent") is not True:
+                # The agent's own commands change its configuration: only on the user's word.
+                self.send_response(writer, 400, b'{"error":"consent must be true: the user agreed to the commands shown."}', "application/json")
+                return
+            executable = await asyncio.to_thread(agent_clis.find_cli, agent)
+            if not executable:
+                self.send_response(writer, 404, json.dumps({"error": agent_clis.not_found_message(agent)}).encode('utf-8'), "application/json")
+                return
+            try:
+                if path.endswith('/install'):
+                    await asyncio.to_thread(agent_clis.install_plugin, agent, executable,
+                                            external_access.mcp_command(), external_access.agent_hook_command)
+                else:
+                    await asyncio.to_thread(agent_clis.uninstall_plugin, agent, executable)
+            except agent_clis.AgentCliError as e:
+                self.send_response(writer, 500, json.dumps({"error": str(e), "code": e.code}).encode('utf-8'), "application/json")
+                return
+            self.send_response(writer, 200, b'{"ok":true}', "application/json")
+            return
+
+        # Sharing external agents' conversations with the mobile app
+        # (opalatex/external_transcripts.py).
+        elif path == '/api/settings/external-transcripts' and method in ('GET', 'POST'):
+            from opalatex import external_access
+            from opalatex.external_turns import EXTERNAL_TURNS
+            if method == 'POST':
+                share = data.get("share")
+                if not isinstance(share, bool):
+                    self.send_response(writer, 400, b'{"error":"share must be true or false"}', "application/json")
+                    return
+                try:
+                    external_access.set_transcripts_shared(share)
+                except OSError as e:
+                    self.send_response(writer, 500, json.dumps({"error": str(e)}).encode('utf-8'), "application/json")
+                    return
+            state = {"share": external_access.transcripts_shared(), "last_error": EXTERNAL_TURNS.last_transcript_error}
+            self.send_response(writer, 200, json.dumps(state).encode('utf-8'), "application/json")
+            return
+
+        elif path == '/api/settings/external-transcripts/remove' and method == 'POST':
+            from opalatex import external_transcripts
+            project_path = str(data.get("projectPath") or "")
+            if not project_path or not os.path.isdir(project_path):
+                self.send_response(writer, 400, b'{"error":"projectPath must be an existing project folder."}', "application/json")
+                return
+            try:
+                removed = await asyncio.to_thread(external_transcripts.remove_all, project_path)
+            except OSError as e:
+                self.send_response(writer, 500, json.dumps({"error": str(e)}).encode('utf-8'), "application/json")
+                return
+            self.send_response(writer, 200, json.dumps({"ok": True, "removed": removed}).encode('utf-8'), "application/json")
             return
 
         # 7a1c. The window's command stream: commands of agents outside

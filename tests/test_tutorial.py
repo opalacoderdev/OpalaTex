@@ -422,17 +422,32 @@ def test_pilot_skill_no_longer_advertises_unimplemented_commands():
 
 @pytest.mark.parametrize("lang", ["en", "pt"])
 def test_external_agents_topic_says_what_is_lost_and_warns_about_the_snap(lang):
-    """External agents work outside OpalaTex's turns: only Claude Code opened
-    from OpalaTex is checkpointed, otherwise undo is up to the agent; and in the
-    snap they may not work at all."""
-    text = get_topic("external-agents", lang)["answer"]
+    """External agents work outside OpalaTex's turns: their turns are
+    checkpointed through OpalaTex's plugin, only where OpalaTex has the project
+    open; otherwise undo is up to the agent; their conversations reach the phone
+    only when shared, without tool output; and in the snap they may not work."""
+    en = lang == "en"
+    text = " ".join(get_topic("external-agents", lang)["answer"].split())
     assert "Review" in text and "checkpoint" in text
     assert "snap" in text and ".deb" in text
-    # The recommended start is OpalaTex's own button, which also checkpoints Claude Code.
-    assert ("robot button" if lang == "en" else "botão de robô") in text
-    assert ("Agent checkpoint — Claude" if lang == "en" else "Checkpoint do agente —") in text
-    # Claude Code's connection is per session; Antigravity's registration applies everywhere.
-    assert "--mcp-config" in text and "~/.gemini/config/mcp_config.json" in text
+    # The plugin, installed with the agent's own commands, checkpoints both agents.
+    assert "plugin" in text
+    assert "claude plugin install" in text and "agy plugin install" in text
+    assert ("Agent checkpoint — Claude Code" if en else "Checkpoint do agente — Claude Code") in text
+    assert ("Agent checkpoint — Antigravity CLI" if en else "Checkpoint do agente — Antigravity CLI") in text
+    # Without OpalaTex on the project the turn passes silently; hooks need a trusted folder.
+    assert ("OpalaTex must be open on that project" if en else "O OpalaTex precisa estar aberto naquele projeto") in text
+    assert ("silently, without a checkpoint" if en else "em silêncio, sem checkpoint") in text
+    assert ("folder you trusted" if en else "pasta em que você confiou") in text
+    # The robot button still opens an agent; without the plugin Claude Code is per session.
+    assert ("robot button" if en else "botão de robô") in text and "--mcp-config" in text
+    # The phone: off by default, read-only, no tool output, Google Drive, no deletion when off.
+    assert ("The agents' conversations on your phone" if en else "Conversas dos agentes no celular") in text
+    assert ("does not send tool output" if en else "não envia a saída das ferramentas") in text
+    assert ("read-only" if en else "somente leitura") in text
+    assert ("your Google Drive" if en else "seu Google Drive") in text
+    assert ("Conversations and history" if en else "Conversas e histórico") in text
+    assert ("Remove shared conversations" if en else "Remover conversas compartilhadas") in text
 
 
 @pytest.mark.parametrize("lang", ["en", "pt"])

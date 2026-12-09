@@ -1,8 +1,9 @@
 """Checkpoints of an external agent's turns (opalatex/external_turns.py).
 
-Claude Code's hooks run `opalatex agent-hook` at the start and end of each of
-its turns; OpalaTex then takes the same shadow-Git checkpoints as for its own
-turns, labelled "Claude Code", so Review shows the turn and can undo it.
+Claude Code's and Antigravity CLI's hooks run `opalatex agent-hook` at the
+start and end of each of their turns; OpalaTex then takes the same shadow-Git
+checkpoints as for its own turns, labelled with the agent's name, so Review
+shows the turn and can undo it.
 """
 
 import asyncio
@@ -137,7 +138,7 @@ def test_an_end_without_a_start_changes_nothing(home, project):
 
 @pytest.mark.parametrize("event, agent, session, error", [
     ("turn-begin", "claude", "s1", "Unknown event"),
-    ("turn-start", "antigravity", "s1", "Unknown agent"),
+    ("turn-start", "nope", "s1", "Unknown agent"),
     ("turn-start", "claude", "", "session id"),
     ("turn-start", "claude", "x" * 201, "session id"),
 ])
@@ -168,6 +169,77 @@ def test_the_none_git_strategy_takes_no_checkpoint(home, project, monkeypatch):
     status, payload = _scenario(project, steps)
     assert status == 200 and payload["checkpoint"] is None
     assert _subjects(project) == []
+
+
+def test_antigravity_turns_are_labelled_with_its_name(home, project):
+    async def steps(turns, window):
+        await turns.handle("turn-start", "antigravity", "conv-1", str(project))
+        (project / "main.tex").write_text("edited by agy\n", encoding="utf-8")
+        status, ended = await turns.handle("turn-end", "antigravity", "conv-1", str(project))
+        return status, ended, _drain(window)
+
+    status, ended, events = _scenario(project, steps)
+    assert status == 200 and ended["closed"]["saved"] is True
+    assert _subjects(project)[:2] == [
+        "Agent turn end checkpoint: Antigravity CLI", "Agent turn start checkpoint: Antigravity CLI"]
+    assert events[0]["agent"] == "Antigravity CLI"
+
+
+def test_the_transcript_is_copied_only_when_the_user_shares_it(home, project, monkeypatch):
+    copies = []
+    monkeypatch.setattr("opalatex.external_transcripts.export",
+                        lambda *args: copies.append(args) or project / "copy.json")
+
+    async def steps(turns, window):
+        await turns.handle("turn-end", "claude", "s1", str(project), "/t/s1.jsonl")
+        await turns.wait_for_exports()
+        assert copies == []
+        external_access.set_transcripts_shared(True)
+        # Not at the start of a turn: Claude Code may not have written the file yet.
+        await turns.handle("turn-start", "claude", "s1", str(project), "/t/s1.jsonl")
+        await turns.handle("turn-end", "claude", "s1", str(project), "/t/s1.jsonl")
+        await turns.handle("turn-end", "claude", "s2", str(project))  # no transcript named
+        await turns.wait_for_exports()
+        return turns
+
+    turns = _scenario(project, steps)
+    assert copies == [("claude", "Claude Code", "s1", "/t/s1.jsonl", str(project))]
+    assert turns.last_transcript_error is None
+
+
+def test_a_failed_copy_is_kept_for_settings_and_does_not_fail_the_hook(home, project):
+    external_access.set_transcripts_shared(True)
+
+    async def steps(turns, window):
+        status, payload = await turns.handle("turn-end", "claude", "s1", str(project), str(project / "x.jsonl"))
+        await turns.wait_for_exports()
+        return status, turns.last_transcript_error
+
+    status, error = _scenario(project, steps)
+    assert status == 200
+    assert error["agent"] == "claude" and error["session"] == "s1"
+    assert "does not exist" in error["error"]
+
+
+def test_a_good_copy_clears_the_last_failure(home, project, monkeypatch):
+    external_access.set_transcripts_shared(True)
+    monkeypatch.setattr("opalatex.external_transcripts.export", lambda *args: project / "copy.json")
+
+    async def steps(turns, window):
+        turns.last_transcript_error = {"agent": "claude", "session": "old", "error": "x", "at": ""}
+        await turns.handle("turn-end", "claude", "s1", str(project), "/t/s1.jsonl")
+        await turns.wait_for_exports()
+        return turns.last_transcript_error
+
+    assert _scenario(project, steps) is None
+
+
+def test_sharing_is_off_by_default_and_kept_apart_from_the_access_setting(home):
+    assert external_access.transcripts_shared() is False
+    external_access.set_transcripts_shared(True)
+    assert external_access.save_config({"enabled": True}) == {"enabled": True}
+    assert external_access.transcripts_shared() is True
+    assert external_access.load_config() == {"enabled": True}
 
 
 # ── Claude Code's session settings ───────────────────────────────────────────
@@ -256,6 +328,86 @@ def test_agent_hook_failures_are_not_blocking(monkeypatch, capsys):
     assert "no session_id" in out.err
 
 
+def test_agent_hook_forwards_the_transcript(monkeypatch, tmp_path):
+    sent = []
+    monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
+    monkeypatch.setattr("opalatex.external_mcp.resolve", lambda path: ({"url": "u", "token": "t"}, path))
+    monkeypatch.setattr("opalatex.external_mcp._request", lambda instance, method, path, body, timeout: sent.append(body) or {})
+    hook = json.dumps({"session_id": "abc", "cwd": str(tmp_path), "transcript_path": "/h/.claude/projects/p/abc.jsonl"})
+    assert agent_hook.main(["turn-end", "--agent", "claude"], stdin=io.StringIO(hook)) == 0
+    assert sent[0]["transcript_path"] == "/h/.claude/projects/p/abc.jsonl"
+
+
+def _antigravity_input(tmp_path, **changes):
+    hook = {"conversationId": "c1", "rootConversationId": "c1", "cwd": str(tmp_path),
+            "workspacePaths": [str(tmp_path)], "invocationNum": 0, "hookEventName": "PreInvocation",
+            "transcriptPath": "/h/.gemini/antigravity-cli/brain/c1/.system_generated/logs/transcript_full.jsonl"}
+    hook.update(changes)
+    return io.StringIO(json.dumps(hook))
+
+
+def test_agent_hook_for_antigravity_answers_an_empty_result(monkeypatch, tmp_path):
+    sent = []
+    monkeypatch.setattr("opalatex.external_mcp.resolve", lambda path: ({"url": "u", "token": "t"}, path))
+    monkeypatch.setattr("opalatex.external_mcp._request", lambda instance, method, path, body, timeout: sent.append(body) or {})
+    out = io.StringIO()
+    assert agent_hook.main(["turn-start", "--agent", "antigravity"], stdin=_antigravity_input(tmp_path), stdout=out) == 0
+    assert out.getvalue() == "{}\n"
+    assert sent == [{"event": "turn-start", "agent": "antigravity", "session": "c1", "project_path": str(tmp_path),
+                     "transcript_path": "/h/.gemini/antigravity-cli/brain/c1/.system_generated/logs/transcript_full.jsonl"}]
+
+
+@pytest.mark.parametrize("changes", [
+    {"invocationNum": 3},                                  # a later model call of the same turn
+    {"conversationId": "sub-1", "rootConversationId": "c1"},  # a subagent's own loop
+])
+def test_agent_hook_ignores_what_is_not_a_turn_of_the_user(monkeypatch, tmp_path, changes):
+    def must_not_run(path):
+        raise AssertionError("OpalaTex was asked")
+
+    monkeypatch.setattr("opalatex.external_mcp.resolve", must_not_run)
+    out = io.StringIO()
+    assert agent_hook.main(["turn-start", "--agent", "antigravity"],
+                           stdin=_antigravity_input(tmp_path, **changes), stdout=out) == 0
+    assert out.getvalue() == "{}\n"
+
+
+def test_a_later_model_call_still_ends_nothing_but_a_stop_does(monkeypatch, tmp_path):
+    sent = []
+    monkeypatch.setattr("opalatex.external_mcp.resolve", lambda path: ({"url": "u", "token": "t"}, path))
+    monkeypatch.setattr("opalatex.external_mcp._request", lambda instance, method, path, body, timeout: sent.append(body) or {})
+    stop = _antigravity_input(tmp_path, invocationNum=None, hookEventName="Stop", terminationReason="USER_CANCELED")
+    assert agent_hook.main(["turn-end", "--agent", "antigravity"], stdin=stop, stdout=io.StringIO()) == 0
+    assert [body["event"] for body in sent] == ["turn-end"]
+
+
+def test_agent_hook_is_silent_where_opalatex_has_nothing_to_do(monkeypatch, capsys, tmp_path):
+    """The plugin runs the hook in every session of the agent: a folder no
+    OpalaTex window has open is not an error."""
+    from opalatex.external_mcp import NotOpen, RefusedStatus
+
+    def closed(path):
+        raise NotOpen("OpalaTex is not running with external agent access turned on.")
+
+    monkeypatch.setattr("opalatex.external_mcp.resolve", closed)
+    hook = json.dumps({"session_id": "abc", "cwd": str(tmp_path)})
+    assert agent_hook.main(["turn-start", "--agent", "claude"], stdin=io.StringIO(hook)) == 0
+
+    def refused(status):
+        def request(instance, method, path, body, timeout):
+            raise RefusedStatus(f"answered HTTP {status}", status)
+        return request
+
+    monkeypatch.setattr("opalatex.external_mcp.resolve", lambda path: ({"url": "u", "token": "t"}, path))
+    monkeypatch.setattr("opalatex.external_mcp._request", refused(409))
+    assert agent_hook.main(["turn-start", "--agent", "claude"], stdin=io.StringIO(hook)) == 0
+    assert capsys.readouterr() == ("", "")
+    # A real failure is still reported.
+    monkeypatch.setattr("opalatex.external_mcp._request", refused(500))
+    assert agent_hook.main(["turn-end", "--agent", "claude"], stdin=io.StringIO(hook)) == 1
+    assert "answered HTTP 500" in capsys.readouterr().err
+
+
 # ── End to end: the server and the real command ──────────────────────────────
 
 def test_agent_hook_end_to_end_with_a_running_opalatex(home, project):
@@ -322,3 +474,54 @@ def test_the_turn_endpoint_takes_the_external_token_only(home, project):
 
     assert b" 401 " in asyncio.run(scenario())
     assert _subjects(project) == []
+
+
+def test_antigravity_hook_end_to_end_with_a_running_opalatex(home, project):
+    """`main.py agent-hook ... --agent antigravity`, as the plugin's script runs
+    it: the turn is checkpointed and stdout carries the empty result."""
+    from opalatex.ide_control import WINDOW_BUS
+    from opalatex.ide_server import AsyncHTTPServer
+
+    external_access.save_config({"enabled": True})
+
+    def hook(event, **changes):
+        payload = {"conversationId": "agy-e2e", "rootConversationId": "agy-e2e", "cwd": str(project),
+                   "workspacePaths": [str(project)], "invocationNum": 0}
+        payload.update(changes)
+        return subprocess.run(
+            [sys.executable, os.path.join(_REPO_ROOT, "main.py"), "agent-hook", event, "--agent", "antigravity"],
+            input=json.dumps(payload), capture_output=True, text=True, cwd=str(project), timeout=120,
+        )
+
+    async def scenario():
+        server = AsyncHTTPServer(port=0)
+        await server.start()
+        window = WINDOW_BUS.connect("w-agy", str(project))
+        try:
+            started = await asyncio.to_thread(hook, "turn-start")
+            again = await asyncio.to_thread(hook, "turn-start", invocationNum=1)
+            (project / "main.tex").write_text("changed by agy\n", encoding="utf-8")
+            ended = await asyncio.to_thread(hook, "turn-end", terminationReason="NO_TOOL_CALL")
+            return started, again, ended
+        finally:
+            WINDOW_BUS.disconnect(window)
+            server.stop()
+            server.server.close()
+            await server.server.wait_closed()
+
+    started, again, ended = asyncio.run(scenario())
+    for completed in (started, again, ended):
+        assert (completed.returncode, completed.stdout) == (0, "{}\n"), completed.stderr
+    assert _subjects(project)[:2] == [
+        "Agent turn end checkpoint: Antigravity CLI", "Agent turn start checkpoint: Antigravity CLI"]
+
+
+def test_agent_hook_end_to_end_without_opalatex_says_nothing(home, project):
+    """No OpalaTex running: the hook exits 0 with nothing on stderr."""
+    completed = subprocess.run(
+        [sys.executable, os.path.join(_REPO_ROOT, "main.py"), "agent-hook", "turn-start", "--agent", "claude"],
+        input=json.dumps({"session_id": "nobody", "cwd": str(project)}),
+        capture_output=True, text=True, cwd=str(project), timeout=120,
+        env={key: value for key, value in os.environ.items() if key != "CLAUDE_PROJECT_DIR"},
+    )
+    assert (completed.returncode, completed.stdout, completed.stderr) == (0, "", "")

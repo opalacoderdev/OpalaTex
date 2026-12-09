@@ -6680,6 +6680,7 @@ export default function App() {
 
       {isSettingsOpen && (
         <SettingsModal
+          activeProjectPath={activeProject?.project_path || ''}
           onSpeechSettingsChange={bumpSpeechSettings}
           onClose={() => setIsSettingsOpen(false)}
           settingsTab={settingsTab}

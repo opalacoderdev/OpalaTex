@@ -38,6 +38,19 @@ def mcp_argv(argv: list[str]) -> list[str] | None:
     return None
 
 
+def agent_hook_argv(argv: list[str]) -> list[str] | None:
+    """The arguments of ``opalatex agent-hook ...``, or None for any other command.
+
+    An agent's hook gives the command its JSON on stdin and reads stdout
+    (Antigravity CLI parses it), so the windowed build needs its standard
+    streams back as `opalatex mcp` does.
+    """
+    rest = [arg for arg in argv if arg != "--gui"]
+    if rest and rest[0] == "agent-hook":
+        return rest[1:]
+    return None
+
+
 def _windows_std_handle(fd: int):
     """The process's standard handle for *fd*, or None when it has none."""
     import ctypes

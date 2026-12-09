@@ -38,27 +38,50 @@ def config_path() -> Path:
     return Path(get_opalatex_home()) / "external_access.json"
 
 
-def load_config() -> dict[str, Any]:
-    """The stored setting, ``{"enabled": False}`` when absent or unreadable."""
+def _read_raw() -> dict[str, Any]:
     try:
         raw = json.loads(config_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {"enabled": False}
-    if not isinstance(raw, dict):
-        return {"enabled": False}
-    return {"enabled": raw.get("enabled") is True}
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def _write_raw(raw: dict[str, Any]) -> None:
+    path = config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_text_atomic(str(path), json.dumps(raw, indent=2) + "\n")
+
+
+def load_config() -> dict[str, Any]:
+    """The stored setting, ``{"enabled": False}`` when absent or unreadable."""
+    return {"enabled": _read_raw().get("enabled") is True}
 
 
 def save_config(config: dict[str, Any]) -> dict[str, Any]:
+    """Store whether the access is on; the file's other settings are kept."""
     stored = {"enabled": config.get("enabled") is True}
-    path = config_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    write_text_atomic(str(path), json.dumps(stored, indent=2) + "\n")
+    raw = _read_raw()
+    raw["enabled"] = stored["enabled"]
+    _write_raw(raw)
     return stored
 
 
 def is_enabled() -> bool:
     return load_config()["enabled"]
+
+
+def transcripts_shared() -> bool:
+    """Whether the conversations of external agents are mirrored into their
+    project for the mobile app (`opalatex.external_transcripts`). Off unless
+    the user turned it on."""
+    return _read_raw().get("share_transcripts") is True
+
+
+def set_transcripts_shared(shared: bool) -> bool:
+    raw = _read_raw()
+    raw["share_transcripts"] = shared is True
+    _write_raw(raw)
+    return raw["share_transcripts"]
 
 
 # ─── Discovery files ──────────────────────────────────────────────────────────

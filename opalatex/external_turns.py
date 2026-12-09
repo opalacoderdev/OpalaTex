@@ -17,6 +17,13 @@ agents, and not at all under the "none" Git strategy, as for the built-in agent.
 The checkpoints are snapshots of the whole project: while the built-in agent
 or another session works on the same project at the same time, a turn's diff
 also holds their changes, and so does its undo.
+
+When the user shares external agents' conversations with the mobile app
+(`external_access.transcripts_shared`), the end of each turn that names the
+session's transcript also rewrites the project's copy of it (`opalatex.external_transcripts`),
+in the background: the hook's answer never waits for it. The last failed copy
+is kept (`last_transcript_error`, cleared by the next good one) for Settings to
+show; it does not fail the hook.
 """
 
 from __future__ import annotations
@@ -24,9 +31,9 @@ from __future__ import annotations
 import asyncio
 
 #: The agents whose turns can be checkpointed, by id: the name Review shows.
-AGENT_LABELS = {"claude": "Claude Code"}
+AGENT_LABELS = {"claude": "Claude Code", "antigravity": "Antigravity CLI"}
 
-#: The longest session id accepted (Claude Code's are UUIDs).
+#: The longest session id accepted (both agents' are UUIDs).
 SESSION_MAX_CHARS = 200
 
 EVENTS = ("turn-start", "turn-end", "session-end")
@@ -41,6 +48,9 @@ class ExternalTurns:
         self.bus = bus or WINDOW_BUS
         self._open: dict[tuple[str, str], object] = {}
         self._lock: asyncio.Lock | None = None
+        self._exports: set[asyncio.Task] = set()
+        #: The last failed copy of a transcript: ``{"agent", "session", "error", "at"}``.
+        self.last_transcript_error: dict | None = None
 
     def _guard(self) -> asyncio.Lock:
         # Created on first use, on the loop that serves the requests.
@@ -57,7 +67,8 @@ class ExternalTurns:
     def open_turns(self) -> list[tuple[str, str]]:
         return list(self._open)
 
-    async def handle(self, event: str, agent: str, session: str, project_path: str) -> tuple[int, dict]:
+    async def handle(self, event: str, agent: str, session: str, project_path: str,
+                     transcript_path: str = "") -> tuple[int, dict]:
         """Apply one hook event. Returns (HTTP status, JSON body)."""
         if event not in EVENTS:
             return 400, {"error": f"Unknown event '{event}'. Events: {', '.join(EVENTS)}."}
@@ -71,6 +82,11 @@ class ExternalTurns:
                 f"No OpalaTex window has the project {project_path} open with external agent access "
                 "turned on, so this turn is not checkpointed."
             )}
+        if transcript_path and event != "turn-start":
+            # At the end of a turn: at its start the transcript may not exist yet
+            # (Claude Code writes it after its first prompt hook), and an
+            # interrupted turn is in the next end's copy, which is whole.
+            self._schedule_export(agent, label, session, transcript_path, project_path)
         from .config import get_git_strategy
 
         if get_git_strategy().lower() == "none":
@@ -89,6 +105,40 @@ class ExternalTurns:
                 return 500, {"error": "The start checkpoint could not be taken.", "closed": closed}
             self._open[key] = turn
             return 200, {"ok": True, "checkpoint": start, "closed": closed}
+
+    def _schedule_export(self, agent: str, label: str, session: str, transcript_path: str, project_path: str) -> None:
+        """Rewrite the project's copy of the session's conversation, if the user
+        shares them, without holding the hook's answer."""
+        from .external_access import transcripts_shared
+
+        if not transcripts_shared():
+            return
+        task = asyncio.get_running_loop().create_task(
+            self._export(agent, label, session, transcript_path, project_path)
+        )
+        self._exports.add(task)
+        task.add_done_callback(self._exports.discard)
+
+    async def _export(self, agent: str, label: str, session: str, transcript_path: str, project_path: str) -> None:
+        from . import external_transcripts
+
+        try:
+            await asyncio.to_thread(
+                external_transcripts.export, agent, label, session, transcript_path, project_path,
+            )
+            self.last_transcript_error = None
+        except (external_transcripts.TranscriptError, OSError) as error:
+            import logging
+
+            logging.getLogger(__name__).warning("The %s conversation %s was not copied: %s", label, session, error)
+            self.last_transcript_error = {
+                "agent": agent, "session": session, "error": str(error), "at": external_transcripts.now(),
+            }
+
+    async def wait_for_exports(self) -> None:
+        """Until the copies scheduled so far are written (tests, shutdown)."""
+        while self._exports:
+            await asyncio.gather(*list(self._exports), return_exceptions=True)
 
     async def _close(self, key) -> dict | None:
         turn = self._open.pop(key, None)

@@ -3,9 +3,11 @@
 // docs/specs/external_agents.md, phase 3).
 //
 // Everything the user is asked happens here, before anything changes:
-// turning external agent access on, and -- for Antigravity CLI, which has no
-// per-session MCP option -- registering the server in its user configuration.
-// Saying no to either leaves everything as it was.
+// turning external agent access on, and -- for Antigravity CLI, which takes
+// neither MCP servers nor hooks per session -- installing OpalaTex's plugin in
+// it with its own commands. Saying no to either leaves everything as it was.
+// Claude Code is never asked at launch: without its plugin (Settings > External
+// agents), the session gets the server and the hooks for that session only.
 
 import { EXTERNAL_ACCESS_CHANGED_EVENT, EXTERNAL_ACCESS_SETTINGS_PATH } from './windowCommandChannel.js';
 
@@ -62,26 +64,34 @@ export async function launchAgentInTerminal({ agent, projectPath, termId }, deps
 
   const request = { agent: agent.id, projectPath, term_id: termId };
   let launched = await postJson(fetchImpl, AGENT_LAUNCH_PATH, request);
-  if (launched.status === 409 && launched.payload.code === 'needs_registration') {
+  if (launched.status === 409 && launched.payload.code === 'needs_plugin') {
     const { payload } = launched;
     const agree = await confirm(
-      t('agentLauncher.register', '{{agent}} has no per-session MCP setting, so OpalaTex must register its server once in {{agent}}\'s user configuration ({{path}}), by running:\n\n{{command}}\n\nIt then applies to every {{agent}} session; in a folder that is not a project open in OpalaTex, the server does not start and says why. Register it?', {
-        agent: agent.label,
-        path: payload.config_path,
-        command: payload.command_line,
-      }) + (payload.registration === 'different'
-        ? `\n\n${t('agentLauncher.replaces', 'This replaces the existing "opalatex" entry.')}`
-        : ''),
-      t('agentLauncher.registerTitle', 'Register OpalaTex in {{agent}}', { agent: agent.label }),
-      { okLabel: t('agentLauncher.registerOk', 'Register') },
+      pluginQuestion(t, agent.label, payload.command_lines || [], payload.plugin),
+      t('agentLauncher.pluginTitle', 'Install the OpalaTex plugin in {{agent}}', { agent: agent.label }),
+      { okLabel: t('agentLauncher.pluginOk', 'Install') },
     );
     if (!agree) return { ok: false, cancelled: true };
-    launched = await postJson(fetchImpl, AGENT_LAUNCH_PATH, { ...request, register: true });
+    launched = await postJson(fetchImpl, AGENT_LAUNCH_PATH, { ...request, install: true });
   }
   if (!launched.ok) {
     return { ok: false, error: launched.payload.error || `HTTP ${launched.status}`, code: launched.payload.code };
   }
   return { ok: true, termId, label: launched.payload.label || agent.label };
+}
+
+/**
+ * The question asked before OpalaTex installs its plugin in an agent, with the
+ * agent's own commands it will run (opalatex/agent_clis.py).
+ */
+export function pluginQuestion(t, label, commandLines, state) {
+  const question = t('agentLauncher.plugin', 'OpalaTex connects to {{agent}} through a plugin installed in {{agent}}. It holds OpalaTex\'s MCP server and the hooks that take a checkpoint of each of {{agent}}\'s turns, so Review shows them and can undo them. It applies to every {{agent}} session, started from OpalaTex or from any terminal; where no OpalaTex window has the folder open, it does nothing. OpalaTex installs it by running:\n\n{{commands}}\n\nYou can remove it in Settings > External agents. Install it?', {
+    agent: label,
+    commands: commandLines.join('\n'),
+  });
+  return state === 'different'
+    ? `${question}\n\n${t('agentLauncher.pluginReplaces', 'This replaces the OpalaTex plugin {{agent}} has now, which is disabled or out of date.', { agent: label })}`
+    : question;
 }
 
 /** Announce a change of the access setting to the window (useWindowCommandChannel). */
