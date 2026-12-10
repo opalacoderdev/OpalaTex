@@ -3,8 +3,11 @@
 // the locale files (`startupTips.tips.<id>.title` / `.body`); this module only
 // orders them and decides which one comes next.
 
+// How to send feedback comes first, so a new installation opens on it.
 export const STARTUP_TIP_IDS = [
+  'feedback',
   'promptProfile',
+  'promptProfileTradeoffs',
   'excerptActions',
   'editExcerptFromPdf',
   'presentPdf',

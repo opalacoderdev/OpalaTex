@@ -75,8 +75,28 @@ def test_guide_covers_the_topics_the_tutorial_promises(lang):
         "providers", "models", "settings", "projects",
         "project-settings", "asset-store", "tools-features",
         "docker-sandbox", "local-models", "local-skills", "cloud-for-big-data",
-        "monitors", "skill-pack", "self-config",
+        "monitors", "skill-pack", "self-config", "prompt-profiles",
     } <= ids
+
+
+@pytest.mark.parametrize("lang", ["en", "pt"])
+def test_prompt_profiles_topic_weighs_both_profiles(lang):
+    """The topic explains both profiles with their pros and cons, says the tools
+    are the same under both (the profile never changes what the agent can do),
+    and comes right after the models topic that links to it."""
+    answer = get_topic("prompt-profiles", lang)["answer"]
+    words = {
+        "en": ("Detailed: pros and cons", "Concise: pros and cons", "The tools are the same",
+               "truncating input prompt", "Which one to use"),
+        "pt": ("Detalhado: prós e contras", "Conciso: prós e contras", "As ferramentas são as mesmas",
+               "truncating input prompt", "Qual usar"),
+    }[lang]
+    for word in words:
+        assert word in answer, word
+    ids = [t["id"] for t in load_topics(lang)]
+    assert ids[ids.index("models") + 1] == "prompt-profiles"
+    question = get_topic("prompt-profiles", lang)["question"]
+    assert question in get_topic("models", lang)["answer"].replace("\n  ", " ")
 
 
 @pytest.mark.parametrize("lang", ["en", "pt"])

@@ -392,7 +392,8 @@ When you register a model in the catalog you can declare capabilities:
   use each tool, the pitfalls to avoid, examples; with every feature selected it is the
   prompt large models have always received. **Concise** sends one line per feature and lets
   the tools describe themselves, for small or local models. See the minimum window just
-  below.
+  below, and the pros and cons of each in *What are the prompt profiles, and which one
+  should I use?*
 
   Models registered before this version were converted without losing any tool: those on
   the Full profile became Detailed with every feature; Light, Concise with every feature;
@@ -478,6 +479,97 @@ first setting to reconsider.
 
 You'll find auxiliary work in **Edit Models**, in the model form right below the prompt profile, and
 as a column in the models list.
+
+## prompt-profiles :: What are the prompt profiles, and which one should I use?
+
+Every model in the catalog has a **prompt profile**: **Detailed** or **Concise**. It
+decides **how much the agent is told** about the features you selected for that model,
+never **what it can do**. The tools are the same under both: a feature you selected is
+available whichever profile you choose, and one you did not select is absent from both.
+The rules the agent follows are also the same; only how long the explanation is changes.
+
+You choose it in **Edit Models**: in the model form, the **Prompt profile** row has the two
+buttons, next to **Features…**. The assistant can change it for you too, and so can the
+terminal (`prompt_profile`, see *How do I register a model and a provider from the
+terminal?*). A new model starts on **Detailed**.
+
+### What each profile sends
+
+**Detailed** sends, for each selected feature, its full guidance: when to reach for each
+tool and when not to, the pitfalls to avoid (prefer editing to rewriting a file, compile
+before reporting LaTeX work, never guess line numbers…) and examples. It also sends the
+full instructions of the current mode (plan, edit, auto) and the full rule for web search.
+With every feature selected it is the prompt large models have always received.
+
+**Concise** sends **one line per selected feature** and lets each tool describe itself
+through its own declaration, which the model receives under both profiles. The mode
+instructions are short as well.
+
+The choice is **per model**, so each role follows its own model's profile: a large
+orchestrator on Detailed can call helpers that run on a small model on Concise, in the same
+turn. A helper on Concise also gets the short version of a helper skill when the skill
+ships one.
+
+### Detailed: pros and cons
+
+✅ **Pros**
+
+- The agent picks the right tool more often and follows the rules more reliably, because
+  it has been told when and why to use each one, not only how.
+- Fewer wasted steps: fewer calls with wrong arguments, fewer retries, fewer edits that
+  overwrite a whole file.
+- Gets the most out of large models, which take full advantage of the extra guidance.
+
+❌ **Cons**
+
+- A larger prompt on **every** request (with the default features about 6k tokens against
+  about 3k on Concise; with all features about 23k against about 16k).
+- Needs a larger context window: **16384** with the default features, where Concise works
+  with **8192**.
+- Slower and costlier: each agent step reads the whole prompt again. On a hosted model it
+  costs more input tokens; on a local model it delays every answer.
+
+### Concise: pros and cons
+
+✅ **Pros**
+
+- A much smaller prompt, which fits in smaller context windows and leaves more room for the
+  conversation and your files.
+- Much faster on local models: on a machine without a GPU, reading ~20k tokens takes
+  **minutes** before the first word, on every step, while ~3k starts answering in seconds.
+- Cheaper per request on paid providers.
+- Small models often follow a short prompt better than a long one they cannot hold in
+  attention.
+
+❌ **Cons**
+
+- Less guidance: a smaller model may misuse a tool, call one with the wrong arguments,
+  forget a step (compiling after a LaTeX change, for instance) or skip a rule it was told
+  only in one line.
+- A large model gives up part of its quality for a saving it rarely needs.
+
+### Which one to use
+
+| Your model | Profile |
+| --- | --- |
+| Large hosted model (Claude, GPT, Gemini, large open models in the cloud) | **Detailed** |
+| Local model with a GPU and room in the context window | **Detailed** if it fits the minimum window, otherwise **Concise** |
+| Small local model, or any model on the CPU | **Concise**, with few features |
+| Helper (worker) model running small jobs | **Concise** is usually enough |
+
+Signs you should **switch to Concise** (or select fewer features): the model form or the
+models list warns that the context window is below the minimum (⚠); the first word takes a
+long time on every step; Ollama logs `truncating input prompt`; the agent behaves as if it
+did not know its tools, which is what happens when the instructions are cut from the front.
+
+Signs you should **switch to Detailed**: the agent calls the wrong tool, repeats calls with
+invalid arguments, rewrites whole files instead of editing them, or forgets to compile —
+and the model's window holds the Detailed minimum.
+
+Profile and features add up: the most effective saving on a slow machine is **Concise and
+only the features you use**. The table of minimum windows is in *Orchestrator, worker, and
+model capabilities*, and the features dialog and the model form show the exact minimum of
+your selection.
 
 ## settings :: Which settings should I use?
 

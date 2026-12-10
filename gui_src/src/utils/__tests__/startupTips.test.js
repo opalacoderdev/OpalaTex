@@ -31,6 +31,10 @@ test('stepping goes round at either end', () => {
   assert.equal(stepTip(2, 1, 5), 3);
 });
 
+test('a new installation opens on how to send feedback', () => {
+  assert.equal(STARTUP_TIP_IDS[tipIndex(null)], 'feedback');
+});
+
 test('every tip has a title and a body in both languages', () => {
   for (const name of ['en', 'pt-BR']) {
     const tips = locale(name).startupTips.tips;

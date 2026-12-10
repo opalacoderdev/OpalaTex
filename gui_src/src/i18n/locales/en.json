@@ -2379,9 +2379,17 @@
     "settingsTitle": "Tips",
     "showNow": "Show tips now",
     "tips": {
+      "feedback": {
+        "title": "Help shape OpalaTex: send your feedback",
+        "body": "OpalaTex is open source and grows with what its users say. In Settings > About, under Feedback and bug reports, Send feedback (form) opens a two-minute form for suggestions, criticism and feature ideas, with no GitHub account needed. To report a bug, Send feedback on GitHub opens an issue already filled in with your OpalaTex version and operating system.\nNothing is sent automatically: you review everything before submitting. Leave out API keys and private information."
+      },
       "promptProfile": {
         "title": "Choose what the agent can do with each model",
         "body": "In Edit Models…, each model has a Prompt profile and a Features… button. The features say what the agent can do: search the web, run commands, compile LaTeX, read and write files, use skills, control the IDE and more. A new model starts with web, commands, LaTeX and questions to you.\nThe Detailed profile sends each feature's full guidance; Concise sends one line. Fewer features and the Concise profile make every request smaller and faster, which matters on local models."
+      },
+      "promptProfileTradeoffs": {
+        "title": "Detailed or Concise: the trade-offs",
+        "body": "Detailed: each feature comes with its full guidance (when to use each tool, the pitfalls to avoid, examples), so the agent picks the right tool and follows the rules more reliably. The cost is a larger prompt on every request: it needs a bigger context window, takes longer to read and costs more tokens. Best for large or hosted models.\nConcise: one line of guidance per feature, so the prompt is much smaller, fits in a smaller context window and the first answer comes much sooner, which on a local or CPU-only model can be the difference between seconds and minutes. The cost is less guidance: a small model may misuse a tool or skip a rule. Best for small or local models.\nBoth profiles give the agent the same tools; only the explanation changes. The model form shows the minimum context window for the chosen profile and features."
       },
       "excerptActions": {
         "title": "Right-click a selection",

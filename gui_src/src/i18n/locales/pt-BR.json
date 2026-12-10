@@ -2432,9 +2432,17 @@
     "settingsTitle": "Dicas",
     "showNow": "Ver dicas agora",
     "tips": {
+      "feedback": {
+        "title": "Ajude a construir o OpalaTex: envie seu feedback",
+        "body": "O OpalaTex é open source e cresce com o que os usuários dizem. Em Configurações > Sobre, na seção Feedback e relato de problemas, Enviar feedback (formulário) abre um formulário de dois minutos para sugestões, críticas e ideias de funcionalidades, sem precisar de conta no GitHub. Para relatar um erro, Enviar feedback pelo GitHub abre uma issue já preenchida com a versão do OpalaTex e o sistema operacional.\nNada é enviado automaticamente: você revisa tudo antes de enviar. Não inclua chaves de API nem informações privadas."
+      },
       "promptProfile": {
         "title": "Escolha o que o agente pode fazer com cada modelo",
         "body": "Em Editar Modelos…, cada modelo tem um Perfil de prompt e um botão Funcionalidades…. As funcionalidades dizem o que o agente pode fazer: buscar na web, rodar comandos, compilar LaTeX, ler e escrever arquivos, usar skills, controlar a IDE e mais. Um modelo novo começa com web, comandos, LaTeX e perguntas a você.\nO perfil Detalhado manda a orientação completa de cada funcionalidade; o Conciso, uma linha. Menos funcionalidades e o perfil Conciso deixam cada requisição menor e mais rápida, o que faz diferença em modelos locais."
+      },
+      "promptProfileTradeoffs": {
+        "title": "Detalhado ou Conciso: prós e contras",
+        "body": "Detalhado: cada funcionalidade vem com a orientação completa (quando usar cada ferramenta, os erros a evitar, exemplos), então o agente escolhe a ferramenta certa e segue as regras com mais confiabilidade. O custo é um prompt maior em toda requisição: exige uma janela de contexto maior, demora mais para ser lido e gasta mais tokens. Ideal para modelos grandes ou hospedados.\nConciso: uma linha de orientação por funcionalidade, então o prompt fica bem menor, cabe numa janela de contexto menor e a primeira resposta chega bem antes, o que num modelo local ou só com CPU pode ser a diferença entre segundos e minutos. O custo é menos orientação: um modelo pequeno pode usar mal uma ferramenta ou pular uma regra. Ideal para modelos pequenos ou locais.\nOs dois perfis dão ao agente as mesmas ferramentas; só muda a explicação. O formulário do modelo mostra a janela de contexto mínima para o perfil e as funcionalidades escolhidos."
       },
       "excerptActions": {
         "title": "Clique com o botão direito num trecho",

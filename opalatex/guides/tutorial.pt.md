@@ -407,7 +407,8 @@ Ao cadastrar um modelo no catálogo você pode declarar capacidades:
   uma: quando usar cada ferramenta, os erros a evitar, exemplos; com todas as
   funcionalidades, é o prompt que os modelos grandes sempre receberam. **Conciso** envia
   uma linha por funcionalidade e deixa as ferramentas se descreverem sozinhas, para modelos
-  pequenos ou locais. Veja a janela mínima logo abaixo.
+  pequenos ou locais. Veja a janela mínima logo abaixo, e os prós e contras de cada um em
+  *O que são os perfis de prompt e qual devo usar?*
 
   Modelos registrados antes desta versão foram convertidos sem perder ferramentas: os que
   usavam o perfil Completo ficaram Detalhados com todas as funcionalidades; Enxuto, Conciso
@@ -496,6 +497,102 @@ respostas parecerem lentas, é a primeira opção a rever.
 
 A opção fica em **Editar Modelos**, no formulário do modelo, logo abaixo do perfil de
 prompt, e aparece como coluna na lista de modelos.
+
+## prompt-profiles :: O que são os perfis de prompt e qual devo usar?
+
+Cada modelo do catálogo tem um **perfil de prompt**: **Detalhado** ou **Conciso**. Ele
+decide **quanto o agente ouve** sobre as funcionalidades escolhidas para aquele modelo,
+nunca **o que ele pode fazer**. As ferramentas são as mesmas nos dois: uma funcionalidade
+escolhida está disponível em qualquer perfil, e uma que você não escolheu fica de fora nos
+dois. As regras que o agente segue também são as mesmas; só muda o tamanho da explicação.
+
+A escolha fica em **Editar Modelos**: no formulário do modelo, a linha **Perfil de prompt**
+tem os dois botões, ao lado de **Funcionalidades…**. O assistente também pode mudá-lo para
+você, e o terminal também (`prompt_profile`, veja *Como cadastro um modelo e um provedor
+pelo terminal?*). Um modelo novo começa em **Detalhado**.
+
+### O que cada perfil envia
+
+**Detalhado** envia, para cada funcionalidade escolhida, a orientação completa: quando
+usar cada ferramenta e quando não usar, os erros a evitar (preferir editar a reescrever um
+arquivo, compilar antes de relatar um trabalho em LaTeX, nunca chutar números de linha…) e
+exemplos. Também envia as instruções completas do modo atual (plano, edição, auto) e a
+regra completa da busca na web. Com todas as funcionalidades, é o prompt que os modelos
+grandes sempre receberam.
+
+**Conciso** envia **uma linha por funcionalidade escolhida** e deixa cada ferramenta se
+descrever pela própria declaração, que o modelo recebe nos dois perfis. As instruções do
+modo também são curtas.
+
+A escolha é **por modelo**, então cada papel segue o perfil do seu modelo: um orquestrador
+grande em Detalhado pode chamar helpers que rodam num modelo pequeno em Conciso, no mesmo
+turno. Um helper em Conciso também recebe a versão curta de uma skill de helper quando a
+skill traz uma.
+
+### Detalhado: prós e contras
+
+✅ **Prós**
+
+- O agente escolhe a ferramenta certa com mais frequência e segue as regras com mais
+  confiabilidade, porque ouviu quando e por que usar cada uma, não só como.
+- Menos passos desperdiçados: menos chamadas com argumentos errados, menos tentativas
+  repetidas, menos edições que sobrescrevem um arquivo inteiro.
+- Tira o máximo dos modelos grandes, que aproveitam bem a orientação a mais.
+
+❌ **Contras**
+
+- Um prompt maior em **toda** requisição (com as funcionalidades padrão, cerca de 6 mil
+  tokens contra cerca de 3 mil no Conciso; com todas, cerca de 23 mil contra cerca de
+  16 mil).
+- Exige uma janela de contexto maior: **16384** com as funcionalidades padrão, onde o
+  Conciso funciona com **8192**.
+- Mais lento e mais caro: cada passo do agente lê o prompt inteiro de novo. Num modelo
+  hospedado, custa mais tokens de entrada; num modelo local, atrasa cada resposta.
+
+### Conciso: prós e contras
+
+✅ **Prós**
+
+- Um prompt bem menor, que cabe em janelas de contexto menores e deixa mais espaço para a
+  conversa e os seus arquivos.
+- Muito mais rápido em modelos locais: num computador sem GPU, ler ~20 mil tokens leva
+  **minutos** antes da primeira palavra, a cada passo, enquanto ~3 mil começa a responder
+  em segundos.
+- Mais barato por requisição em provedores pagos.
+- Modelos pequenos muitas vezes seguem melhor um prompt curto do que um longo que não
+  conseguem manter em atenção.
+
+❌ **Contras**
+
+- Menos orientação: um modelo menor pode usar mal uma ferramenta, chamá-la com argumentos
+  errados, esquecer um passo (compilar depois de uma mudança em LaTeX, por exemplo) ou
+  pular uma regra que ouviu em uma linha só.
+- Um modelo grande abre mão de parte da qualidade por uma economia de que raramente
+  precisa.
+
+### Qual usar
+
+| Seu modelo | Perfil |
+| --- | --- |
+| Modelo grande hospedado (Claude, GPT, Gemini, modelos abertos grandes na nuvem) | **Detalhado** |
+| Modelo local com GPU e folga na janela de contexto | **Detalhado** se couber na janela mínima, senão **Conciso** |
+| Modelo local pequeno, ou qualquer modelo na CPU | **Conciso**, com poucas funcionalidades |
+| Modelo de helper (worker) para trabalhos pequenos | **Conciso** costuma bastar |
+
+Sinais de que você deve **mudar para Conciso** (ou escolher menos funcionalidades): o
+formulário do modelo ou a lista de modelos avisa que a janela de contexto está abaixo do
+mínimo (⚠); a primeira palavra demora muito a cada passo; o Ollama registra
+`truncating input prompt`; o agente age como se não conhecesse as próprias ferramentas, que
+é o que acontece quando as instruções são cortadas pelo início.
+
+Sinais de que você deve **mudar para Detalhado**: o agente chama a ferramenta errada,
+repete chamadas com argumentos inválidos, reescreve arquivos inteiros em vez de editá-los
+ou esquece de compilar — e a janela do modelo comporta o mínimo do Detalhado.
+
+Perfil e funcionalidades se somam: a economia mais eficaz numa máquina lenta é **Conciso e
+só as funcionalidades que você usa**. A tabela de janelas mínimas está em *Orquestrador,
+worker e capacidades do modelo*, e o diálogo de funcionalidades e o formulário do modelo
+mostram o mínimo exato da sua seleção.
 
 ## settings :: Quais configurações eu devo usar?
 
