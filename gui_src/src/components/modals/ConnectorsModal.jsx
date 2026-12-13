@@ -35,7 +35,7 @@ const STATUS_COLORS = {
 const emptyForm = () => ({
   id: '', name: '', transport: 'http', url: '', auth: 'none', bearerToken: '',
   oauthClientId: '', oauthClientSecret: '', headers: [], command: '', args: '', env: [], cwd: '',
-  approval: 'always', enabled: true, connectTimeout: 60, presetKey: '', presetArgs: {}, oauthScope: '',
+  approval: 'always', enabled: true, connectTimeout: 60, callTimeout: 120, presetKey: '', presetArgs: {}, oauthScope: '',
 });
 
 const PRESET_CATEGORIES = ['social', 'productivity', 'development', 'local'];
@@ -49,7 +49,7 @@ const formFromPreset = (preset) => {
     ...emptyForm(),
     id: c.id, name: c.name, transport: c.transport, url: c.url || '', auth: c.auth || 'none',
     command: c.command || '', args: (c.args || []).join('\n'), approval: c.approval || 'always',
-    connectTimeout: c.connect_timeout || 60, oauthScope: c.oauth_scope || '',
+    connectTimeout: c.connect_timeout || 60, callTimeout: c.call_timeout ?? 120, oauthScope: c.oauth_scope || '',
     env: envInputs.map(i => ({ name: i.name, value: '', stored: false })),
     presetKey: preset.key,
     presetArgs: Object.fromEntries(preset.inputs.filter(i => i.kind === 'arg').map(i => [i.name, ''])),
@@ -62,7 +62,7 @@ const formFromConnector = (c) => ({
   headers: (c.headers || []).map(h => ({ name: h.name, value: '', stored: h.set })),
   command: c.command || '', args: (c.args || []).join('\n'),
   env: (c.env || []).map(e => ({ name: e.name, value: '', stored: e.set })),
-  cwd: c.cwd || '', approval: c.approval, enabled: c.enabled, connectTimeout: c.connect_timeout || 60,
+  cwd: c.cwd || '', approval: c.approval, enabled: c.enabled, connectTimeout: c.connect_timeout || 60, callTimeout: c.call_timeout ?? 120,
   presetKey: '', presetArgs: {}, oauthScope: c.oauth_scope || '',
   hasBearerToken: c.has_bearer_token, hasOauthClientSecret: c.has_oauth_client_secret,
 });
@@ -220,6 +220,7 @@ export default function ConnectorsModal({ onClose }) {
     const payload = {
       name: form.name.trim() || form.id.trim(), transport: form.transport, approval: form.approval, enabled: form.enabled,
       connect_timeout: Number(form.connectTimeout) || 60,
+      call_timeout: Number.isFinite(Number(form.callTimeout)) && form.callTimeout !== '' ? Number(form.callTimeout) : 120,
     };
     if (editing === 'new') {
       payload.id = form.id.trim();
@@ -426,6 +427,10 @@ export default function ConnectorsModal({ onClose }) {
           </label>
         </>
       )}
+      <label style={labelStyle}>{t('connectors.fieldCallTimeout')}
+        <input style={fieldStyle} type="number" min={0} max={3600} value={form.callTimeout}
+          onChange={e => set({ callTimeout: e.target.value })} />
+      </label>
       <label style={{ display: 'inline-flex', gap: '6px', alignItems: 'center', fontSize: '12px' }}>
         <input type="checkbox" checked={form.enabled} onChange={e => set({ enabled: e.target.checked })} /> {t('connectors.fieldEnabled')}
       </label>

@@ -68,6 +68,19 @@ class MCPConnectionError(MCPError):
     """The server could not be reached, or the connection is not open."""
 
 
+class MCPToolTimeout(MCPError):
+    """A tool call did not answer within the bridge's ``call_timeout``.
+
+    The connection is still open and the call was sent: the server may still be
+    running it, so the caller must not assume it had no effect.
+    """
+
+    def __init__(self, tool: str, seconds: float):
+        super().__init__(f"MCP tool '{tool}' did not answer within {seconds:g}s")
+        self.tool = tool
+        self.seconds = seconds
+
+
 class MCPToolError(MCPError):
     """The server ran the tool and reported a failure (``isError``)."""
 
@@ -320,6 +333,7 @@ class MCPClientBridge:
         http_read_timeout: float = DEFAULT_HTTP_READ_TIMEOUT,
         read_timeout_seconds: float | None = None,
         connect_timeout: float | None = 60.0,
+        call_timeout: float | None = None,
         on_tools_changed: Any = None,
     ):
         given = [value is not None for value in (command, url, server)]
@@ -344,6 +358,8 @@ class MCPClientBridge:
         self.http_read_timeout = http_read_timeout
         self.read_timeout_seconds = read_timeout_seconds
         self.connect_timeout = connect_timeout
+        #: Seconds to wait for one tool call's answer (``None``: no limit of our own).
+        self.call_timeout = call_timeout
         self.on_tools_changed = on_tools_changed
         #: Set when the server announced that its tool list changed.
         self.tools_changed = False
@@ -523,7 +539,17 @@ class MCPClientBridge:
         """Run one tool on the server."""
         client = self._require_client()
         try:
-            result = await client.call_tool(name, dict(arguments or {}))
+            if self.call_timeout:
+                try:
+                    result = await asyncio.wait_for(
+                        client.call_tool(name, dict(arguments or {})), timeout=self.call_timeout
+                    )
+                except asyncio.TimeoutError:
+                    raise MCPToolTimeout(name, self.call_timeout) from None
+            else:
+                result = await client.call_tool(name, dict(arguments or {}))
+        except MCPToolTimeout:
+            raise
         except Exception as exc:
             cause = _root_cause(exc)
             raise MCPConnectionError(f"Calling '{name}' on {self._describe()} failed: {cause}") from exc

@@ -108,6 +108,25 @@ def build_connector_tools() -> list[Any]:
     return tools
 
 
+_BLENDER_ADVICE = (
+    "- Blender runs the code you send on its own interface thread, so while it works the whole "
+    "application is frozen and every other call to it waits and times out. Rendering (Cycles, or "
+    "`bpy.ops.render.render` even from a timer), baking, simulation and very dense meshes can "
+    "freeze it for minutes. Keep what you send through the interactive tools short and quick "
+    "(previews in Eevee or with few samples, low resolution), and send long renders to the "
+    "background-Blender tools (the `*_for_cli` ones) or a separate `blender --background` "
+    "process, then read the output file.\n"
+)
+
+
+def _blender_advice(connectors) -> str:
+    """Extra guidance when a connector offers Blender's interactive code tool."""
+    for connector in connectors:
+        if any(tool.get("name") == "execute_blender_code" for tool in connector.tools or []):
+            return _BLENDER_ADVICE
+    return ""
+
+
 def connectors_prompt_block() -> str:
     """The system-prompt section describing the connected services ('' when none)."""
     connectors = _enabled_connectors()
@@ -129,4 +148,7 @@ def connectors_prompt_block() -> str:
         "they should be sent.\n"
         "- When a connector reports that it needs authorization, tell the user to open "
         "Connectors and click Connect; do not retry in a loop.\n"
+        "- A call that does not answer in time fails with a timeout, but the server may still be "
+        "running it. Do not repeat it blindly: check the state with a quick read-only tool first.\n"
+        f"{_blender_advice(connectors)}"
     )

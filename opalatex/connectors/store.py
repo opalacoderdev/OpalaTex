@@ -44,6 +44,9 @@ _HEADER_NAME_RE = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 _MAX_NAME = 80
 DEFAULT_CONNECT_TIMEOUT = 60
 MIN_CONNECT_TIMEOUT, MAX_CONNECT_TIMEOUT = 5, 900
+#: Seconds one tool call may take before OpalaTex stops waiting (0: no limit).
+DEFAULT_CALL_TIMEOUT = 120
+MIN_CALL_TIMEOUT, MAX_CALL_TIMEOUT = 5, 3600
 
 
 class ConnectorError(ValueError):
@@ -81,6 +84,10 @@ class Connector:
     #: Seconds to wait for the server to start and answer the handshake. A bridge
     #: that logs the user in during startup needs minutes.
     connect_timeout: int = DEFAULT_CONNECT_TIMEOUT
+    #: Seconds to wait for one tool call's answer; ``0`` waits without limit. A
+    #: server that is busy (Blender rendering on its UI thread) can otherwise
+    #: leave the agent waiting for the server's own timeout, minutes later.
+    call_timeout: int = DEFAULT_CALL_TIMEOUT
     #: ``None``: every tool the server lists. A list: only those (remote names).
     enabled_tools: list[str] | None = None
     #: The server's catalog as last listed, so an agent can be built without
@@ -185,6 +192,12 @@ def validate(connector: Connector) -> None:
             and MIN_CONNECT_TIMEOUT <= connector.connect_timeout <= MAX_CONNECT_TIMEOUT):
         raise ConnectorError(
             f"The connection timeout must be {MIN_CONNECT_TIMEOUT}-{MAX_CONNECT_TIMEOUT} seconds."
+        )
+    if not (isinstance(connector.call_timeout, int)
+            and (connector.call_timeout == 0
+                 or MIN_CALL_TIMEOUT <= connector.call_timeout <= MAX_CALL_TIMEOUT)):
+        raise ConnectorError(
+            f"The call timeout must be 0 (no limit) or {MIN_CALL_TIMEOUT}-{MAX_CALL_TIMEOUT} seconds."
         )
     if connector.auth == "bearer" and not connector.bearer_token:
         raise ConnectorError("Bearer authentication needs a token.")
@@ -292,6 +305,11 @@ def _apply_fields(connector: Connector, data: dict) -> Connector:
             connector.connect_timeout = int(data["connect_timeout"])
         except (TypeError, ValueError):
             raise ConnectorError("The connection timeout must be a whole number of seconds.") from None
+    if data.get("call_timeout") not in (None, ""):
+        try:
+            connector.call_timeout = int(data["call_timeout"])
+        except (TypeError, ValueError):
+            raise ConnectorError("The call timeout must be a whole number of seconds.") from None
     if "args" in data:
         connector.args = _string_list(data["args"], "The arguments")
     if "headers" in data:

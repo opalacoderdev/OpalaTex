@@ -27,6 +27,7 @@ from agenticblocks.tools.mcp_client import (
     MCPClientBridge,
     MCPConnectionError,
     MCPToolResult,
+    MCPToolTimeout,
     MCPToolSpec,
 )
 
@@ -131,7 +132,8 @@ class ConnectionManager:
     # -- connections ----------------------------------------------------------
 
     def _bridge_for(self, connector: store.Connector, flow: AuthorizationFlow) -> MCPClientBridge:
-        common = dict(client_name="OpalaTex", client_version=_client_version())
+        common = dict(client_name="OpalaTex", client_version=_client_version(),
+                      call_timeout=float(connector.call_timeout) or None)
         connect_timeout = float(connector.connect_timeout)
         if connector.transport == "stdio":
             return MCPClientBridge(
@@ -255,6 +257,14 @@ class ConnectionManager:
             bridge = self._bridges[connector_id]
         try:
             return await bridge.call_tool(remote_name, arguments)
+        except MCPToolTimeout as exc:
+            # The connection is fine; the server is busy. The call was sent and may
+            # still be running there, so it is not retried and the state is untouched.
+            raise ConnectorUnavailable(
+                f"'{connector.name}' did not answer '{remote_name}' within {exc.seconds:g}s. The "
+                "server may still be running it. Do not repeat the call; check the state first "
+                "with a quick read-only tool, or ask the user."
+            ) from exc
         except MCPConnectionError as exc:
             failure = describe_failure(connector, exc)
             self._set(connector_id, status="error", error=str(failure),

@@ -34,6 +34,12 @@ _STDIO_SERVER = textwrap.dedent(
     def broken() -> str:
         raise RuntimeError("nope")
 
+    @server.tool()
+    async def slow(seconds: float) -> str:
+        import asyncio
+        await asyncio.sleep(seconds)
+        return "slept"
+
     server.run("stdio")
     """
 )
@@ -286,8 +292,8 @@ async def test_connect_lists_and_caches_the_tools(stdio_server):
     manager = get_manager()
     try:
         specs = await manager.connect("notes", interactive=True)
-        assert {s.name for s in specs} == {"add_note", "list_notes", "broken"}
-        assert {t["name"] for t in store.get_connector("notes").tools} == {"add_note", "list_notes", "broken"}
+        assert {s.name for s in specs} == {"add_note", "list_notes", "broken", "slow"}
+        assert {t["name"] for t in store.get_connector("notes").tools} == {"add_note", "list_notes", "broken", "slow"}
         assert manager.state("notes")["status"] == "connected"
     finally:
         await manager.shutdown()
@@ -500,6 +506,44 @@ def test_every_preset_is_translated():
     for preset in presets.PRESETS:
         assert {"name", "description"} <= set(translated[preset.key]), preset.key
         assert ("setup" in translated[preset.key]) == bool(preset.setup), preset.key
+
+
+def test_call_timeout_is_bounded_and_zero_means_no_limit():
+    base = {"id": "a", "name": "A", "url": "https://a.example/mcp"}
+    assert store.create_connector(base).call_timeout == store.DEFAULT_CALL_TIMEOUT
+    for bad in (1, 99999):
+        with pytest.raises(store.ConnectorError):
+            store.update_connector("a", {"call_timeout": bad})
+    assert store.update_connector("a", {"call_timeout": "0"})[0].call_timeout == 0
+    assert store.update_connector("a", {"call_timeout": 300})[0].call_timeout == 300
+
+
+@pytest.mark.asyncio
+async def test_a_slow_call_times_out_without_dropping_the_connection(stdio_server, monkeypatch):
+    monkeypatch.setattr(store, "MIN_CALL_TIMEOUT", 1)
+    _stdio_connector(stdio_server, call_timeout=1)
+    manager = get_manager()
+    try:
+        with pytest.raises(ConnectorUnavailable) as info:
+            await manager.call_tool("notes", "slow", {"seconds": 5})
+        assert "within 1s" in str(info.value) and "Do not repeat" in str(info.value)
+        # The server is busy, not gone: the connection stays and a quick call works.
+        assert manager.state("notes")["status"] == "connected"
+        result = await manager.call_tool("notes", "add_note", {"text": "after"})
+        assert result.content == ["stored: after"]
+    finally:
+        await manager.shutdown()
+
+
+def test_the_prompt_warns_about_a_busy_blender_only_when_one_is_connected():
+    _catalog_connector()
+    block = agent_tools.connectors_prompt_block()
+    assert "may still be running it" in block
+    assert "interface thread" not in block
+    store.create_connector({"id": "blender", "name": "blender", "transport": "stdio", "command": sys.executable})
+    store.save_catalog("blender", [{"name": "execute_blender_code", "description": "Run code"}])
+    block = agent_tools.connectors_prompt_block()
+    assert "interface thread" in block and "_for_cli" in block
 
 
 def test_connect_timeout_is_bounded():

@@ -18,6 +18,7 @@ from agenticblocks.tools.mcp_client import (
     MCPToolError,
     MCPToolResult,
     MCPToolSpec,
+    MCPToolTimeout,
     exposed_tool_name,
     normalize_input_schema,
     proxy_blocks,
@@ -195,6 +196,26 @@ async def test_stdio_server_with_legacy_positional_arguments(tmp_path):
         assert [block.name for block in blocks] == ["env_value"]
         result = await bridge.call_tool("env_value", {"name": "DEMO_VALUE"})
         assert result.content == ["from-env"]
+    finally:
+        await bridge.disconnect()
+
+
+@pytest.mark.asyncio
+async def test_call_timeout_stops_waiting_but_keeps_the_connection(tmp_path):
+    script = tmp_path / "slow_server.py"
+    script.write_text(_STDIO_SERVER.replace(
+        "server.run(", "import asyncio\n\n@server.tool()\nasync def slow(seconds: float) -> str:\n"
+        "    await asyncio.sleep(seconds)\n    return 'slept'\n\nserver.run("), encoding="utf-8")
+    bridge = MCPClientBridge(sys.executable, [str(script)], call_timeout=0.5)
+    await bridge.open()
+    try:
+        started = time.monotonic()
+        with pytest.raises(MCPToolTimeout) as info:
+            await bridge.call_tool("slow", {"seconds": 5})
+        assert time.monotonic() - started < 3
+        assert info.value.seconds == 0.5
+        assert bridge.connected
+        assert (await bridge.call_tool("env_value", {"name": "NOPE"})).content == [""]
     finally:
         await bridge.disconnect()
 
