@@ -179,3 +179,98 @@ async def test_install_endpoint_answers_an_unsupported_platform_with_the_reason(
     status, payload = responses[-1]
     assert status == 400
     assert "windows only" in payload["error"]
+
+
+# ---------------------------------------------------------------------------
+# The shipped Windows server itself (pure logic only: nothing here touches the desktop)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def win_server():
+    import importlib.util
+    import sys
+
+    if sys.platform != "win32":
+        pytest.skip("mcp_win_client drives Windows")
+    pytest.importorskip("mcp")
+    path = ROOT / "assetstore_sources" / "mcp_plugins" / "mcp_win_client" / "server.py"
+    spec = importlib.util.spec_from_file_location("mcp_win_client_server", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_win_server_exposes_the_automation_tools(win_server):
+    import asyncio
+
+    names = {t.name for t in asyncio.run(win_server.mcp.list_tools())}
+    expected = {"ui_tree", "ui_find", "ui_click", "ui_set_text", "ui_get_text", "ui_do", "ui_wait",
+                "hotkey", "type_text", "window_action", "move_window", "screenshot_image", "start_process"}
+    assert expected <= names
+
+
+def test_win_server_key_names(win_server):
+    assert win_server._vk("ctrl") == 0x11
+    assert win_server._vk("F5") == 0x74
+    assert win_server._vk("a") == 0x41
+    with pytest.raises(ValueError, match="Unknown key"):
+        win_server._vk("nokey")
+
+
+def test_win_server_matcher_ignores_the_control_suffix_and_case(win_server):
+    class Fake:
+        ControlTypeName = "ButtonControl"
+        Name = "Save As..."
+        AutomationId = "save"
+        ClassName = "Btn"
+
+    assert win_server._matcher("save", False, "", "button", "")(Fake())
+    assert not win_server._matcher("save", True, "", "", "")(Fake())
+    assert win_server._matcher("", False, "save", "ButtonControl", "Btn")(Fake())
+    assert not win_server._matcher("", False, "other", "", "")(Fake())
+
+
+def test_win_server_kill_requires_confirmation(win_server):
+    assert win_server.kill_process(pid=4)["refused"] is True
+
+
+def test_gmail_plugin_is_in_the_catalog_without_any_secret():
+    plugin = next(a for a in list_assets("mcp_plugin") if a["id"] == "gmail_mcp")
+    assert plugin["connector_id"] == "gmail"
+    with zipfile.ZipFile(plugin["_zip"]) as zf:
+        names = set(zf.namelist())
+        server = zf.read("server.py").decode("utf-8")
+    assert {"server.py", "requirements.txt", "README.md"} <= names
+    assert not {n for n in names if "token" in n.lower() or "credentials" in n.lower()}
+    assert "gmail.send" not in server and "gmail.modify" not in server  # cannot send
+
+
+def test_gmail_server_pure_helpers():
+    import importlib.util
+    import sys
+
+    pytest.importorskip("mcp")
+    path = ROOT / "assetstore_sources" / "mcp_plugins" / "gmail_mcp" / "server.py"
+    spec = importlib.util.spec_from_file_location("gmail_mcp_server", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["gmail_mcp_server"] = module
+    spec.loader.exec_module(module)
+    import base64
+
+    def b64(text):
+        return base64.urlsafe_b64encode(text.encode()).decode().rstrip("=")  # Gmail omits padding
+
+    html_only = {"mimeType": "multipart/mixed", "parts": [
+        {"mimeType": "text/html", "body": {"data": b64("<p>Hi&nbsp;<b>Ana</b></p><script>x()</script>")}},
+        {"mimeType": "application/pdf", "filename": "a.pdf", "body": {"size": 5}},
+    ]}
+    assert module._body_text(html_only) == "Hi\xa0Ana"
+    assert module._attachments(html_only) == [{"filename": "a.pdf", "mime_type": "application/pdf", "size": 5}]
+    both = {"mimeType": "multipart/alternative", "parts": [
+        {"mimeType": "text/html", "body": {"data": b64("<p>html</p>")}},
+        {"mimeType": "text/plain", "body": {"data": b64("plain")}},
+    ]}
+    assert module._body_text(both) == "plain"
+    with pytest.raises(ValueError, match="single-line"):
+        module.create_draft("a@b.c", "x\nBcc: evil@x.y", "body")

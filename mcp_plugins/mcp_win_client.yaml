@@ -1,7 +1,7 @@
 mcp_plugin:
   name: "Windows control"
-  version: "1.0.0"
-  description: "Lets the agent control this Windows machine: run PowerShell, list and focus windows, open programs, read and set the volume and the clipboard, type text and use the mouse. Every call asks for your approval."
+  version: "2.0.0"
+  description: "Lets the agent automate this Windows desktop: find and drive controls by name through UI Automation, manage windows and processes, type any text, press hotkeys, use the mouse, take screenshots and run PowerShell. Every call asks for your approval."
   platforms: [windows]
   platform_note: "Windows 11"
   connector_id: windows
