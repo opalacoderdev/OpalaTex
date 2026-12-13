@@ -4,6 +4,7 @@ import { ClipboardList } from 'lucide-react';
 
 import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
+import { escapeNonMathDollars } from '../utils/markdownDollars';
 import remarkGfm from 'remark-gfm';
 import rehypeKatex from 'rehype-katex';
 
@@ -161,7 +162,7 @@ export default function PlanReviewWindow({ planRequest, onConfirm }) {
               rehypePlugins={[[rehypeKatex, { strict: 'ignore', output: 'mathml' }]]}
               components={markdownComponents}
             >
-              {editedText}
+              {escapeNonMathDollars(editedText)}
             </ReactMarkdown>
           )}
         </div>

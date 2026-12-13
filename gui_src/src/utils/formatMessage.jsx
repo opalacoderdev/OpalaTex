@@ -10,6 +10,7 @@ import { writeClipboard } from './clipboard';
 import Mermaid from '../components/Mermaid';
 import GraphicPreview from '../components/GraphicPreview';
 import { orphanReasoningPrefix, stripOrphanReasoningPrefix, thoughtBlock } from './thinkTags';
+import { escapeNonMathDollars } from './markdownDollars';
 
 // ── Custom component map ────────────────────────────────────────────────────
 // Maps HTML element names produced by react-markdown to custom React
@@ -464,7 +465,9 @@ function formatMessageContentImpl(content, activeProjectPath = null, zoomLevel =
   processed = processed.replace(/<think>([\s\S]*?)<\/think>/gi, (_, inner) => thoughtBlock(inner));
   // Handle unclosed <think> (streaming partial)
   processed = processed.replace(/<think>([\s\S]*)$/i, (_, inner) => thoughtBlock(inner));
-  processed = normalizeFinalMathDelimiters(processed);
+  // Before the delimiter normalization: the `$...$` it writes for `\(...\)`
+  // must not be scanned as prose dollars.
+  processed = normalizeFinalMathDelimiters(escapeNonMathDollars(processed));
 
   const localComponents = {
     ...BASE_COMPONENTS,

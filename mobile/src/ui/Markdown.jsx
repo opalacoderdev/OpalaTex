@@ -3,6 +3,8 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
+// Shared with the desktop chat so a currency `$` renders the same on both.
+import { escapeNonMathDollars } from '../../../gui_src/src/utils/markdownDollars.js';
 
 // The same pipeline the desktop chat uses (gui_src/src/utils/formatMessage.jsx),
 // without its IDE-only renderers (Mermaid, graphic previews, editor links).
@@ -15,7 +17,7 @@ export default function Markdown({ children }) {
   return (
     <div className="markdown">
       <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[[rehypeKatex, { throwOnError: false }]]} components={components}>
-        {String(children ?? '')}
+        {escapeNonMathDollars(children)}
       </ReactMarkdown>
     </div>
   );

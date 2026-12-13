@@ -73,3 +73,18 @@ test('$$ inside fenced code is left as code', () => {
   assert.deepEqual(texSources(html), []);
   assert.match(html, /\$\$a\nb\$\$/);
 });
+
+test('currency dollars stay text instead of pairing into inline math', () => {
+  const html = render('Texto promulgado da PEC: confirmar se o teto de R$ 56 bi e as revisões a cada dois anos permaneceram. A parte 5 deve dizer "até R$ 56 bilhões [verificar]".');
+
+  assert.deepEqual(texSources(html), []);
+  assert.match(proseOf(html), /teto de R\$ 56 bi e as revisões/);
+  assert.match(proseOf(html), /até R\$ 56 bilhões \[verificar\]/);
+});
+
+test('currency and inline math in one sentence', () => {
+  const html = render('Com R$ 10 compra-se $n$ itens e \\(m\\) caixas.');
+
+  assert.deepEqual(texSources(html), ['n', 'm']);
+  assert.match(proseOf(html), /Com R\$ 10 compra-se/);
+});
