@@ -2232,13 +2232,13 @@ export default function ChatPanel({
             className="vscode-settings-input" 
             value={activeChatId} 
             onChange={(e) => handleSwitchChat(e.target.value)}
-            style={{ flex: 1, padding: '2px 4px', fontSize: '11px', height: '22px' }}
+            style={{ flex: 1, minWidth: 0, padding: '2px 4px', fontSize: '11px', height: '22px' }}
           >
             {chats.map(c => (
               <option key={c.id} value={c.id}>{c.name}</option>
             ))}
           </select>
-          <div style={{ display: 'flex', gap: '4px' }}>
+          <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
             <button onClick={() => setShowSearchModal(true)} title={t('chat.searchChats', 'Search Chats')} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--vscode-text-fg)', display: 'flex', alignItems: 'center', padding: '2px' }}>
               <Search size={14} />
             </button>
