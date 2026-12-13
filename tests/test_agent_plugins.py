@@ -102,8 +102,9 @@ def test_antigravity_script_runs_this_installation_with_the_event_it_is_given():
 
 def test_antigravity_plugin_files(home):
     files = agent_clis.plugin_files("antigravity", MCP, hook_command, windows=True)
-    assert set(files) == {"plugin.json", "mcp_config.json", "hooks.json", "opalatex-hook.cmd"}
-    assert json.loads(files["mcp_config.json"]) == {"mcpServers": {"opalatex": {"command": MCP[0], "args": ["mcp"]}}}
+    # No MCP server in the plugin: agy starts a plugin's server in the plugin's own
+    # folder, with no project (measured with agy 1.5.30), so it is `agy mcp add`ed.
+    assert set(files) == {"plugin.json", "hooks.json", "opalatex-hook.cmd"}
     assert '"/opt/OpalaTex/OpalaTex" "agent-hook" %*' in files["opalatex-hook.cmd"]
     with pytest.raises(AgentCliError, match="Unexpected agent-hook command"):
         agent_clis.plugin_files("antigravity", MCP, lambda event, agent: ["x", event])
@@ -135,11 +136,22 @@ def test_antigravity_state_compares_the_installed_copy(home, tmp_path):
     copy.mkdir()
     for relative, text in agent_clis.plugin_files("antigravity", MCP, hook_command).items():
         (copy / relative).write_text(text, encoding="utf-8")
+    # The plugin alone is not enough: the server must be registered in agy.
+    assert state() == {"state": "different", "reason": "server"}
+    config = home / ".gemini" / "config" / "mcp_config.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(json.dumps({"mcpServers": {"opalatex": {"command": MCP[0], "args": ["mcp"]}}}), encoding="utf-8")
     assert state() == {"state": "installed"}
     # OpalaTex moved: the copy names the old place.
-    other = agent_clis.plugin_files("antigravity", ["/new/OpalaTex", "mcp"], hook_command)
-    (copy / "mcp_config.json").write_text(other["mcp_config.json"], encoding="utf-8")
+    other = agent_clis.plugin_files("antigravity", MCP, lambda event, agent: ["/new/OpalaTex", "agent-hook", event, "--agent", agent])
+    (copy / "opalatex-hook.cmd").write_text(other["opalatex-hook.cmd"], encoding="utf-8")
     assert state() == {"state": "different", "reason": "outdated"}
+    (copy / "opalatex-hook.cmd").write_text(
+        agent_clis.plugin_files("antigravity", MCP, hook_command)["opalatex-hook.cmd"], encoding="utf-8")
+    # A copy of an older plugin that still carries the server would start it twice.
+    (copy / "mcp_config.json").write_text("{}", encoding="utf-8")
+    assert state() == {"state": "different", "reason": "outdated"}
+    (copy / "mcp_config.json").unlink()
     item["enabled"] = False
     assert state() == {"state": "different", "reason": "disabled"}
 
@@ -181,17 +193,27 @@ def test_a_claude_plugin_loaded_from_elsewhere_is_replaced(home):
                         ["plugin", "install", "opalatex"]]
 
 
-def test_antigravity_install_also_removes_the_old_registration(home):
+def test_antigravity_install_registers_the_server_and_replaces_an_older_plugin(home):
+    plugin = ["agy", "plugin", "install", str(agent_clis.plugin_dir("antigravity"))]
+    add = ["agy", "mcp", "add", "opalatex", "--", *MCP]
+    assert agent_clis.plugin_commands(AGY, "agy", MCP) == [plugin, add]
     config = home / ".gemini" / "config" / "mcp_config.json"
     config.parent.mkdir(parents=True)
+    config.write_text(json.dumps({"mcpServers": {"opalatex": {"command": "/old/OpalaTex", "args": ["mcp"]}}}), encoding="utf-8")
+    assert agent_clis.plugin_commands(AGY, "agy", MCP) == [plugin, add]  # `mcp add` replaces the entry
     config.write_text(json.dumps({"mcpServers": {"opalatex": {"command": MCP[0], "args": ["mcp"]}}}), encoding="utf-8")
-    assert agent_clis.plugin_commands(AGY, "agy", MCP) == [
-        ["agy", "plugin", "install", str(agent_clis.plugin_dir("antigravity"))],
-        ["agy", "mcp", "remove", "opalatex"],
-    ]
-    config.write_text("{}", encoding="utf-8")
-    assert agent_clis.plugin_commands(AGY, "agy", MCP) == [
-        ["agy", "plugin", "install", str(agent_clis.plugin_dir("antigravity"))]]
+    assert agent_clis.plugin_commands(AGY, "agy", MCP) == [plugin]
+    old = home / ".gemini" / "config" / "plugins" / "opalatex"
+    old.mkdir(parents=True)
+    (old / "mcp_config.json").write_text("{}", encoding="utf-8")
+    assert agent_clis.plugin_commands(AGY, "agy", MCP) == [["agy", "plugin", "uninstall", "opalatex"], plugin]
+
+
+def test_a_stale_file_of_an_older_antigravity_plugin_is_not_installed_again(home):
+    folder = agent_clis.write_plugin("antigravity", MCP, hook_command)
+    (folder / "mcp_config.json").write_text("{}", encoding="utf-8")  # an older OpalaTex's file
+    agent_clis.write_plugin("antigravity", MCP, hook_command)
+    assert not (folder / "mcp_config.json").exists() and (folder / "hooks.json").exists()
 
 
 def test_an_install_that_does_not_show_up_is_an_error(home):
@@ -221,6 +243,10 @@ def test_uninstall_runs_the_agents_own_commands(home):
     assert cli.calls == [["plugin", "uninstall", "opalatex@opalatex-local"],
                          ["plugin", "marketplace", "remove", "opalatex-local"],
                          ["plugin", "uninstall", "opalatex"]]
+    config = home / ".gemini" / "config" / "mcp_config.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(json.dumps({"mcpServers": {"opalatex": {"command": "x", "args": []}}}), encoding="utf-8")
+    assert agent_clis.uninstall_commands(AGY, "agy")[-1] == ["agy", "mcp", "remove", "opalatex"]
 
 
 # ── Launching ────────────────────────────────────────────────────────────────

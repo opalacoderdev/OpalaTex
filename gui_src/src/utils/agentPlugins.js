@@ -32,9 +32,13 @@ export function pluginStatus(t, item) {
     case 'missing':
       return t('agentPlugins.missing', 'Plugin not installed.');
     case 'different':
-      return item.reason === 'disabled'
-        ? t('agentPlugins.disabled', 'Plugin installed but disabled in {{agent}}.', { agent: item.label })
-        : t('agentPlugins.outdated', 'Plugin out of date (OpalaTex moved or was updated): install it again.');
+      if (item.reason === 'disabled') {
+        return t('agentPlugins.disabled', 'Plugin installed but disabled in {{agent}}.', { agent: item.label });
+      }
+      if (item.reason === 'server') {
+        return t('agentPlugins.serverMissing', 'The OpalaTex MCP server is not registered in {{agent}}: install again.', { agent: item.label });
+      }
+      return t('agentPlugins.outdated', 'Plugin out of date (OpalaTex moved or was updated): install it again.');
     case 'not_found':
       return t('agentPlugins.notFound', '{{agent}} was not found on the terminal\'s PATH.', { agent: item.label });
     default:

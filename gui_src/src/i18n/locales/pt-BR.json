@@ -2512,6 +2512,7 @@
     "installed": "Plugin instalado: checkpoints em toda sessão.",
     "missing": "Plugin não instalado.",
     "disabled": "Plugin instalado, mas desativado no {{agent}}.",
+    "serverMissing": "O servidor MCP do OpalaTex não está registrado no {{agent}}: instale de novo.",
     "outdated": "Plugin desatualizado (o OpalaTex mudou de lugar ou foi atualizado): instale de novo.",
     "notFound": "O {{agent}} não foi encontrado no PATH do terminal.",
     "unknown": "Não foi possível ler os plugins do {{agent}}.",

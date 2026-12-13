@@ -339,8 +339,11 @@ def plugin_files(agent_id: str, mcp_command: list[str], hook_command, *, windows
         # The script adds the event and the agent to `opalatex agent-hook`.
         wrapper_name, wrapper_text = antigravity_wrapper(base[:-3], windows=windows)
         return {
+            # No mcp_config.json: agy starts a plugin's MCP server in the plugin's own
+            # folder and passes no project, so `opalatex mcp` finds none (measured with
+            # agy 1.5.30 on Windows). The server is registered with `agy mcp add`
+            # instead (`plugin_commands`), which starts it in the folder agy runs in.
             "plugin.json": dump(manifest),
-            "mcp_config.json": dump(_mcp_servers(mcp_command)),
             "hooks.json": dump(antigravity_hooks(windows=windows)),
             wrapper_name: wrapper_text,
         }
@@ -351,12 +354,19 @@ def write_plugin(agent_id: str, mcp_command: list[str], hook_command) -> Path:
     """Write the agent's plugin (and Claude Code's marketplace) into OpalaTex's
     folder. Returns the plugin's folder. Holds no secret."""
     folder = plugin_dir(agent_id)
-    for relative, text in plugin_files(agent_id, mcp_command, hook_command).items():
+    files = plugin_files(agent_id, mcp_command, hook_command)
+    for relative, text in files.items():
         path = folder / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         write_text_atomic(str(path), text)
         if relative.endswith(".sh"):
             path.chmod(0o755)
+    if agent_id == "antigravity":
+        # `agy plugin install` copies the whole folder: the `mcp_config.json` an older
+        # OpalaTex wrote here would come back with it. The folder is OpalaTex's own.
+        for path in folder.rglob("*"):
+            if path.is_file() and path.relative_to(folder).as_posix() not in files:
+                path.unlink()
     if agent_id == "claude":
         _write_json(claude_marketplace_dir() / ".claude-plugin" / "marketplace.json", {
             "name": CLAUDE_MARKETPLACE,
@@ -418,6 +428,8 @@ def plugin_state(agent: AgentCli, executable: str, mcp_command: list[str], hook_
             if item.get("enabled") is not True:
                 return {"state": "different", "reason": "disabled"}
             installed = Path(str(item.get("path") or ""))
+            if (installed / "mcp_config.json").exists():  # a plugin that still carries the server
+                return {"state": "different", "reason": "outdated"}
             for relative, text in expected.items():
                 try:
                     current = (installed / relative).read_text(encoding="utf-8")
@@ -425,6 +437,8 @@ def plugin_state(agent: AgentCli, executable: str, mcp_command: list[str], hook_
                     return {"state": "different", "reason": "outdated"}
                 if current.replace("\r\n", "\n") != text.replace("\r\n", "\n"):
                     return {"state": "different", "reason": "outdated"}
+            if antigravity_registration(mcp_command)["state"] != "registered":
+                return {"state": "different", "reason": "server"}
             return {"state": "installed"}
     return {"state": "missing"}
 
@@ -435,11 +449,15 @@ def plugin_commands(agent: AgentCli, executable: str, mcp_command: list[str]) ->
     if agent.id == "claude":
         return [[executable, "plugin", "install", PLUGIN_NAME, "--marketplace", str(claude_marketplace_dir()),
                  "--scope", "user"]]
-    commands = [[executable, "plugin", "install", str(plugin_dir("antigravity"))]]
-    # An entry registered by `agy mcp add` (OpalaTex before the plugin) would
-    # start a second copy of the server.
-    if antigravity_registration(mcp_command)["state"] != "missing":
-        commands.append([executable, "mcp", "remove", SERVER_NAME])
+    commands = []
+    if (Path.home() / ".gemini" / "config" / "plugins" / PLUGIN_NAME / "mcp_config.json").exists():
+        # The plugin an older OpalaTex installed carries the server too: installing
+        # over it would keep that file and start the server twice.
+        commands.append([executable, "plugin", "uninstall", PLUGIN_NAME])
+    commands.append([executable, "plugin", "install", str(plugin_dir("antigravity"))])
+    # `mcp add` replaces an entry of the same name.
+    if antigravity_registration(mcp_command)["state"] != "registered":
+        commands.append([executable, "mcp", "add", SERVER_NAME, "--", *mcp_command])
     return commands
 
 
@@ -486,7 +504,10 @@ def uninstall_commands(agent: AgentCli, executable: str) -> list[list[str]]:
     if agent.id == "claude":
         return [[executable, "plugin", "uninstall", f"{PLUGIN_NAME}@{CLAUDE_MARKETPLACE}"],
                 [executable, "plugin", "marketplace", "remove", CLAUDE_MARKETPLACE]]
-    return [[executable, "plugin", "uninstall", PLUGIN_NAME]]
+    commands = [[executable, "plugin", "uninstall", PLUGIN_NAME]]
+    if antigravity_registration([""])["state"] != "missing":  # whatever command it names
+        commands.append([executable, "mcp", "remove", SERVER_NAME])
+    return commands
 
 
 def uninstall_plugin(agent: AgentCli, executable: str, *, run=_run_cli) -> None:

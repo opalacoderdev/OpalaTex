@@ -2459,6 +2459,7 @@
     "installed": "Plugin installed: checkpoints in every session.",
     "missing": "Plugin not installed.",
     "disabled": "Plugin installed but disabled in {{agent}}.",
+    "serverMissing": "The OpalaTex MCP server is not registered in {{agent}}: install again.",
     "outdated": "Plugin out of date (OpalaTex moved or was updated): install it again.",
     "notFound": "{{agent}} was not found on the terminal's PATH.",
     "unknown": "Could not read {{agent}}'s plugins.",
