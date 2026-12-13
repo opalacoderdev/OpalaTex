@@ -130,6 +130,7 @@ pyinstaller --name "OpalaTex" \
             --add-data="config.yaml:." \
             --add-data="skills:skills" \
             --add-data="templates:templates" \
+            --add-data="mcp_plugins:mcp_plugins" \
             --add-data="uninstall.sh:." \
             --collect-all "litellm" \
             --collect-all "tiktoken" \

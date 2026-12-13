@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { X, Store, Package, FileText, Download, Check, Plus, RefreshCw, RotateCcw, AlertTriangle } from 'lucide-react';
+import { X, Store, Package, FileText, Download, Check, Plus, RefreshCw, RotateCcw, AlertTriangle, Plug } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 // Asset icon with a graceful fallback to a generic icon per asset kind.
@@ -42,6 +42,7 @@ export default function AssetStoreModal({
   const [skillsTab, setSkillsTab] = useState('catalog');
   const [assets, setAssets] = useState([]);
   const [templates, setTemplates] = useState([]);
+  const [plugins, setPlugins] = useState([]);
   const [skills, setSkills] = useState([]);
   const [installingId, setInstallingId] = useState(null);
   const [togglingName, setTogglingName] = useState(null);
@@ -69,6 +70,14 @@ export default function AssetStoreModal({
       .catch(() => setTemplates([]));
   }, [projectPath]);
 
+  // MCP plugins belong to the machine, not to the open project: no projectPath.
+  const fetchPlugins = useCallback(() => {
+    return fetch('/api/assets?type=mcp_plugin')
+      .then(r => r.ok ? r.json() : { assets: [] })
+      .then(data => setPlugins(Array.isArray(data.assets) ? data.assets : []))
+      .catch(() => setPlugins([]));
+  }, []);
+
   const fetchSkills = useCallback(() => {
     if (!projectPath) { setSkills([]); return Promise.resolve(); }
     return fetch(`/api/skills?projectPath=${encodeURIComponent(projectPath)}`)
@@ -79,6 +88,7 @@ export default function AssetStoreModal({
 
   useEffect(() => { fetchAssets(); }, [fetchAssets]);
   useEffect(() => { fetchTemplates(); }, [fetchTemplates]);
+  useEffect(() => { fetchPlugins(); }, [fetchPlugins]);
   useEffect(() => { fetchSkills(); }, [fetchSkills]);
 
   // A message about templates makes no sense while looking at skills.
@@ -143,6 +153,33 @@ export default function AssetStoreModal({
         setPendingOverwrite({ id: template.id, conflicts: payload.conflicts || [] });
       } else {
         setRefreshError(payload.error || t('assetStore.installFailed', 'Could not install the template.'));
+      }
+    } catch (err) {
+      setRefreshError(err.message);
+    } finally {
+      setInstallingId(null);
+    }
+  };
+
+  // Installing builds a private Python environment and downloads the plugin's
+  // requirements, so it can take a minute: the button stays busy until it ends.
+  const handleInstallPlugin = async (plugin) => {
+    if (installingId) return;
+    setInstallingId(plugin.id);
+    setRefreshError(null);
+    setInstallMessage(null);
+    try {
+      const res = await fetch('/api/assets/install', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: plugin.id, type: 'mcp_plugin' }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (res.ok) {
+        await fetchPlugins();
+        setInstallMessage(t('assetStore.installedPluginMessage', 'Plugin "{{name}}" installed. Find it in Connectors; every call asks for your approval.', { name: plugin.name }));
+      } else {
+        setRefreshError(payload.error || t('assetStore.installPluginFailed', 'Could not install the plugin.'));
       }
     } catch (err) {
       setRefreshError(err.message);
@@ -216,6 +253,9 @@ export default function AssetStoreModal({
           <TabButton active={assetType === 'template'} onClick={() => setAssetType('template')}>
             {t('assetStore.tabTemplates', 'LaTeX templates')}
           </TabButton>
+          <TabButton active={assetType === 'mcp_plugin'} onClick={() => setAssetType('mcp_plugin')}>
+            {t('assetStore.tabPlugins', 'MCP plugins')}
+          </TabButton>
         </div>
 
         {/* Skills sub-tabs: the catalog and what the project actually runs */}
@@ -232,7 +272,7 @@ export default function AssetStoreModal({
 
         {/* Content */}
         <div className="vscode-modal-content flex-1 overflow-y-auto">
-          {!projectPath && (
+          {!projectPath && assetType !== 'mcp_plugin' && (
             <div style={{ fontSize: '12px', color: 'var(--vscode-descriptionForeground)', marginBottom: '12px' }}>
               {assetType === 'template'
                 ? t('assetStore.noProjectHintTemplates', 'Open a project to install templates.')
@@ -250,6 +290,60 @@ export default function AssetStoreModal({
             <div style={{ fontSize: '12px', color: 'var(--vscode-fg-teal)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <Check size={13} /> {installMessage}
             </div>
+          )}
+
+          {assetType === 'mcp_plugin' && (
+            <>
+              <div style={{ fontSize: '12px', color: 'var(--vscode-descriptionForeground)', marginBottom: '12px' }}>
+                {t('assetStore.pluginsIntro', 'MCP plugins are tool servers that run on this computer and are added to Connectors. They are not tied to a project.')}
+              </div>
+              {plugins.length === 0 ? (
+                <div style={{ fontSize: '12px', color: 'var(--vscode-descriptionForeground)' }}>
+                  {t('assetStore.emptyPlugins', 'No plugins available in the catalog.')}
+                </div>
+              ) : (
+                <div className="skills-grid">
+                  {plugins.map(plugin => (
+                    <div key={plugin.id} className="skill-card">
+                      <AssetIcon
+                        src={plugin.hasIcon ? `/api/assets/icon?id=${encodeURIComponent(plugin.id)}` : null}
+                        alt={plugin.name}
+                        fallback={Plug}
+                      />
+                      <div className="skill-card-body">
+                        <div className="skill-card-title">{plugin.name}</div>
+                        <div className="skill-card-note">
+                          {plugin.version && t('assetStore.version', 'Version {{version}}', { version: plugin.version })}
+                          {plugin.version && plugin.platformNote ? ' · ' : ''}
+                          {plugin.platformNote}
+                        </div>
+                        <div className="skill-card-desc">{plugin.desc}</div>
+                        {!plugin.supported && (
+                          <div className="skill-card-note" style={{ color: 'var(--vscode-error-fg, #f14c4c)', fontStyle: 'normal' }}>
+                            <AlertTriangle size={11} style={{ verticalAlign: '-1px', marginRight: '4px' }} />
+                            {t('assetStore.pluginUnsupported', 'Not available on this operating system.')}
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        className="vscode-button skill-card-action"
+                        disabled={!plugin.supported || installingId === plugin.id}
+                        onClick={() => handleInstallPlugin(plugin)}
+                        title={t('assetStore.installPluginHint', 'Download the plugin, prepare its Python environment and add it to Connectors.')}
+                      >
+                        {installingId === plugin.id ? (
+                          t('assetStore.installingPlugin', 'Installing… this can take a minute')
+                        ) : plugin.installed ? (
+                          <><RefreshCw size={13} /> {t('assetStore.reinstall', 'Reinstall')}</>
+                        ) : (
+                          <><Download size={13} /> {t('assetStore.install', 'Install')}</>
+                        )}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
           )}
 
           {assetType === 'template' && (

@@ -5853,6 +5853,13 @@ class AsyncHTTPServer:
                         "version": a.get("version", ""),
                         "hasIcon": resolve_asset_icon_path(a) is not None,
                     }
+                    if a.get("type") == "mcp_plugin":
+                        # Global like a connector: no project involved. The store
+                        # says up front whether this machine can run it.
+                        from opalatex import mcp_plugins
+                        entry["supported"] = mcp_plugins.is_supported(a)
+                        entry["platformNote"] = a.get("platform_note", "")
+                        entry["installed"] = mcp_plugins.is_installed(a)
                     if a.get("type") == "template" and project_path:
                         # Templates unpack at the project root, so the store has
                         # to say up front which files an install would overwrite.
@@ -5893,6 +5900,24 @@ class AsyncHTTPServer:
             asset_type = data.get('type')
             project_path = data.get('projectPath') or data.get('project_path')
             overwrite = bool(data.get('overwrite'))
+            if asset_type == 'mcp_plugin':
+                # An MCP plugin belongs to the machine, not to a project. The
+                # install builds a virtual environment and runs pip, so it runs
+                # off the event loop.
+                from opalatex.mcp_plugins import PluginInstallError
+                plugin = next((a for a in list_assets('mcp_plugin') if a.get('id') == asset_id), None)
+                if not plugin:
+                    self.send_response(writer, 404, b'{"error":"asset not found"}', "application/json")
+                    return
+                try:
+                    summary = await asyncio.to_thread(install_asset, plugin, project_path or '')
+                    self._refresh_live_orchestrator()
+                    self.send_response(writer, 200, json.dumps({
+                        "success": True, "message": summary, "connectorId": plugin.get('connector_id'),
+                    }).encode('utf-8'), "application/json")
+                except (PluginInstallError, ValueError, OSError, RuntimeError) as e:
+                    self.send_response(writer, 400, json.dumps({"error": str(e)}).encode('utf-8'), "application/json")
+                return
             if not asset_id or not project_path:
                 self.send_response(writer, 400, b'{"error":"id and projectPath are required"}', "application/json")
                 return

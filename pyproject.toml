@@ -130,3 +130,4 @@ artifacts = [
 "config.yaml" = "opalatex/config.yaml"
 "skills" = "opalatex/skills"
 "templates" = "opalatex/assetstore/templates"
+"mcp_plugins" = "opalatex/assetstore/mcp_plugins"

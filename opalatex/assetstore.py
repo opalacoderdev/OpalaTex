@@ -1,4 +1,4 @@
-"""AssetStore: local repository of reusable assets (skills and LaTeX templates).
+"""AssetStore: local repository of reusable assets (skills, LaTeX templates, MCP plugins).
 
 Structure
 ---------
@@ -12,10 +12,18 @@ templates/                  (repo root; `<package>/assetstore/templates` also wo
     <ID>.yaml           - YAML sidecar with the same stem: name, description,
                           version, and an optional `active` flag
 
-Installation targets (relative to project root)
+mcp_plugins/                (repo root; `<package>/assetstore/mcp_plugins` also works)
+    <ID>.zip            - an MCP server (entry script + requirements.txt)
+    <ID>.yaml           - YAML sidecar (under an `mcp_plugin:` key): name,
+                          description, version, platforms, connector_id, entry,
+                          requirements
+
+Installation targets
 ---------
-skill    -> <project>/.opalatex/skills/<name>/
-template -> <project>/            (the zip is unpacked at the project root)
+skill      -> <project>/.opalatex/skills/<name>/
+template   -> <project>/            (the zip is unpacked at the project root)
+mcp_plugin -> <opalatex home>/mcp_plugins/<id>/  (global, not per project; see
+              opalatex/mcp_plugins.py)
 """
 
 import os
@@ -30,7 +38,7 @@ _PACKAGE_DIR = Path(__file__).parent
 _STORE_ROOT = _PACKAGE_DIR / "assetstore"
 _REPO_ROOT = _PACKAGE_DIR.parent
 
-VALID_TYPES = {"skill", "template"}
+VALID_TYPES = {"skill", "template", "mcp_plugin"}
 
 # Metadata sidecar suffixes accepted for each asset type. Skills keep the
 # historical `.metadata` name; templates use a `.yaml` with the same stem as the
@@ -38,7 +46,11 @@ VALID_TYPES = {"skill", "template"}
 _META_SUFFIXES = {
     "skill": (".metadata",),
     "template": (".yaml", ".yml"),
+    "mcp_plugin": (".yaml", ".yml"),
 }
+
+#: Asset types packaged as a zip with a hand-written YAML sidecar.
+_SIDECAR_TYPES = ("template", "mcp_plugin")
 
 # Fields read from a template sidecar. Authors write these files by hand, so key
 # lookup is case-insensitive and `desc` is accepted as a shorthand for
@@ -51,6 +63,9 @@ _TEMPLATE_FIELD_ALIASES = {
     "icon": ("icon",),
 }
 
+# Extra sidecar fields of an MCP plugin, kept as written.
+_PLUGIN_FIELDS = ("platforms", "platform_note", "connector_id", "entry", "requirements")
+
 
 def _store_dirs(asset_type: str) -> list[Path]:
     """Return the directories that may hold assets of *asset_type*.
@@ -61,6 +76,8 @@ def _store_dirs(asset_type: str) -> list[Path]:
     """
     if asset_type == "template":
         return [_STORE_ROOT / "templates", _REPO_ROOT / "templates"]
+    if asset_type == "mcp_plugin":
+        return [_STORE_ROOT / "mcp_plugins", _REPO_ROOT / "mcp_plugins"]
     return [_STORE_ROOT / (asset_type + "s")]
 
 
@@ -101,6 +118,25 @@ def _normalize_template_meta(raw: dict, asset_id: str) -> dict:
     return meta
 
 
+def _normalize_plugin_meta(raw: dict, asset_id: str) -> dict:
+    """Map an MCP plugin sidecar (fields under `mcp_plugin:` or at the top level)."""
+    body = raw.get("mcp_plugin") if isinstance(raw.get("mcp_plugin"), dict) else raw
+    meta = _normalize_template_meta(body, asset_id)
+    meta["type"] = "mcp_plugin"
+    for field in _PLUGIN_FIELDS:
+        value = _pick(body, (field,))
+        if value is not None:
+            meta[field] = value
+    platforms = meta.get("platforms") or []
+    if isinstance(platforms, str):
+        platforms = [platforms]
+    meta["platforms"] = [str(p).strip().lower() for p in platforms]
+    meta["connector_id"] = str(meta.get("connector_id") or asset_id)
+    meta["entry"] = str(meta.get("entry") or "server.py")
+    meta["requirements"] = str(meta.get("requirements") or "requirements.txt")
+    return meta
+
+
 def _iter_assets(asset_type: str) -> list[dict]:
     """Return metadata dictionaries for all assets of the given type."""
     results: list[dict] = []
@@ -118,12 +154,15 @@ def _iter_assets(asset_type: str) -> list[dict]:
                     raw = _parse_metadata(meta_file)
                 except Exception:
                     continue
-                if asset_type == "template":
+                if asset_type in _SIDECAR_TYPES:
                     if not zip_path.exists():
                         # A sidecar with no package is not installable; skipping
                         # it keeps the store honest about what it can deliver.
                         continue
-                    meta = _normalize_template_meta(raw, asset_id)
+                    if asset_type == "mcp_plugin":
+                        meta = _normalize_plugin_meta(raw, asset_id)
+                    else:
+                        meta = _normalize_template_meta(raw, asset_id)
                     if meta.pop("active", True) is False:
                         continue
                 else:
@@ -338,6 +377,11 @@ def install_asset(
     zip_path: Path = meta["_zip"]
     if not zip_path.exists():
         raise FileNotFoundError(f"Zip not found: {zip_path}")
+
+    if asset_type == "mcp_plugin":
+        # Global, not per project: *project_path* plays no part.
+        from .mcp_plugins import install_plugin
+        return install_plugin(meta)
 
     project = Path(os.path.abspath(project_path))
 
