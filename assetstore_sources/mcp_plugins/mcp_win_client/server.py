@@ -11,7 +11,12 @@ Tools exposed:
 - get_volume / set_volume: read and set the system volume.
 - clipboard_get / clipboard_set: read and write the clipboard.
 - type_text / press_keys: type text or keys into the focused window (SendKeys).
-- mouse_position / move_mouse / click_mouse / press_win_key: mouse and Windows key.
+- mouse_position / move_mouse / click_mouse / double_click_mouse / scroll_mouse /
+  press_win_key: mouse and Windows key.
+- mouse_down / mouse_up / drag_mouse / draw_path: press, drag and stroke with a
+  button held (drawing, selecting, moving windows).
+- screen_size / window_rect / pixel_color / screenshot: where things are on the
+  screen and what it looks like.
 
 Security: this server runs commands on your machine. Use it only with a
 trusted MCP client, keep the list of blocked commands, and do not run it with
@@ -24,13 +29,22 @@ import ctypes
 import ctypes.wintypes as wt
 import platform
 import re
+import os
 import socket
 import subprocess
+import time
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 
 mcp = FastMCP("windows")
+
+# Make window rectangles, cursor positions and screenshots use the same
+# physical pixels on a scaled (HiDPI) display.
+try:
+    ctypes.windll.user32.SetProcessDPIAware()
+except (AttributeError, OSError):
+    pass
 
 # Patterns of commands treated as destructive. They require confirm=True.
 DANGEROUS_PATTERNS = [
@@ -277,6 +291,203 @@ def click_mouse(x: int = -1, y: int = -1, button: str = "left") -> dict[str, Any
     user32.mouse_event(flags[0], 0, 0, 0, 0)
     user32.mouse_event(flags[1], 0, 0, 0, 0)
     return {"clicked": button, "at": mouse_position()}
+
+
+_BUTTON_FLAGS = {
+    "left": (0x0002, 0x0004),
+    "right": (0x0008, 0x0010),
+    "middle": (0x0020, 0x0040),
+}
+_MAX_STROKE_POINTS = 5000
+
+
+def _button(button: str) -> tuple[int, int]:
+    try:
+        return _BUTTON_FLAGS[button.lower()]
+    except KeyError:
+        raise ValueError(f"Unknown button {button!r}; use left, right or middle.") from None
+
+
+def _glide(x0: int, y0: int, x1: int, y1: int, step_px: int, delay: float) -> None:
+    """Move the cursor from (x0, y0) to (x1, y1) in small steps, so the target
+    application receives intermediate mouse-move events (drawing needs them)."""
+    distance = max(abs(x1 - x0), abs(y1 - y0))
+    steps = max(1, distance // max(1, step_px))
+    for i in range(1, steps + 1):
+        ctypes.windll.user32.SetCursorPos(x0 + (x1 - x0) * i // steps, y0 + (y1 - y0) * i // steps)
+        time.sleep(delay)
+
+
+@mcp.tool()
+def mouse_down(button: str = "left", x: int = -1, y: int = -1) -> dict[str, Any]:
+    """Press and hold a mouse button (left|right|middle). If x/y >= 0 the cursor is moved first.
+
+    Always pair it with mouse_up.
+    """
+    flags = _button(button)
+    if x >= 0 and y >= 0:
+        ctypes.windll.user32.SetCursorPos(int(x), int(y))
+    ctypes.windll.user32.mouse_event(flags[0], 0, 0, 0, 0)
+    return {"pressed": button, "at": mouse_position()}
+
+
+@mcp.tool()
+def mouse_up(button: str = "left", x: int = -1, y: int = -1) -> dict[str, Any]:
+    """Release a mouse button (left|right|middle). If x/y >= 0 the cursor is moved first."""
+    flags = _button(button)
+    if x >= 0 and y >= 0:
+        ctypes.windll.user32.SetCursorPos(int(x), int(y))
+    ctypes.windll.user32.mouse_event(flags[1], 0, 0, 0, 0)
+    return {"released": button, "at": mouse_position()}
+
+
+@mcp.tool()
+def drag_mouse(
+    x1: int, y1: int, x2: int, y2: int, button: str = "left", step_px: int = 8, step_delay_ms: int = 5,
+) -> dict[str, Any]:
+    """Drag from (x1, y1) to (x2, y2) with a button held: a straight line in a
+    drawing program, a selection, moving a window or an icon.
+
+    The cursor glides in steps of `step_px` pixels, `step_delay_ms` apart.
+    """
+    flags = _button(button)
+    user32 = ctypes.windll.user32
+    delay = max(0, min(step_delay_ms, 1000)) / 1000
+    user32.SetCursorPos(int(x1), int(y1))
+    time.sleep(0.02)
+    user32.mouse_event(flags[0], 0, 0, 0, 0)
+    try:
+        _glide(int(x1), int(y1), int(x2), int(y2), step_px, delay)
+    finally:
+        user32.mouse_event(flags[1], 0, 0, 0, 0)
+    return {"dragged": button, "from": {"x": int(x1), "y": int(y1)}, "to": mouse_position()}
+
+
+@mcp.tool()
+def draw_path(
+    points: list[list[int]], button: str = "left", step_px: int = 8, step_delay_ms: int = 5, close: bool = False,
+) -> dict[str, Any]:
+    """Press a button at the first point, glide through every point in order,
+    and release at the last: a freehand stroke, a polyline or a polygon.
+
+    points: [[x, y], [x, y], ...] in screen coordinates, at least two. A curve
+    is a list of many close points. close=True returns to the first point
+    before releasing (a closed shape).
+    """
+    if len(points) < 2:
+        raise ValueError("draw_path needs at least two points.")
+    if len(points) > _MAX_STROKE_POINTS:
+        raise ValueError(f"draw_path accepts at most {_MAX_STROKE_POINTS} points; split the stroke.")
+    path = [(int(p[0]), int(p[1])) for p in points]
+    if close:
+        path.append(path[0])
+    flags = _button(button)
+    user32 = ctypes.windll.user32
+    delay = max(0, min(step_delay_ms, 1000)) / 1000
+    user32.SetCursorPos(*path[0])
+    time.sleep(0.02)
+    user32.mouse_event(flags[0], 0, 0, 0, 0)
+    try:
+        for (x0, y0), (x1, y1) in zip(path, path[1:]):
+            _glide(x0, y0, x1, y1, step_px, delay)
+    finally:
+        user32.mouse_event(flags[1], 0, 0, 0, 0)
+    return {"stroked": len(path), "ended_at": mouse_position()}
+
+
+@mcp.tool()
+def double_click_mouse(x: int = -1, y: int = -1, button: str = "left") -> dict[str, Any]:
+    """Double-click. If x/y >= 0 the cursor is moved first."""
+    flags = _button(button)
+    user32 = ctypes.windll.user32
+    if x >= 0 and y >= 0:
+        user32.SetCursorPos(int(x), int(y))
+    for _ in range(2):
+        user32.mouse_event(flags[0], 0, 0, 0, 0)
+        user32.mouse_event(flags[1], 0, 0, 0, 0)
+        time.sleep(0.05)
+    return {"double_clicked": button, "at": mouse_position()}
+
+
+@mcp.tool()
+def scroll_mouse(clicks: int, x: int = -1, y: int = -1) -> dict[str, Any]:
+    """Scroll the wheel by `clicks` notches (positive = up, negative = down).
+
+    If x/y >= 0 the cursor is moved first.
+    """
+    if x >= 0 and y >= 0:
+        ctypes.windll.user32.SetCursorPos(int(x), int(y))
+    ctypes.windll.user32.mouse_event(0x0800, 0, 0, int(clicks) * 120, 0)  # MOUSEEVENTF_WHEEL
+    return {"scrolled": int(clicks), "at": mouse_position()}
+
+
+@mcp.tool()
+def screen_size() -> dict[str, int]:
+    """Size in pixels of the primary screen (the coordinates the mouse tools use)."""
+    user32 = ctypes.windll.user32
+    return {"width": user32.GetSystemMetrics(0), "height": user32.GetSystemMetrics(1)}
+
+
+@mcp.tool()
+def window_rect(title: str) -> dict[str, Any]:
+    """Screen rectangle of the first visible window whose title contains `title`.
+
+    Use it to place mouse coordinates inside a window (a Paint canvas, a button).
+    """
+    for win in list_windows():
+        if title.lower() in win["title"].lower():
+            rect = wt.RECT()
+            ctypes.windll.user32.GetWindowRect(win["hwnd"], ctypes.byref(rect))
+            return {
+                "found": True, "window": win,
+                "left": rect.left, "top": rect.top, "right": rect.right, "bottom": rect.bottom,
+                "width": rect.right - rect.left, "height": rect.bottom - rect.top,
+            }
+    return {"found": False, "title": title}
+
+
+@mcp.tool()
+def pixel_color(x: int, y: int) -> dict[str, Any]:
+    """Color of the screen pixel at (x, y), as {"r", "g", "b", "hex"}."""
+    gdi32 = ctypes.windll.gdi32
+    hdc = ctypes.windll.user32.GetDC(0)
+    try:
+        value = gdi32.GetPixel(hdc, int(x), int(y))
+    finally:
+        ctypes.windll.user32.ReleaseDC(0, hdc)
+    if value == 0xFFFFFFFF:  # CLR_INVALID: outside the screen
+        return {"found": False, "x": int(x), "y": int(y)}
+    r, g, b = value & 0xFF, (value >> 8) & 0xFF, (value >> 16) & 0xFF
+    return {"found": True, "r": r, "g": g, "b": b, "hex": f"#{r:02x}{g:02x}{b:02x}"}
+
+
+@mcp.tool()
+def screenshot(path: str, left: int = 0, top: int = 0, width: int = 0, height: int = 0) -> dict[str, Any]:
+    """Save a PNG of the screen (or of a region) at `path`, to check what a drawing looks like.
+
+    width/height of 0 mean the whole primary screen. Parent folders are created.
+    """
+    if not path.lower().endswith(".png"):
+        raise ValueError("screenshot path must end with .png")
+    user32 = ctypes.windll.user32
+    width = int(width) or user32.GetSystemMetrics(0)
+    height = int(height) or user32.GetSystemMetrics(1)
+    if width <= 0 or height <= 0:
+        raise ValueError("width and height must be positive.")
+    target = os.path.abspath(path)
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    quoted = target.replace("'", "''")
+    out = _ps(
+        "Add-Type -AssemblyName System.Drawing; "
+        f"$b = New-Object System.Drawing.Bitmap {width}, {height}; "
+        "$g = [System.Drawing.Graphics]::FromImage($b); "
+        f"$g.CopyFromScreen({int(left)}, {int(top)}, 0, 0, $b.Size); "
+        f"$b.Save('{quoted}', [System.Drawing.Imaging.ImageFormat]::Png); "
+        "$g.Dispose(); $b.Dispose()"
+    )
+    if out["exit_code"] != 0:
+        raise RuntimeError(out["stderr"] or "screenshot failed")
+    return {"saved": target, "width": width, "height": height}
 
 
 @mcp.tool()

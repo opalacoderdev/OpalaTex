@@ -17,6 +17,12 @@ Windows 11.
 | `clipboard_get` / `clipboard_set` | Reads / writes the clipboard |
 | `type_text` / `press_keys` | Types text / presses keys in the focused window |
 | `mouse_position` / `move_mouse` / `click_mouse` | Mouse position, movement and clicks |
+| `double_click_mouse` / `scroll_mouse` | Double click; wheel scroll |
+| `mouse_down` / `mouse_up` | Holds / releases a button (pair them) |
+| `drag_mouse` | Drags from one point to another with a button held |
+| `draw_path` | Presses at the first point, glides through the list of points, releases: strokes, polylines, closed shapes |
+| `screen_size` / `window_rect` | Screen size; rectangle of a window by title |
+| `pixel_color` / `screenshot` | Color of a pixel; PNG of the screen or a region |
 | `press_win_key` | Presses the Windows key |
 
 ## Security
