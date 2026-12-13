@@ -68,6 +68,7 @@ quer, por exemplo:
 - "Coloque o qwen3:32b como modelo dos helpers em todo o projeto."
 - "Aumente a janela de contexto do gemma4 para 65000 tokens."
 - "Remova o modelo X do catálogo."
+- "Conecte o servidor MCP do GitHub." / "Adicione o conector do Notion." / "Desligue o conector Fetch."
 
 ### O que o assistente consegue fazer
 
@@ -85,8 +86,30 @@ quer, por exemplo:
 - **Trocar o modelo em uso**: o principal (o próprio assistente), o worker (os helpers) ou
   o do time, só **neste chat** ou como **padrão do projeto**.
 
+- **Configurar conectores MCP** (quando a funcionalidade **Configurar conectores (MCP)** está
+  ligada para o modelo): listar os conectores e os prontos, adicionar um pronto ou um servidor
+  próprio (uma URL, ou um comando local), conectá-lo, escolher quais ferramentas dele o
+  assistente pode usar, desligá-lo ou removê-lo. Tokens e outros segredos são pedidos no mesmo
+  campo de senha das chaves de API. O assistente não muda a **política de aprovação** de um
+  conector (sempre perguntar / seguir o modo) nem aponta um conector existente para outro
+  servidor: isso fica com você, no painel Conectores. Um conector que ele adiciona sempre
+  pergunta antes de cada chamada. As ferramentas de um conector novo chegam ao assistente a
+  partir da sua próxima mensagem. Veja *Como conecto serviços externos (conectores MCP)?*
+
 Uma conexão que ainda tem modelos não é removida: o assistente remove os modelos antes, se
 você pedir.
+
+### Quando o assistente diz que uma funcionalidade está desligada
+
+O que o assistente pode fazer é escolhido **por modelo**, em **Editar Modelos →
+Funcionalidades…** (veja *O que são os perfis de prompt…*). Se você pede algo para o qual o
+modelo não tem ferramenta — por exemplo, conectar um servidor com **Configurar conectores
+(MCP)** desligada — um modelo no perfil **Detalhado** não improvisa: ele diz qual
+funcionalidade é necessária e como ligá-la. No terminal, isso é
+`/models set <id do modelo> prompt_features=<grupos, separados por vírgula>` (liste todos os
+grupos que quer, inclusive os que já estavam ligados). Ligue, repita o pedido, e funciona. O
+perfil **Conciso** não envia essa dica; com ele, talvez você precise conferir
+**Funcionalidades…** por conta própria.
 
 ### Sua chave de API nunca passa pelo assistente
 
@@ -1174,6 +1197,12 @@ salve.
 - **Comando local** — um servidor que o OpalaTex inicia no seu computador (por exemplo `npx`
   com seus argumentos, um por linha). Ele roda com as suas permissões: use apenas comandos
   em que você confia.
+
+**Ou peça ao assistente.** Com a funcionalidade **Configurar conectores (MCP)** ligada para o
+modelo, diga "conecte o servidor MCP do GitHub" ou "adicione um conector para
+https://exemplo.com/mcp": ele cadastra e conecta, pedindo sua aprovação da mudança (um comando
+local é mostrado por inteiro antes) e qualquer token num campo de senha. Ele não muda a política
+de aprovação; isso você faz no painel. Veja *O OpalaTex consegue se configurar sozinho?*
 
 Depois clique em **Conectar** (conectores OAuth conectam ao salvar). O conector aparece como
 *conectado* e lista as ferramentas. Em **Ferramentas que o agente pode usar** você pode manter

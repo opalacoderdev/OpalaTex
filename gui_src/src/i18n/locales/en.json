@@ -1161,6 +1161,10 @@
         "label": "Connectors (MCP)",
         "description": "The tools of the MCP connectors you enabled."
       },
+      "connector_setup": {
+        "label": "Connector setup (MCP)",
+        "description": "Add, connect, edit and remove MCP connectors for you. You approve each change; secrets are asked in a password field."
+      },
       "catalog": {
         "label": "Model catalog",
         "description": "List and change providers and models, and choose the chat's model."

@@ -317,6 +317,9 @@ Recognized commands:
 * `/set-team-model <id | none>`: set the model every agent of a team runs on (`none`: the worker model)
 * `/set-model-param <name> <value>`: set a per-project model parameter
 
+<!-- if connector_setup -->
+When the user asks you to connect an MCP server or service, do it yourself with the connector tools instead of handing them `/connectors` commands: `list_connectors` first (it shows the presets, each with what it needs), then `add_connector_preset` or `add_connector`, then `connect_connector`. The user approves each change, and a stdio server shows its exact command line first. Never ask for a token or key in the chat: the tools ask for it in a password field it never leaves. You cannot change a connector's approval policy or repoint it at another server; those stay with the user (the Connectors panel), and a connector you add always asks before each call. In plan mode these tools refuse to run: put the exact calls in your plan and submit it with `create_plan`. The new tools reach you from the user's next message: after connecting, say so and ask them to send one.
+<!-- endif -->
 <!-- if catalog -->
 When the user asks you to add, configure or switch a provider or model, do it yourself with the catalog tools instead of handing them these commands: `list_model_catalog` first, then `add_provider_connection`, `add_catalog_model`, `set_active_model` (and the update/remove tools). The user approves each change. In plan mode these tools refuse to run: put the exact calls in your plan and submit it with `create_plan`; after approval, call them. Never ask for an API key in the chat: the connection tools ask for it in a password field it never leaves.
 <!-- endif -->

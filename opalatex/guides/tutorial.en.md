@@ -66,6 +66,7 @@ Settings or to memorise commands: just say what you want, for example:
 - "Make qwen3:32b the helpers' model for the whole project."
 - "Raise gemma4's context window to 65000 tokens."
 - "Remove model X from the catalog."
+- "Connect the GitHub MCP server." / "Add the Notion connector." / "Turn off the Fetch connector."
 
 ### What the assistant can do
 
@@ -83,8 +84,29 @@ Settings or to memorise commands: just say what you want, for example:
 - **Switch the model in use**: the main one (the assistant itself), the worker (the
   helpers) or the team's, for **this chat** only or as the **project default**.
 
+- **Set up MCP connectors** (when the **Connector setup (MCP)** feature is on for the model):
+  list the connectors and the ready-made ones, add a ready-made or a custom server (a URL,
+  or a local command), connect it, choose which of its tools the assistant may use, turn it
+  off or remove it. Tokens and other secrets are asked in the same password field as API
+  keys. The assistant cannot change a connector's **approval policy** (always ask / follow
+  the mode) or point an existing connector at another server: those stay with you, in the
+  Connectors panel. A connector it adds always asks before each call. A new connector's tools
+  reach the assistant from your next message. See *How do I connect external services (MCP
+  connectors)?*
+
 A connection that still has models is not removed: the assistant removes the models first,
 if you ask.
+
+### When the assistant says a feature is off
+
+What the assistant can do is chosen **per model**, in **Edit Models → Features…** (see *What
+are the prompt profiles…*). If you ask for something its model has no tool for — say
+connecting a server while **Connector setup (MCP)** is off — a model on the **Detailed**
+profile does not improvise: it tells you which feature that needs and how to turn it on. In
+the terminal that is
+`/models set <model id> prompt_features=<groups, comma-separated>` (list every group you want,
+the ones already on too). Turn it on, send the request again, and it works. The **Concise**
+profile does not send this hint, so with it you may have to check **Features…** yourself.
 
 ### Your API key never passes through the assistant
 
@@ -1130,6 +1152,12 @@ The **catalog** at the top has ready-made entries: pick one, fill in what it ask
   registered with it, enter that app's **client id**, and optionally the **scopes** to request.
 - **Local command** — a server OpalaTex starts on your computer (for example `npx` with
   its arguments, one per line). It runs with your permissions: only use commands you trust.
+
+**Or just ask the assistant.** With the **Connector setup (MCP)** feature on for the model,
+say "connect the GitHub MCP server" or "add a connector for https://example.com/mcp": it
+registers and connects it, asking you to approve the change (a local command is shown in full
+first) and for any token in a password field. It cannot change the approval policy; you do
+that in the panel. See *Can OpalaTex configure itself?*
 
 Then click **Connect** (OAuth connectors connect on save). The connector shows *connected* and
 lists its tools. Under **Tools the agent may use** you can keep only the ones you want — a

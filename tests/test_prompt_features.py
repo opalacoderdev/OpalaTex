@@ -173,7 +173,7 @@ def test_min_context_grows_with_the_selection_and_the_profile():
         assert everything >= estimated_tokens(profile, FEATURE_IDS) / BASELINE_SHARE
     assert min_context_tokens("detailed", DEFAULT_FEATURES) >= min_context_tokens("concise", DEFAULT_FEATURES)
     # Every feature in detail is what the full profile asked for.
-    assert min_context_tokens("detailed", FEATURE_IDS) == 32768
+    assert min_context_tokens("detailed", FEATURE_IDS) == 65536  # every group, detailed: ~25.5k tokens, past 75% of a 32k window
 
 
 # --- the detailed body ------------------------------------------------------
@@ -427,3 +427,25 @@ def test_the_request_fits_the_minimum_of_the_selection(tmp_path, monkeypatch, pr
     agent = build_chat_orchestrator(_worst_case_project(tmp_path, mode), None)
     budget = min_context_tokens(profile, features) * BASELINE_SHARE
     assert _request_tokens(agent) <= budget
+
+
+# --- the note on features that are switched off ------------------------------
+
+def test_every_group_says_what_it_offers():
+    from opalatex.prompt_profiles import FEATURE_OFFERS
+    assert set(FEATURE_OFFERS) == set(FEATURE_IDS)
+
+
+def test_the_detailed_prompt_names_the_off_features_and_how_to_enable_them(tmp_path, monkeypatch):
+    _model(monkeypatch, "detailed", ["web", "ask"])
+    prompt = build_chat_orchestrator(_project(tmp_path), None)._build_system_prompt()
+    assert "Features switched off for this model" in prompt
+    assert "**connector_setup**" in prompt and "**web**" not in prompt.split("switched off")[1]
+    assert "Features…" in prompt and "prompt_features=" in prompt
+
+
+def test_nothing_is_said_when_every_group_is_on_or_under_the_concise_profile(tmp_path, monkeypatch):
+    _model(monkeypatch, "detailed", FEATURE_IDS)
+    assert "switched off" not in build_chat_orchestrator(_project(tmp_path), None)._build_system_prompt()
+    _model(monkeypatch, "concise", ["web"])
+    assert "switched off" not in build_chat_orchestrator(_project(tmp_path), None)._build_system_prompt()

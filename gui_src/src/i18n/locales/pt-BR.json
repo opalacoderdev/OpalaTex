@@ -1161,6 +1161,10 @@
         "label": "Conectores (MCP)",
         "description": "As ferramentas dos conectores MCP que você ativou."
       },
+      "connector_setup": {
+        "label": "Configurar conectores (MCP)",
+        "description": "Adicionar, conectar, editar e remover conectores MCP para você. Você aprova cada mudança; segredos são pedidos em um campo de senha."
+      },
       "catalog": {
         "label": "Catálogo de modelos",
         "description": "Listar e alterar provedores e modelos, e escolher o modelo do chat."

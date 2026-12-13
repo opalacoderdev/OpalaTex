@@ -401,7 +401,7 @@ def build_catalog_tools() -> tuple[list, list]:
             "detect it), supports_thinking=true|false, prompt_profile=detailed|concise (how much "
             "guidance the main agent gets), prompt_features=<comma-separated groups of tools the main "
             "agent holds: web,memory,read,write,commands,latex,documents,images,skills,agents,ide,"
-            "monitors,connectors,catalog,ask, or none; default web,commands,latex,ask>, "
+            "monitors,connectors,connector_setup,catalog,ask, or none; default web,commands,latex,ask>, "
             "orchestrator_policy=direct|delegate, temperature, max_tokens, top_p, top_k, min_p, seed, "
             "reasoning_effort, frequency_penalty, presence_penalty, repetition_penalty, "
             "requires_single_system_message, id; extra.<name>=<value> for any other provider parameter. "

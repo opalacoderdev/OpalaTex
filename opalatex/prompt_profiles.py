@@ -414,6 +414,14 @@ PROMPT_FEATURES: tuple[PromptFeature, ...] = (
     ),
     PromptFeature("connectors", (), dynamic_tools=True, tokens=300, detailed_tokens=300),
     PromptFeature(
+        "connector_setup",
+        ("list_connectors", "add_connector_preset", "add_connector", "connect_connector",
+         "disconnect_connector", "update_connector", "remove_connector"),
+        "- Register and connect MCP servers yourself with the connector tools (`list_connectors` "
+        "first); never ask for a token in the chat: the tool asks for it in a password field.",
+        tokens=1850, detailed_tokens=2000,
+    ),
+    PromptFeature(
         "catalog",
         ("list_model_catalog", "add_provider_connection", "set_provider_api_key",
          "update_provider_connection", "remove_provider_connection", "add_catalog_model",
@@ -434,7 +442,7 @@ DEFAULT_FEATURES: tuple[str, ...] = ("web", "commands", "latex", "ask")
 #: and the project block, sent without tools or framework rules. The detailed
 #: base carries the sections no feature gates (response contract, user
 #: communication, the native commands).
-BASE_TOKENS = {DETAILED_PROFILE: 1600, CONCISE_PROFILE: 150}
+BASE_TOKENS = {DETAILED_PROFILE: 1950, CONCISE_PROFILE: 150}
 #: The same request once any tool is held: the framework rules and the heartbeat
 #: tool come back with the first tool, and so does the text on tool calls.
 TOOL_CONTRACT_TOKENS = {DETAILED_PROFILE: 1600, CONCISE_PROFILE: 1200}
@@ -469,6 +477,57 @@ def feature_tool_names(features, dynamic_tool_names: dict[str, set[str]] | None 
         if feature.dynamic_tools:
             names.update((dynamic_tool_names or {}).get(fid, set()))
     return names
+
+
+#: What each group lets the agent do, in the words it uses to tell the user which
+#: feature to switch on (`disabled_features_block`). Every group has one
+#: (tests/test_prompt_features.py).
+FEATURE_OFFERS: dict[str, str] = {
+    "web": "search the web",
+    "memory": "keep notes across conversations and look up earlier ones",
+    "read": "read and search the project's files and git history",
+    "write": "create and edit files",
+    "commands": "run shell commands and scripts",
+    "latex": "compile LaTeX and export it to Word",
+    "documents": "create Word and PowerPoint files",
+    "images": "look at images and generate new ones",
+    "skills": "load skills and hand work to helpers through them",
+    "agents": "run helper agents and agent teams",
+    "ide": "operate the IDE: open files, set the layout, read problems and the terminal",
+    "monitors": "watch something in the background and notify the user",
+    "connectors": "use the tools of the MCP connectors the user connected",
+    "connector_setup": "register, connect, edit and remove MCP connectors",
+    "catalog": "add providers and models and choose which model runs",
+    "ask": "ask the user a question and wait for the answer",
+}
+
+
+def disabled_features_block(features) -> str:
+    """The detailed profile's note on the groups this model does not hold.
+
+    A model that lacks a tool tends to improvise (describe the action, hand the
+    user a command, pretend) instead of saying that the capability is switched
+    off. This lists what is off and tells the agent to name the feature, so the
+    user can enable it. Empty when every group is selected.
+    """
+    selected = set(normalize_features(features))
+    off = [f for f in PROMPT_FEATURES if f.id not in selected]
+    if not off:
+        return ""
+    lines = "\n".join(f"- **{f.id}**: {FEATURE_OFFERS[f.id]}" for f in off)
+    return (
+        "\n\n## Features switched off for this model\n"
+        "The user chooses, per model, which groups of tools you hold. These are off, so you have "
+        "no tool for them:\n"
+        f"{lines}\n"
+        "When the user asks for something that needs one of them, do not improvise, pretend, or "
+        "describe the action as if done. Say that you cannot do it with the features enabled for "
+        "this model, name the feature that would allow it, and tell the user how to enable it: "
+        "in the desktop app, Edit Models, then the model's **Features…** button; in the terminal, "
+        "`/models set <model id> prompt_features=<groups, comma-separated>` (list every group you "
+        "want, the old ones too). Suggest it once, briefly, and only when the request needs it; "
+        "do not list the features unprompted. Offer the manual way when there is one."
+    )
 
 
 def concise_body(features, *, holds_tools: bool) -> str:

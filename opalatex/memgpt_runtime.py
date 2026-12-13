@@ -1680,11 +1680,11 @@ def chat_orchestrator_system_prompt(project, store=None) -> str:
     # refuses the terminal commands, and the terminal has no editor for
     # `get_editor_state` (opalatex/prompt_surface.py).
     from .prompt_surface import body_for_surface
-    from .prompt_profiles import concise_body, render_detailed_body
+    from .prompt_profiles import concise_body, disabled_features_block, render_detailed_body
     if detailed:
         body = render_detailed_body(
             _chat_orchestrator_body(project_path), features, holds_tools=holds_tools
-        )
+        ) + disabled_features_block(features)
     else:
         body = concise_body(features, holds_tools=holds_tools)
     body = body_for_surface(body)
@@ -2015,6 +2015,13 @@ def build_chat_orchestrator(project, store=None) -> MemGPTAgentBlock:
     catalog_read_tools, catalog_change_tools = build_catalog_tools()
     orchestrator_tools.extend(wrap_tool(tool) for tool in catalog_read_tools)
 
+    # Registering and connecting MCP servers (PROJECT_DESIGN 2.25.1): the same
+    # arrangement -- listing is safe, every change asks in every mode and refuses
+    # in plan mode.
+    from .connectors.admin_tools import build_connector_admin_tools
+    connector_admin_read_tools, connector_admin_change_tools = build_connector_admin_tools()
+    orchestrator_tools.extend(wrap_tool(tool) for tool in connector_admin_read_tools)
+
     # `create_plan` halts the turn on an approval dialog, which only means
     # something where the mode is "propose, then execute". In `auto` the mode's
     # own contract is that action is pre-authorized *without* confirmation
@@ -2050,6 +2057,9 @@ def build_chat_orchestrator(project, store=None) -> MemGPTAgentBlock:
     catalog_change_tools = [wrap_tool(tool) for tool in catalog_change_tools]
     orchestrator_tools.extend(catalog_change_tools)
     planning_tools.extend(catalog_change_tools)
+    connector_admin_change_tools = [wrap_tool(tool) for tool in connector_admin_change_tools]
+    orchestrator_tools.extend(connector_admin_change_tools)
+    planning_tools.extend(connector_admin_change_tools)
     if enable_achievements:
         from .tools import update_achievements_memory
         orchestrator_tools.append(wrap_tool(update_achievements_memory))
